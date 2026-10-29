@@ -14,7 +14,8 @@ for(let i=1;i<order.length;i++)ok(lienzo.indexOf(order[i-1])>=0&&lienzo.indexOf(
 const protocol=fs.readFileSync(path.join(root,'Modulos/Lienzo/ws-protocol-main.js'),'utf8');
 ok(protocol.includes('packets.push({d:1,v:payload});'),'Tool 8: paquete único d:1');
 const report=JSON.parse(fs.readFileSync(path.join(root,'BASELINE_V450_HASHES.json'),'utf8'));
-const intentionallyModified=new Set(['Modulos/Lienzo/document.js','Modulos/Lienzo/painter.js','Modulos/Lienzo/protocol-adapter.js','Modulos/Lienzo/test-canvas.js','Modulos/Lienzo/ws-protocol-main.js','Modulos/Lienzo/native-dom.js','Modulos/Lienzo/proxy.js','content.js','background.js']);
+// v4.6.24: zoomer.js añade dispose() para liberar listeners al desactivar Lienzo (lifecycle-disable).
+const intentionallyModified=new Set(['Modulos/Lienzo/document.js','Modulos/Lienzo/zoomer.js','Modulos/Lienzo/painter.js','Modulos/Lienzo/protocol-adapter.js','Modulos/Lienzo/test-canvas.js','Modulos/Lienzo/ws-protocol-main.js','Modulos/Lienzo/native-dom.js','Modulos/Lienzo/proxy.js','content.js','background.js']);
 for(const [file,hash] of Object.entries(report.protected)){
  if(intentionallyModified.has(file)){console.log(`INFO archivo auditado y cambiado: ${file}`);continue;}
  const current=crypto.createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex');ok(current===hash,`base preservada: ${file}`);
