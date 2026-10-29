@@ -47,6 +47,7 @@
         "Modulos/Lienzo/hybrid.js",
         "Modulos/Lienzo/test-canvas.js",
         "Modulos/Lienzo/native-canvas.js",
+        "Modulos/Lienzo/native-extras.js",
         "canvas-shortcuts.js"
       ],
       "css": [

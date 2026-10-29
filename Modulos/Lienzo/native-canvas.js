@@ -11,6 +11,9 @@
  const UNSUPPORTED={note:'Notas'};
  const STATES=['INACTIVE','WAITING','READY','ACTIVE','ERROR','DISPOSING'];
  let state='INACTIVE',reason='',wanted=false,moduleOn=true,session=null,watch=null,scheduled=false,errors=0;
+ // Funciones complementarias (native-extras.js): se montan con cada sesión y se liberan con ella.
+ const features=[];
+ function mountFeature(s,f){try{const off=f.mount(s.api);if(typeof off==='function')s.features.push(off);}catch(err){console.warn('GLT Native Canvas: función '+(f.id||'?')+' no montada',err);}}
  const proto=()=>window.GLTStrokeProtocol,proxy=()=>window.GLTCanvasProxy;
  const labOpen=()=>window.GLTCanvasLab?.isOpen?.()===true;
  const own=el=>!!el?.closest?.('#glt-native-canvas,#glt-painter-lab,#glt-root');
@@ -105,9 +108,11 @@
    if(++frame%6===0)applySync();zoomLabel.textContent=viewport.percent!==100||viewport.rotation?`${viewport.percent}% ${viewport.rotation}°`:'';};
   align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
-  const s={host,surface,painter,viewport,sync,applySync,say,
-   dispose(){cancelAnimationFrame(raf);try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;
+  const s={host,surface,painter,viewport,sync,applySync,say,features:[],
+   dispose(){for(const off of s.features.splice(0))try{off();}catch{}cancelAnimationFrame(raf);try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
+  s.api={host,stage,surface,preview,painter,viewport,say,signal:ac.signal,W,H,own,bar,applySync};
+  for(const f of features)mountFeature(s,f);
   host.dataset.state='active';
   return s;
  }
@@ -163,6 +168,8 @@
  setModule(true);
  const rect=el=>{if(!el)return null;const r=el.getBoundingClientRect();return {x:+r.left.toFixed(1),y:+r.top.toFixed(1),w:+r.width.toFixed(1),h:+r.height.toFixed(1)};};
  window.GLTNativeCanvas=Object.freeze({get active(){return state==='ACTIVE'},get mounted(){return !!session},get state(){return state},setEnabled:v=>setWanted(v),release:()=>release('laboratorio abierto'),execute,handleKey,
+  registerFeature(f){if(!f||typeof f.mount!=='function'||features.includes(f))return false;features.push(f);if(session)mountFeature(session,f);return true;},
+  remountFeatures(){if(!session)return;for(const off of session.features.splice(0))try{off();}catch{}for(const f of features)mountFeature(session,f);},
   diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {state,reason,wanted,moduleOn,errors,
    surface:session?[session.surface.width,session.surface.height]:null,tool:p?.tool??null,shape:p?.tool==='shape'?p.shapeKind:null,brushSize:p?.size??null,opacity:p?.opacity??null,color:p?.color??null,
    view:session?{zoom:session.viewport.percent,rotation:session.viewport.rotation}:null,
