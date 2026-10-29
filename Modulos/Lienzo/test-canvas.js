@@ -1,6 +1,8 @@
 // Laboratorio local del lienzo. Independiente del dibujo online; sin zoom ni transformaciones.
 (()=>{'use strict';
- let panel=null,painter=null,viewportController=null,previewTimer=null,unsubscribers=[],moduleOn=true;function open(){if(!moduleOn)return;if(panel){panel.hidden=false;window.GLTCanvasProxy?.setMirrorEnabled?.(true);return;}if(!window.GLTPainter)return;
+ let panel=null,painter=null,viewportController=null,previewTimer=null,unsubscribers=[],moduleOn=true;function open(){if(!moduleOn)return;
+ // El laboratorio flotante y el lienzo nativo son excluyentes: comparten motor y espacio de protocolo (800×480 aquí).
+ window.GLTNativeCanvas?.release?.();window.GLTStrokeProtocol?.setSpace?.(800,480);if(panel){panel.hidden=false;window.GLTCanvasProxy?.setMirrorEnabled?.(true);return;}if(!window.GLTPainter)return;
    const core=window.GLTCore;panel=core?.ui?.createWindow?.({id:'glt-painter-lab',title:'Laboratorio de lienzo · prueba local',className:'glt-painter-lab',hidden:false});
    if(!panel){panel=document.createElement('section');panel.id='glt-painter-lab';document.documentElement.append(panel);}
    panel.hidden=false;

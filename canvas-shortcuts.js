@@ -17,8 +17,8 @@ function display(v){if(!v)return 'Sin asignar';return v.split('+').map((t,i,a)=>
 function persist(){window.GLTCanvasShortcutBindings={...bindings};chrome.storage.local.set({[storageKey]:bindings});canvasModule?.update({shortcuts:bindings});}
 function isEditable(el){return !!el?.closest?.('input,textarea,select,[contenteditable],[role="textbox"]');}
 const drawing=()=>document.querySelector('.drawingContainer:not(.ready)');
-function active(){if(!moduleEnabled||window.GLTCanvasProxy?.enabled!==true)return false;if(window.GLTCanvasLab?.isOpen())return true;const d=drawing();return !!d&&d.getClientRects().length>0;}
-function act(action){if(window.GLTCanvasLab?.isOpen())return window.GLTCanvasLab.execute(action)===true;return window.GLTCanvasTools?.execute(action)===true;}
+function active(){if(!moduleEnabled||window.GLTCanvasProxy?.enabled!==true)return false;if(window.GLTCanvasLab?.isOpen()||window.GLTNativeCanvas?.active)return true;const d=drawing();return !!d&&d.getClientRects().length>0;}
+function act(action){if(window.GLTCanvasLab?.isOpen())return window.GLTCanvasLab.execute(action)===true;if(window.GLTNativeCanvas?.active)return window.GLTNativeCanvas.execute(action)===true;return window.GLTCanvasTools?.execute(action)===true;}
 const status=document.createElement('small');status.className='glt-canvas-shortcuts-status';status.setAttribute('role','status');
 function say(s){status.textContent=s;canvasModule?.log(s);}
 const fields=new Map();let enableBox;
