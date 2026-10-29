@@ -60,6 +60,9 @@ const pressedPhysical=new Set();function installKeys(o){const co={capture:true,s
  // Único despachador: con GLT Native Canvas activo, las teclas nativas de historial (Z/X) y vista (+/-/0) van al motor GLT
  // aunque los atajos personalizados estén desactivados (si llegasen a Gartic, desharían en remoto sin que GLT lo sepa).
  if(moduleEnabled&&!recording&&!isEditable(e.target)&&window.GLTNativeCanvas?.handleKey?.(e)){e.preventDefault();e.stopImmediatePropagation();return;}
- if(!enabled||!moduleEnabled||recording||e.repeat||isEditable(e.target)||!active())return;if(e.code==='Escape')return;const mods=[...pressedPhysical].filter(code=>modifierCodes.has(code)).map(code=>code.startsWith('Control')?'Ctrl':code.startsWith('Shift')?'Shift':code.startsWith('Alt')?'Alt':'Meta');const pressed=canonical(chord(e));const key=Object.keys(bindings).find(k=>bindings[k]&&bindings[k]===pressed);if(!key)return;if(key==='pan')return;const ok=act(key);if(ok){e.preventDefault();e.stopImmediatePropagation();say('Ejecutado: '+names[key]);}else{say(window.GLTCanvasLab?.isOpen()?'Acción todavía no implementada en laboratorio: '+names[key]:'No se encontró el control nativo: '+names[key]);}},co);}
+ if(!enabled||!moduleEnabled||recording||e.repeat||isEditable(e.target)||!active())return;if(e.code==='Escape')return;const mods=[...pressedPhysical].filter(code=>modifierCodes.has(code)).map(code=>code.startsWith('Control')?'Ctrl':code.startsWith('Shift')?'Shift':code.startsWith('Alt')?'Alt':'Meta');const pressed=canonical(chord(e));const key=Object.keys(bindings).find(k=>bindings[k]&&bindings[k]===pressed);if(!key)return;if(key==='pan')return;
+ // Con GLT Native Canvas activo, una letra que Gartic usa para otra herramienta se deja a Gartic (sin doble ejecución).
+ if(window.GLTNativeCanvas?.yieldsToNative?.(pressed,key))return;
+ const ok=act(key);if(ok){e.preventDefault();e.stopImmediatePropagation();say('Ejecutado: '+names[key]);}else{say(window.GLTCanvasLab?.isOpen()?'Acción todavía no implementada en laboratorio: '+names[key]:'No se encontró el control nativo: '+names[key]);}},co);}
 attach();
 })();

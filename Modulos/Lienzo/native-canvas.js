@@ -182,6 +182,11 @@
   if(action==='smaller'||action==='larger'){const el=th[Math.max(0,Math.min(th.length-1,(cur<0?1:cur)+(action==='smaller'?-1:1)))];if(!el)return false;el.click();setTimeout(s.applySync,30);return true;}
   if(action==='rotateLeft'){s.viewport.rotate(-15);return true;}if(action==='rotateRight'){s.viewport.rotate(15);return true;}if(action==='resetView'){s.viewport.reset();return true;}
   return false;}
+ // Atajos de una letra del propio Gartic (bundle: B E R O U C L F I N H). Con el lienzo nativo activo tienen prioridad
+ // sobre un atajo GLT distinto (p. ej. L=lazo o R=girar en GLT frente a línea y rectángulo en Gartic); si la acción GLT
+ // es la misma herramienta, se ejecuta pulsando el botón nativo y no hay conflicto.
+ const NATIVE_LETTERS={KeyB:'brush',KeyE:'eraser',KeyR:'shape',KeyO:'shape',KeyU:'shape',KeyC:'shape',KeyL:'shape',KeyF:'fill',KeyI:'picker',KeyN:'note',KeyH:'hide'};
+ function yieldsToNative(chord,action){if(state!=='ACTIVE')return false;const tool=NATIVE_LETTERS[chord];return !!tool&&tool!==action;}
  // Teclas nativas que actuarían sobre el historial o la vista de Gartic (que no conoce los trazos GLT).
  // Se llama desde el único despachador de atajos (canvas-shortcuts.js). Devuelve true si la tecla se consumió.
  function handleKey(e){const s=session;if(!s||state!=='ACTIVE'||e.ctrlKey||e.metaKey||e.altKey)return false;
@@ -205,7 +210,7 @@
  try{chrome.storage.local.get([STORE,'glt:module:Lienzo:config'],d=>{if(d?.['glt:module:Lienzo:config']?.enabled===false)setModule(false);setWanted(d?.[STORE]===true,false);});}catch{}
  setModule(true);
  const rect=el=>{if(!el)return null;const r=el.getBoundingClientRect();return {x:+r.left.toFixed(1),y:+r.top.toFixed(1),w:+r.width.toFixed(1),h:+r.height.toFixed(1)};};
- window.GLTNativeCanvas=Object.freeze({get active(){return state==='ACTIVE'},get mounted(){return !!session},get state(){return state},setEnabled:v=>setWanted(v),release:()=>release('laboratorio abierto'),execute,handleKey,
+ window.GLTNativeCanvas=Object.freeze({get active(){return state==='ACTIVE'},get mounted(){return !!session},get state(){return state},setEnabled:v=>setWanted(v),release:()=>release('laboratorio abierto'),execute,handleKey,yieldsToNative,
   registerFeature(f){if(!f||typeof f.mount!=='function'||features.includes(f))return false;features.push(f);if(session)mountFeature(session,f);return true;},
   remountFeatures(){if(!session)return;for(const off of session.features.splice(0))try{off();}catch{}for(const f of features)mountFeature(session,f);},
   diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {state,reason,wanted,moduleOn,errors,
