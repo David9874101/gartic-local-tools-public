@@ -21,10 +21,14 @@
   if(d===1)entry.first=v.slice();if(d===3){entry.segments.push(v.slice());}if(d===3||d===1)entry.last=v.slice();entry.written=true;
  }
  function nativeHistory(op){const actionKey=Number.isInteger(op.actionId)?'a:'+op.actionId:null;const strokeKey=Number.isInteger(op.sourceStrokeId)?'s:'+op.sourceStrokeId:null;const key=(actionKey&&remoteGroups.has(actionKey)?actionKey:null)||(strokeKey&&remoteGroups.has(strokeKey)?strokeKey:null)||actionKey||strokeKey;if(!key)return false;
-  const undo=op.kind==='remote-undo';const group=remoteGroups.get(key);if(undo){historyAudit.undoRequested++;if(Number.isInteger(op.actionId))cancelledActions.add(op.actionId);if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.add(op.sourceStrokeId);}else historyAudit.redoRequested++;
+  const undo=op.kind==='remote-undo';const group=remoteGroups.get(key);intendHistory(key,undo);
+  // Rehacer pedido con los paquetes aún en cola: se retira la cancelación ya, antes de que la cola los descarte.
+  if(!undo){if(Number.isInteger(op.actionId))cancelledActions.delete(op.actionId);if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.delete(op.sourceStrokeId);}if(undo){historyAudit.undoRequested++;if(Number.isInteger(op.actionId))cancelledActions.add(op.actionId);if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.add(op.sourceStrokeId);}else historyAudit.redoRequested++;
   const epoch=sendEpoch,socket=selected,turn=observed?.turn,prefix=observed?.prefix;
   queue=queue.catch(()=>{}).then(async()=>{
    if(!enabled||epoch!==sendEpoch||socket!==selected||socket?.readyState!==1||turn!==observed?.turn){historyAudit.failures++;historyAudit.lastError='Turno o conexión cambió durante el historial';publish();return;}
+   // Rehacer de algo que la cola ya descartó (deshecho antes de salir): se envía completo desde el registro de intención.
+   if(!undo&&!remoteGroups.get(key)&&droppedGroups.has(key)){droppedGroups.delete(key);const lost=[...intended.values()].filter(e=>e.key===key&&!e.undone);for(const e of lost)pacedEmit(1,e.v,{...e.meta,resync:true});if(lost.length){historyAudit.redoWritten++;publish();return;}}
    const current=remoteGroups.get(key);if(!current){if(op.expectedWritten>0){historyAudit.missingGroups++;historyAudit.lastError='Grupo remoto perdido con '+op.expectedWritten+' paquetes escritos: '+key;}else historyAudit.emptyGroups++;if(!undo){if(op.actionId!=null)cancelledActions.delete(op.actionId);if(op.sourceStrokeId!=null)cancelledStrokes.delete(op.sourceStrokeId);}publish();return;}
    const entries=[...current.strokes.values()].filter(e=>e.written);if(!entries.length){if(op.expectedWritten>0){historyAudit.missingGroups++;historyAudit.lastError='Grupo remoto sin trazos, esperados '+op.expectedWritten+': '+key;}else historyAudit.emptyGroups++;if(!undo){if(op.actionId!=null)cancelledActions.delete(op.actionId);if(op.sourceStrokeId!=null)cancelledStrokes.delete(op.sourceStrokeId);}publish();return;}
    if(undo)entries.reverse();
@@ -32,7 +36,7 @@
    for(const entry of entries){if(undo&&entry.undone||!undo&&!entry.undone)continue;
     // Rehacer nativo observado (REA_FINDINGS, sesión real): UN solo d:1 cuyo v es idéntico al último
     // d:3 (trazo acumulado completo). Para Tool 8 el último v es el propio d:1 original.
-    const packets=undo?[{d:2,v:entry.id}]:[{d:1,v:entry.last||entry.first}];
+    const full=intended.get(entry.id)?.v,lastV=entry.last||entry.first;const packets=undo?[{d:2,v:entry.id}]:[{d:1,v:full&&(!lastV||full.length>lastV.length)?full:lastV}];
     if(packets.some(p=>p.d!==2&&!Array.isArray(p.v))){ok=false;historyAudit.failures++;historyAudit.lastError='Faltan datos originales para rehacer '+entry.id;break;}
     try{for(const packet of packets){
       // Avoid flooding the native history with bursts of Tool 8 commands.
@@ -51,7 +55,7 @@
   });publish();return true;
  }
 
- function status(){ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,roundSource,openSockets:[...sockets].filter(s=>s.readyState===1).length,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
+ function status(){ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,roundSource,resync:{...resync,intended:intended.size},openSockets:[...sockets].filter(s=>s.readyState===1).length,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
  function publish(){document.dispatchEvent(new CustomEvent('glt:protocol-status',{detail:status()}));}
  function onOutbound(ws,raw){const parsed=parseFrame(raw);if(!parsed){if(typeof raw==='string'&&raw.includes('['))invalidFrames++;return;}
   if(!/^wss?:/.test(ws.url))return;
@@ -75,22 +79,55 @@
  // Estado del juego que envía el servidor por el mismo evento con que el cliente dibuja (42[2,<código>,{…turnNum…}]).
  // Permite activar GLT sin un punto nativo de calibración y sin fabricar nada: canal y turno son los del servidor.
  let serverTurn=null,outboundSeen=false,gameSocket=null,roundSource=null;
+ // Lo que el servidor debería tener de GLT en este turno (último v de cada id, en orden, y si está deshecho). Se anota
+ // aunque el socket esté caído, para recuperar tras reconectar lo que no llegó. Solo datos del propio usuario.
+ const intended=new Map(),droppedGroups=new Set();let intendedTurn=null,pendingResync=null;const resync={state:'idle',checks:0,missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null};
+ function intend(d,v,meta){intendedTurn=observed?.turn??intendedTurn;if(!Array.isArray(v)||!Number.isInteger(v[1])||meta?.snapshot)return;if(d!==1&&d!==3)return;const e=intended.get(v[1]);
+  if(e){e.v=v.slice();e.undone=false;}else intended.set(v[1],{id:v[1],v:v.slice(),undone:false,key:groupKey(meta),meta:meta?{sourceStrokeId:meta.sourceStrokeId,actionId:meta.actionId,bucketFill:meta.bucketFill}:null});}
+ function intendHistory(key,undo){for(const e of intended.values())if(e.key===key)e.undone=undo;}
+ // Lista de trazos que el servidor tiene del turno (campo draw del estado de la ronda; bundle: e.draw=s.draw||[]).
+ const findDraw=(o,d)=>{if(!o||typeof o!=='object'||d>3)return undefined;if(Array.isArray(o.draw)&&Number.isInteger(o.turnNum))return o.draw;for(const v of Object.values(o)){const r=findDraw(v,d+1);if(r!==undefined)return r;}return undefined;};
+ // Tras reconectar: reenvía al final solo lo que falta, con los mismos datos e ids (d:1 completo, como el rehacer nativo;
+ // d:3 si el último quedó a medias; d:2 si lo deshecho sigue al final). Si el orden no cuadra, no envía nada y lo informa.
+ // Cambio al socket nuevo tras perder el anterior: lo pendiente del viejo se cancela (queda en intended) y se espera el estado.
+ let awaitingResync=null;function switchSocket(ws){selected=ws;sendEpoch++;if(intended.size)awaitingResync=ws;resyncLog('socket nuevo; esperando estado del servidor ('+intended.size+' trazos GLT en el turno)');}
+ const resyncLog=m=>{(resync.log??=[]).push(m);if(resync.log.length>12)resync.log.shift();};
+ function resyncWith(list){resync.checks++;resync.serverItems=list.length;
+  const server=list.filter(v=>Array.isArray(v)&&Number.isInteger(v[1])),pos=new Map(server.map((v,i)=>[v[1],i]));
+  const mine=[...intended.values()],ops=[];let tail=server.length;
+  // Deshechos que siguen en el servidor: solo si forman la cola de la lista (LIFO, como el deshacer nativo).
+  const undoneHere=mine.filter(e=>e.undone&&pos.has(e.id)).sort((a,b)=>pos.get(b.id)-pos.get(a.id));
+  for(const e of undoneHere){if(pos.get(e.id)!==tail-1){resync.state='skipped';resync.lastReason='trazo deshecho fuera del final de la lista del servidor';publish();return;}ops.push({d:2,v:e.id,meta:e.meta});tail--;}
+  const live=mine.filter(e=>!e.undone);const present=live.filter(e=>pos.has(e.id)),missing=live.filter(e=>!pos.has(e.id));
+  const lastPresent=present.reduce((m,e)=>Math.max(m,live.indexOf(e)),-1);
+  if(missing.some(e=>live.indexOf(e)<lastPresent)){resync.state='skipped';resync.lastReason='faltan trazos intermedios; el orden no se puede restaurar sin reescribir';resync.missing=missing.length;publish();return;}
+  // d:3 sustituye el último elemento de la lista (semántica nativa): primero se completa el último y luego se añaden los ausentes.
+  const last=present.find(e=>pos.get(e.id)===tail-1);if(last&&server[tail-1].length<last.v.length)ops.push({d:3,v:last.v,meta:last.meta});
+  if(present.some(e=>e!==last&&server[pos.get(e.id)].length<e.v.length)){resync.lastReason='algún trazo intermedio quedó incompleto (no se reescribe)';}
+  for(const e of missing)ops.push({d:1,v:e.v,meta:e.meta});
+  resync.missing=missing.length;resync.state=ops.length?'resending':'complete';
+  for(const o of ops){if(o.d===2){resync.undoResent++;pacedEmit(2,o.v,{...o.meta,resync:true});}else{pacedEmit(o.d,o.v,{...o.meta,resync:true});resync.resent++;}}
+  if(ops.length)resync.state='complete';publish();}
  // Contexto de ronda = socket del juego + turno. Fuentes legítimas: eventos Socket.IO del servidor con turnNum (42[…] o
  // binarios 45n-[…]) y la ruta /draw?N que el propio cliente fija como turnNum+1. Nunca se fabrica ningún paquete.
  const urlTurn=()=>{const p=globalThis.location?.pathname||'',q=/^\?(\d+)/.exec(globalThis.location?.search||'');return /^\/(draw|memory)\/?$/.test(p)&&q?Number(q[1])-1:null;};
  function ensureRoundContext(){const ut=urlTurn();
   const open=[...sockets].filter(s=>s.readyState===1),sock=selected?.readyState===1?selected:gameSocket?.readyState===1?gameSocket:open.length===1?open[0]:null;
-  if(!observed){const turn=Number.isInteger(ut)?ut:serverTurn;if(sock&&Number.isInteger(turn)){selected=sock;roundSource=Number.isInteger(ut)?'ruta':'servidor';observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};}}
+  if(!observed){const turn=Number.isInteger(ut)?ut:serverTurn;if(sock&&Number.isInteger(turn)){selected=sock;roundSource=Number.isInteger(ut)?'ruta':'servidor';observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};if(intended.size&&turn===intendedTurn)awaitingResync=sock;else intended.clear();}}
   else{// Socket del juego reconectado: el canal pasa al socket abierto que recibe el estado del servidor.
-   if(selected?.readyState!==1&&sock&&sock!==selected){selected=sock;sendEpoch++;}
+   if(selected?.readyState!==1&&sock&&sock!==selected)switchSocket(sock);
    if(Number.isInteger(ut)&&observed.turn!==ut){changeTurn(ut);observed={...observed,turn:ut};}}}
- function changeTurn(turn){if(observed&&observed.turn!==turn){sendEpoch++;remoteGroups.clear();live.clear();nextId=100000+Math.floor(Math.random()*100000);}}
+ function changeTurn(turn){if(observed&&observed.turn!==turn){sendEpoch++;remoteGroups.clear();live.clear();intended.clear();droppedGroups.clear();pendingResync=null;awaitingResync=null;Object.assign(resync,{state:'idle',missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null});nextId=100000+Math.floor(Math.random()*100000);}}
  const findTurn=(o,d)=>{if(!o||typeof o!=='object'||d>3)return undefined;if(Number.isInteger(o.turnNum))return o.turnNum;for(const v of Object.values(o)){const r=findTurn(v,d+1);if(r!==undefined)return r;}return undefined;};
  function learnServerState(ws,raw){if(typeof raw!=='string'||!/^4[25]/.test(raw))return;gameSocket=ws;
   const at=raw.indexOf('[');if(at<2||at>24||!raw.includes('"turnNum"'))return;let data;try{data=JSON.parse(raw.slice(at));}catch{return;}if(!Array.isArray(data)||data[0]!==2)return;
   const turn=findTurn(data,0);if(!Number.isInteger(turn))return;serverTurn=turn;
-  if(!observed){selected=ws;roundSource='servidor';observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};}
+  if(!observed){selected=ws;roundSource='servidor';observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};if(intended.size&&turn===intendedTurn){awaitingResync=ws;resyncLog('socket nuevo tras cierre, mismo turno '+turn+'; '+intended.size+' trazos GLT en el registro');}else if(intended.size){intended.clear();}}
   else if(observed.turn!==turn){changeTurn(turn);observed={...observed,turn};if(observed.inferred)selected=ws;}
+  else if(ws!==selected&&selected?.readyState!==1)switchSocket(ws);
+  // Primer estado del servidor en el socket nuevo: se compara su lista de trazos con lo que GLT envió en este turno.
+  if(awaitingResync)resyncLog('estado del servidor: socket '+(ws===awaitingResync?'nuevo':'otro')+', turno '+turn+'/'+observed?.turn+', envío '+(enabled?'activo':'inactivo'));
+  if(ws===awaitingResync&&ws===selected&&observed?.turn===turn){awaitingResync=null;const list=findDraw(data,0);if(!Array.isArray(list)){resync.state='skipped';resync.lastReason='reconexión sin lista de trazos del servidor';}else if(enabled)resyncWith(list);else{pendingResync=list;resync.state='pending';}}
   publish();}
  class TrackedWebSocket extends Native{
   constructor(...args){super(...args);sockets.add(this);this.addEventListener('message',e=>{if(typeof e.data!=='string')return;learnServerState(this,e.data);const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
@@ -107,9 +144,10 @@
  let queue=Promise.resolve(),lastSendAt=0, queued=0, confirmedSocketWrites=0;let sendEpoch=0;const cancelledActions=new Set(),cancelledStrokes=new Set();let cancelledPending=0;let rejectedGiantFills=0;let lassoStats={attempted:0,accepted:0,lastError:"",segments:0};
  function pacedEmit(d,v,meta){
   ensureRoundContext();
+  if(enabled&&observed&&!meta?.resync)intend(d,v,meta);
   if(!enabled||!observed||!selected||selected.readyState!==1)return false;
   const socket=selected, turn=observed.turn,prefix=observed.prefix,epoch=sendEpoch;
-  const payload={t:turn,d,v:v.slice()};
+  const payload={t:turn,d,v:Array.isArray(v)?v.slice():v};
   const publishPacket=stage=>{if(meta?.snapshot&&snapshotTransfer?.state==='sending'){if(stage==='written'){snapshotTransfer.written++;if(snapshotTransfer.written===snapshotTransfer.total)snapshotTransfer.state='complete';}else if(stage==='cancelled'||stage==='error'){snapshotTransfer.state='failed';snapshotTransfer.error=stage==='error'?'Error de escritura WebSocket':'Cambio de turno, conexión o cancelación';sendEpoch++;}}if(!meta)return;document.dispatchEvent(new CustomEvent('glt:protocol-dispatch',{detail:{stage,d,tool:v[0],packetId:v[1],sourceStrokeId:meta.sourceStrokeId??null,actionId:meta.actionId??null}}));};
   publishPacket('scheduled');
   // Serial dispatch of independent protocol operations. Never mutate a queued packet.
@@ -117,7 +155,7 @@
   queue=queue.catch(()=>{}).then(()=>new Promise(resolve=>{
    const delay=epoch!==sendEpoch?0:Math.max(0,(meta?.bucketFill?1400:135)-(Date.now()-lastSendAt));setTimeout(()=>{
     queued--;
-    if((meta?.actionId!=null&&cancelledActions.has(meta.actionId))||(meta?.sourceStrokeId!=null&&cancelledStrokes.has(meta.sourceStrokeId))){cancelledPending++;if(payload.v[0]===8)tool8Audit.cancelled++;publishPacket('cancelled');publish();resolve();return;}
+    if((meta?.actionId!=null&&cancelledActions.has(meta.actionId))||(meta?.sourceStrokeId!=null&&cancelledStrokes.has(meta.sourceStrokeId))){cancelledPending++;const gk=groupKey(meta);if(gk)droppedGroups.add(gk);if(payload.v[0]===8)tool8Audit.cancelled++;publishPacket('cancelled');publish();resolve();return;}
     if(!enabled||epoch!==sendEpoch||selected!==socket||selected.readyState!==1||observed?.turn!==turn){if(payload.v[0]===8)tool8Audit.cancelled++;publishPacket('cancelled');fail('Cola cancelada por cambio de conexión o turno');resolve();return;}
     try{Native.prototype.send.call(socket,prefix+JSON.stringify([...observed.packet.slice(0,2),payload]));sent++;confirmedSocketWrites++;lastSendAt=Date.now();rememberPacket(d,payload.v,meta);publishPacket('written');if(payload.v[0]===8){tool8Audit.written++;if(tool8Audit.samples.length<12)tool8Audit.samples.push({stage:'written',d:payload.d,id:payload.v[1],length:payload.v.length,head:payload.v.slice(0,13)});}}
     catch(err){if(payload.v[0]===8)tool8Audit.errors++;publishPacket('error');fail(String(err?.message||err));}
@@ -241,7 +279,7 @@
   if(op.kind==='bootstrap')return bootstrapWhite();
   if(op.kind==='remote-undo'||op.kind==='remote-redo')return nativeHistory(op);
   if(op.kind==='cancel-pending'){if(Number.isInteger(op.actionId))cancelledActions.add(op.actionId);if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.add(op.sourceStrokeId);if(cancelledActions.size>2000||cancelledStrokes.size>2000){cancelledActions.clear();cancelledStrokes.clear();}publish();return true;}
-  if(op.kind==='enable'){if(!op.value)sendEpoch++;else ensureRoundContext();enabled=!!op.value&&!!observed&&selected?.readyState===1;if(!enabled&&op.value)fail('Primero dibuja una línea directamente en Gartic');else publish();return enabled;}
+  if(op.kind==='enable'){if(!op.value)sendEpoch++;else ensureRoundContext();enabled=!!op.value&&!!observed&&selected?.readyState===1;if(enabled&&pendingResync&&observed.turn===intendedTurn){const l=pendingResync;pendingResync=null;resyncWith(l);}else if(!op.value)pendingResync=null;if(!enabled&&op.value)fail('Primero dibuja una línea directamente en Gartic');else publish();return enabled;}
   if(!enabled)return false;
   if(op.kind==='snapshot'){
    if(queued||snapshotTransfer?.state==='sending'){fail('Ya hay un envío pendiente');return false;}
