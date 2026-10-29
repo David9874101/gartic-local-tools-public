@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Gartic Local Tools (privado)",
-  "description": "GLT 4.6.23: DeviantArt browse/topic verificado, paginación experimental, REF modular.",
-  "version": "4.6.23",
+  "description": "GLT 4.6.24 (prueba): lienzo fiel al protocolo nativo, GLT Native Canvas, aislamiento de Lienzo; REF sin cambios.",
+  "version": "4.6.24",
   "permissions": [
     "storage",
     "tabs",
