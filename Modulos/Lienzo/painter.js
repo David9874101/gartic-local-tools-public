@@ -137,6 +137,7 @@ class Painter {
 
  // Termina de forma segura un trazo si Windows Ink pierde captura al cambiar de ventana.
  // El siguiente pointerdown obtiene un pointerId nuevo; no retenemos IDs obsoletos.
+ dispose(){this.finishActive(false);this.lifecycle?.abort();this.lifecycle=null;}
  finishActive(cancel=false){
   if(this.active===null)return false;
   const id=this.active;this.active=null;
@@ -153,9 +154,11 @@ class Painter {
   return true;
  }
  install(){const el=this.canvas;
+ // Todos los listeners del pintor dependen de este AbortController: dispose() los libera de una vez.
+ const ac=this.lifecycle=new AbortController();const on=(t,type,fn,capture=false)=>t.addEventListener(type,fn,{capture,signal:ac.signal});
   // Windows Ink puede informar isPrimary=false temporalmente durante una transición.
   // Un solo trazo activo sigue impidiendo contactos simultáneos.
-  el.addEventListener('pointerdown',e=>{
+  on(el,'pointerdown',e=>{
     if(this.active!==null||e.pointerType==='touch'&&!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0))return;
     const p=this.pos(e);
     if(this.tool==='picker'){this.pick(p);e.preventDefault();return;}
@@ -171,7 +174,7 @@ class Painter {
     try{el.setPointerCapture(e.pointerId);}catch{}
     this.stroke(p,p);e.preventDefault();
   });
-  el.addEventListener('pointermove',e=>{
+  on(el,'pointermove',e=>{
     if(e.pointerId!==this.active)return;
     const coalesced=e.getCoalescedEvents?.();const samples=coalesced?.length?coalesced:[e];const emitted=[];
     for(const s of samples){const p=this.pos(s);
@@ -182,15 +185,15 @@ class Painter {
     if(this.lassoPoints)this.drawLassoPreview();e.preventDefault();
   });
   const stop=e=>{if(e.pointerId!==this.active)return;if(e.type==='pointerup'&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){const p=this.pos(e);if(this.lassoPoints)this.lassoPoints.push(p);else if(this.prev)this.stroke(this.prev,p);}this.finishActive(e.type==='pointercancel');};
-  el.addEventListener('pointerup',stop);el.addEventListener('pointercancel',stop);
+  on(el,'pointerup',stop);on(el,'pointercancel',stop);
   // Algunas tabletas dejan de entregar pointerup al canvas al cambiar de ventana.
   // Escuchar en documento no sustituye el evento nativo; sólo cierra un trazo pendiente.
-  document.addEventListener('pointerup',stop,true);
-  document.addEventListener('pointercancel',stop,true);
-  el.addEventListener('lostpointercapture',e=>{if(e.pointerId===this.active)this.finishActive(false);});
-  window.addEventListener('blur',()=>this.finishActive(false));
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)this.finishActive(false);});
-  el.addEventListener('contextmenu',e=>e.preventDefault());
+  on(document,'pointerup',stop,true);
+  on(document,'pointercancel',stop,true);
+  on(el,'lostpointercapture',e=>{if(e.pointerId===this.active)this.finishActive(false);});
+  on(window,'blur',()=>this.finishActive(false));
+  on(document,'visibilitychange',()=>{if(document.hidden)this.finishActive(false);});
+  on(el,'contextmenu',e=>e.preventDefault());
  }
 
 }

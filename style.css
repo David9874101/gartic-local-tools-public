@@ -234,8 +234,9 @@
 
 
 /* Solo fondo decorativo blanco: no transforma ni intercepta el lienzo nativo. */
-.drawingContainer:not(.ready){background-color:#fff!important;background-image:none!important;}
-.drawingContainer:not(.ready)::before,.drawingContainer:not(.ready)::after{background-image:none!important;}
+/* Solo mientras Lienzo está activo (canvas-shortcuts.js pone data-glt-lienzo): desactivarlo restituye el fondo nativo. */
+html[data-glt-lienzo="on"] .drawingContainer:not(.ready){background-color:#fff!important;background-image:none!important;}
+html[data-glt-lienzo="on"] .drawingContainer:not(.ready)::before,html[data-glt-lienzo="on"] .drawingContainer:not(.ready)::after{background-image:none!important;}
 /* Configuración del lienzo nativo; no altera tamaño, zoom ni eventos de dibujo. */
 /* Canvas settings uses the same visual tokens as the Core. */
 #glt-canvas-settings-gear{position:fixed;z-index:2147483600;width:34px;height:34px;border:2px solid var(--glt-edge,#697895);border-radius:9px;background:var(--glt-surface,#283249);color:var(--glt-text,#f4f6ff);font-size:20px;cursor:pointer;box-shadow:0 4px 12px #0006}

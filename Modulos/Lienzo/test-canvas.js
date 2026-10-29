@@ -1,6 +1,6 @@
 // Laboratorio local del lienzo. Independiente del dibujo online; sin zoom ni transformaciones.
 (()=>{'use strict';
- let panel=null,painter=null,viewportController=null;function open(){if(panel){panel.hidden=false;window.GLTCanvasProxy?.setMirrorEnabled?.(true);return;}if(!window.GLTPainter)return;
+ let panel=null,painter=null,viewportController=null,previewTimer=null,unsubscribers=[],moduleOn=true;function open(){if(!moduleOn)return;if(panel){panel.hidden=false;window.GLTCanvasProxy?.setMirrorEnabled?.(true);return;}if(!window.GLTPainter)return;
    const core=window.GLTCore;panel=core?.ui?.createWindow?.({id:'glt-painter-lab',title:'Laboratorio de lienzo · prueba local',className:'glt-painter-lab',hidden:false});
    if(!panel){panel=document.createElement('section');panel.id='glt-painter-lab';document.documentElement.append(panel);}
    panel.hidden=false;
@@ -57,12 +57,12 @@
      liveHeader.textContent='Vista en vivo de Gartic · '+layers.length+' capas (solo lectura)';
     }catch(err){liveHeader.textContent='Vista en vivo no disponible: '+String(err?.message||err);}
    }
-   setInterval(updateNativePreview,120);
+   previewTimer=setInterval(updateNativePreview,120);
    painter=new window.GLTPainter(canvas);painter.preview=preview;viewportController=new window.GLTLabViewport(viewport,canvas);painter.viewport=viewportController;viewportController.isOpen=()=>!!panel&&!panel.hidden;viewportController.onChange=()=>{viewInfo.textContent=`Zoom ${Math.round(viewportController.zoom*100)}% · Rotación ${viewportController.rotation}°`;};viewportController.render();
-   window.GLTCanvasProxy?.subscribe((n,op)=>{logCount.textContent='Operaciones registradas: '+n;if(op?.type==='lasso')lastLasso=op;});
-   window.GLTStrokeProtocol?.subscribe(state=>{if(!state.enabled&&state.experiment)mode.value=state.experiment;mode.disabled=!!state.enabled;});
+   unsubscribers.push(window.GLTCanvasProxy?.subscribe((n,op)=>{logCount.textContent='Operaciones registradas: '+n;if(op?.type==='lasso')lastLasso=op;}));
+   unsubscribers.push(window.GLTStrokeProtocol?.subscribe(state=>{if(!state.enabled&&state.experiment)mode.value=state.experiment;mode.disabled=!!state.enabled;}));
    window.GLTCanvasProxy?.setMirrorEnabled?.(true);
-   window.GLTCanvasProxy?.subscribeStatus(info=>{proxyStatus.textContent=`Proxy: ${info.message}${info.lastError?` (${info.lastError})`:''}`;mirror.classList.toggle('selected',!!info.enabled);mirror.textContent=info.enabled?'Desactivar proxy a Gartic':info.phase==='pending'?'Cancelar espera de conexión':'Preparar proxy a Gartic';});
+   unsubscribers.push(window.GLTCanvasProxy?.subscribeStatus(info=>{proxyStatus.textContent=`Proxy: ${info.message}${info.lastError?` (${info.lastError})`:''}`;mirror.classList.toggle('selected',!!info.enabled);mirror.textContent=info.enabled?'Desactivar proxy a Gartic':info.phase==='pending'?'Cancelar espera de conexión':'Preparar proxy a Gartic';}));
    calibration.remove();testFill.textContent='Vista previa de envío';testFill.title='Reconstruye localmente los mismos paquetes que se enviarán';
    testSummary.textContent='Vista previa de la imagen que se enviará. No escribe en Gartic.';
    function prepareVisible(){
@@ -131,13 +131,13 @@
      if(!proxy.sendVisibleSnapshot(snap))proxyStatus.textContent=window.GLTStrokeProtocol.status().lastError||'Envío rechazado; no se programó la imagen.';
     }catch(err){proxyStatus.textContent=String(err.message||err);}
    };
-   window.GLTStrokeProtocol?.subscribe(state=>{
+   unsubscribers.push(window.GLTStrokeProtocol?.subscribe(state=>{
     const transfer=state.snapshotTransfer;if(!transfer)return;
     snapshotButton.disabled=transfer.state==='sending';
     if(transfer.state==='sending')proxyStatus.textContent=`Enviando imagen: ${transfer.written}/${transfer.total} paquetes. No finalices la ronda.`;
     else if(transfer.state==='complete')proxyStatus.textContent=painter.revision!==sentRevision?'El laboratorio cambió: vuelve a enviar para actualizar Gartic.':`Imagen enviada: ${transfer.written} paquetes escritos. Comprueba el resultado en Gartic.`;
     else if(transfer.state==='failed')proxyStatus.textContent='Envío interrumpido: '+transfer.error+'. Vuelve a enviar la imagen completa.';
-   });
+   }));
    rotL.onclick=()=>viewportController.rotate(-15);rotR.onclick=()=>viewportController.rotate(15);resetView.onclick=()=>viewportController.reset();mirror.onclick=()=>window.GLTCanvasProxy?.setMirrorEnabled?.(!(window.GLTCanvasProxy?.getStatus?.().enabled||window.GLTCanvasProxy?.getStatus?.().phase==='pending'));
    function sync(){for(const [el,tool] of [[pencil,'brush'],[eraser,'eraser'],[picker,'picker'],[fill,'fill'],[lasso,'lasso']])el.classList.toggle('selected',painter.tool===tool);size.value=String(painter.size);label.textContent=painter.size.toFixed(1)+' px';color.value=painter.color;opacity.value=String(Math.round(painter.opacity*100));opacityLabel.textContent=Math.round(painter.opacity*100)+'%';undo.disabled=!painter.undoStack.length;redo.disabled=!painter.redoStack.length;history.textContent=`Historial: ${painter.undoStack.length} pasos para deshacer · ${painter.redoStack.length} para rehacer`;}
    function setTool(tool){painter.setTool(tool);sync();}painter.onChange=sync;
@@ -150,5 +150,14 @@
  function mount(){const host=document.getElementById('glt-canvas-module-settings');if(!host||host.querySelector('#glt-open-painter-lab'))return;
    const button=document.createElement('button');button.id='glt-open-painter-lab';button.type='button';button.textContent='Abrir laboratorio de dibujo (local)';button.addEventListener('click',open);host.prepend(button);
  }
- window.addEventListener('glt:open-canvas-settings',mount);new MutationObserver(mount).observe(document.documentElement,{childList:true,subtree:true});mount();
+ // Desactivar Lienzo (Core: glt:module-visibility) libera el laboratorio completo: listeners del pintor y del
+ // viewport, intervalo de vista previa, suscripciones, panel y observador de montaje. Activarlo de nuevo lo reconstruye.
+ function teardown(){if(!panel)return;try{painter?.finishActive(false);}catch{}clearInterval(previewTimer);previewTimer=null;for(const off of unsubscribers.splice(0))try{off?.();}catch{}
+  painter?.dispose?.();viewportController?.dispose?.();window.GLTCanvasProxy?.setMirrorEnabled?.(false);panel.remove();panel=null;painter=null;viewportController=null;}
+ const mountObserver=new MutationObserver(mount);
+ function watch(on){moduleOn=on;if(on){mountObserver.observe(document.documentElement,{childList:true,subtree:true});mount();}else{mountObserver.disconnect();teardown();document.getElementById('glt-open-painter-lab')?.remove();}}
+ window.addEventListener('glt:open-canvas-settings',()=>{if(moduleOn)mount();});
+ window.addEventListener('glt:module-visibility',e=>{if(e.detail?.name==='Lienzo')watch(e.detail.enabled!==false);});
+ watch(true);
+ try{chrome.storage?.local?.get('glt:module:Lienzo:config',d=>{if(d?.['glt:module:Lienzo:config']?.enabled===false)watch(false);});}catch{}
 })();
