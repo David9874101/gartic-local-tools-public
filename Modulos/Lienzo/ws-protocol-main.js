@@ -51,7 +51,7 @@
   });publish();return true;
  }
 
- function status(){return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
+ function status(){ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
  function publish(){document.dispatchEvent(new CustomEvent('glt:protocol-status',{detail:status()}));}
  function onOutbound(ws,raw){const parsed=parseFrame(raw);if(!parsed){if(typeof raw==='string'&&raw.includes('['))invalidFrames++;return;}
   if(!/^wss?:/.test(ws.url))return;
@@ -74,10 +74,18 @@
  }
  // Estado del juego que envía el servidor por el mismo evento con que el cliente dibuja (42[2,<código>,{…turnNum…}]).
  // Permite activar GLT sin un punto nativo de calibración y sin fabricar nada: canal y turno son los del servidor.
- let serverTurn=null,outboundSeen=false;
+ let serverTurn=null,outboundSeen=false,gameSocket=null;
+ // Contexto de ronda = socket del juego + turno. Fuentes legítimas: eventos Socket.IO del servidor con turnNum (42[…] o
+ // binarios 45n-[…]) y la ruta /draw?N que el propio cliente fija como turnNum+1. Nunca se fabrica ningún paquete.
+ const urlTurn=()=>{const p=globalThis.location?.pathname||'',q=/^\?(\d+)/.exec(globalThis.location?.search||'');return /^\/(draw|memory)\/?$/.test(p)&&q?Number(q[1])-1:null;};
+ function ensureRoundContext(){const ut=urlTurn();
+  const open=[...sockets].filter(s=>s.readyState===1),sock=selected?.readyState===1?selected:gameSocket?.readyState===1?gameSocket:open.length===1?open[0]:null;
+  if(!observed){const turn=Number.isInteger(ut)?ut:serverTurn;if(sock&&Number.isInteger(turn)){selected=sock;observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};}}
+  else if(Number.isInteger(ut)&&observed.turn!==ut){changeTurn(ut);observed={...observed,turn:ut};}}
  function changeTurn(turn){if(observed&&observed.turn!==turn){sendEpoch++;remoteGroups.clear();live.clear();nextId=100000+Math.floor(Math.random()*100000);}}
  const findTurn=(o,d)=>{if(!o||typeof o!=='object'||d>3)return undefined;if(Number.isInteger(o.turnNum))return o.turnNum;for(const v of Object.values(o)){const r=findTurn(v,d+1);if(r!==undefined)return r;}return undefined;};
- function learnServerState(ws,raw){if(typeof raw!=='string'||!raw.startsWith('42[2,')||!raw.includes('"turnNum"'))return;let data;try{data=JSON.parse(raw.slice(2));}catch{return;}
+ function learnServerState(ws,raw){if(typeof raw!=='string'||!/^4[25]/.test(raw))return;gameSocket=ws;
+  const at=raw.indexOf('[');if(at<2||at>24||!raw.includes('"turnNum"'))return;let data;try{data=JSON.parse(raw.slice(at));}catch{return;}if(!Array.isArray(data)||data[0]!==2)return;
   const turn=findTurn(data,0);if(!Number.isInteger(turn))return;serverTurn=turn;
   if(!observed){selected=ws;observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};}
   else if(observed.turn!==turn){changeTurn(turn);observed={...observed,turn};if(observed.inferred)selected=ws;}
@@ -96,6 +104,7 @@
  }
  let queue=Promise.resolve(),lastSendAt=0, queued=0, confirmedSocketWrites=0;let sendEpoch=0;const cancelledActions=new Set(),cancelledStrokes=new Set();let cancelledPending=0;let rejectedGiantFills=0;let lassoStats={attempted:0,accepted:0,lastError:"",segments:0};
  function pacedEmit(d,v,meta){
+  ensureRoundContext();
   if(!enabled||!observed||!selected||selected.readyState!==1)return false;
   const socket=selected, turn=observed.turn,prefix=observed.prefix,epoch=sendEpoch;
   const payload={t:turn,d,v:v.slice()};
@@ -230,7 +239,7 @@
   if(op.kind==='bootstrap')return bootstrapWhite();
   if(op.kind==='remote-undo'||op.kind==='remote-redo')return nativeHistory(op);
   if(op.kind==='cancel-pending'){if(Number.isInteger(op.actionId))cancelledActions.add(op.actionId);if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.add(op.sourceStrokeId);if(cancelledActions.size>2000||cancelledStrokes.size>2000){cancelledActions.clear();cancelledStrokes.clear();}publish();return true;}
-  if(op.kind==='enable'){if(!op.value)sendEpoch++;enabled=!!op.value&&!!observed&&selected?.readyState===1;if(!enabled&&op.value)fail('Primero dibuja una línea directamente en Gartic');else publish();return enabled;}
+  if(op.kind==='enable'){if(!op.value)sendEpoch++;else ensureRoundContext();enabled=!!op.value&&!!observed&&selected?.readyState===1;if(!enabled&&op.value)fail('Primero dibuja una línea directamente en Gartic');else publish();return enabled;}
   if(!enabled)return false;
   if(op.kind==='snapshot'){
    if(queued||snapshotTransfer?.state==='sending'){fail('Ya hay un envío pendiente');return false;}

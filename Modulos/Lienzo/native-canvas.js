@@ -10,7 +10,8 @@
  const ICONS={pen:'brush',ers:'eraser',fil:'fill',dropper:'picker',lin:3,reb:4,ellb:5,rec:6,ell:7};
  const UNSUPPORTED={note:'Notas'};
  const STATES=['INACTIVE','WAITING','READY','ACTIVE','ERROR','DISPOSING'];
- let state='INACTIVE',reason='',wanted=false,moduleOn=true,session=null,watch=null,scheduled=false,errors=0;
+ let state='INACTIVE',reason='',wanted=false,moduleOn=true,session=null,watch=null,scheduled=false,errors=0,readyTries=0;
+ const READY_LIMIT=40; // 40 × 250 ms: sin contexto de ronda en 10 s → ERROR y Gartic sigue con su lienzo original.
  // Funciones complementarias (native-extras.js): se montan con cada sesión y se liberan con ella.
  const features=[];
  function mountFeature(s,f){try{const off=f.mount(s.api);if(typeof off==='function')s.features.push(off);}catch(err){console.warn('GLT Native Canvas: función '+(f.id||'?')+' no montada',err);}}
@@ -101,17 +102,21 @@
   }
   // Alineación por frame: sigue resize, scroll, zoom del navegador, DevTools y pantalla completa sin depender de eventos.
   let last='',raf=0,frame=0;
-  const align=()=>{raf=requestAnimationFrame(align);if(!main.isConnected||main.closest('.ready')){release('ronda terminada');return;}
+  const step=()=>{if(!main.isConnected||main.closest('.ready')){release('ronda terminada');return false;}
    const c=container.getBoundingClientRect(),m=main.getBoundingClientRect();
    const L=Math.min(c.left,m.left),T=Math.min(c.top,m.top),R=Math.max(c.right,m.right),B=Math.max(c.bottom,m.bottom);
    const key=[L,T,R,B,m.left,m.top,m.width,m.height].map(v=>v.toFixed(2)).join();
    if(key!==last){last=key;Object.assign(host.style,{left:L+'px',top:T+'px',width:(R-L)+'px',height:(B-T)+'px'});
     Object.assign(stage.style,{left:(m.left-L)+'px',top:(m.top-T)+'px',width:m.width+'px',height:m.height+'px'});viewport.fit(m);}
+   return true;};
+  const align=()=>{raf=requestAnimationFrame(align);if(!step())return;
    if(++frame%6===0)applySync();zoomLabel.textContent=viewport.percent!==100||viewport.rotation?`${viewport.percent}% ${viewport.rotation}°`:'';};
-  align();applySync();
+  // Además del bucle por frame (que el navegador pausa con la pestaña oculta), se realinea ante cambios de tamaño.
+  const ro=new ResizeObserver(()=>{last='';align.step?.();});ro.observe(main);ro.observe(container);on(window,'resize',()=>{last='';align.step?.();});
+  align.step=step;align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
   const s={host,surface,painter,viewport,sync,applySync,say,features:[],active:cur,
-   dispose(){for(const off of s.features.splice(0))try{off();}catch{}cancelAnimationFrame(raf);try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;
+   dispose(){for(const off of s.features.splice(0))try{off();}catch{}cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
   s.api={host,stage,surface,preview,painter,viewport,say,signal:ac.signal,W,H,own,bar,applySync,
    // Color elegido fuera de la paleta nativa (historial, rueda): se aplica al motor; la paleta nativa vuelve a mandar en su próximo cambio.
@@ -129,8 +134,16 @@
   if(labOpen()){if(session)release('laboratorio flotante abierto');setState('WAITING','laboratorio flotante abierto');return;}
   if(session)return;
   const t=surfaceTarget();if(!t){setState('WAITING','sin superficie de dibujo');return;}
-  if(!protocolReady()){setState('READY','superficie encontrada; esperando canal y turno del servidor');setTimeout(schedule,250);return;}
-  try{session=mount(t);errors=0;setState('ACTIVE');}
+  if(!protocolReady()){
+   // MAIN evalúa el contexto de ronda (socket del juego + turno del servidor o de la ruta /draw?N) al publicar su estado.
+   document.dispatchEvent(new Event('glt:protocol-query'));
+   if(++readyTries>READY_LIMIT){readyTries=0;setState('ERROR','sin contexto de ronda (canal y turno) tras 10 s; se mantiene el lienzo original');setTimeout(schedule,2000);return;}
+   setState('READY','superficie encontrada; esperando canal y turno de la ronda');setTimeout(schedule,250);return;}
+  readyTries=0;
+  try{session=mount(t);
+   // Sin semiactivaciones: si la transmisión no quedó habilitada, se desmonta y Gartic recupera su lienzo.
+   if(proxy()?.enabled!==true){const s=session;session=null;s.dispose();throw new Error('la transmisión no se habilitó');}
+   errors=0;setState('ACTIVE');}
   catch(err){try{session?.dispose();}catch{}session=null;document.getElementById('glt-native-canvas')?.remove();delete document.documentElement.dataset.gltNativeCanvas;
    errors++;setState('ERROR',String(err?.message||err));if(errors<5)setTimeout(schedule,1000);}}
  function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(tick);}}
