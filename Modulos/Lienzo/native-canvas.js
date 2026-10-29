@@ -30,7 +30,7 @@
  const proto=()=>window.GLTStrokeProtocol,proxy=()=>window.GLTCanvasProxy;
  const labOpen=()=>window.GLTCanvasLab?.isOpen?.()===true;
  const own=el=>!!el?.closest?.('#glt-native-canvas,#glt-painter-lab,#glt-root');
- const setState=(s,why='')=>{if(!STATES.includes(s))return;if(s!==state||why!==reason){state=s;reason=why;window.dispatchEvent(new CustomEvent('glt:native-canvas',{detail:{state,reason}}));}};
+ const setState=(s,why='')=>{if(!STATES.includes(s))return;if(s!==state||why!==reason){state=s;reason=why;showState();window.dispatchEvent(new CustomEvent('glt:native-canvas',{detail:{state,reason}}));}};
  const hex=c=>{const m=String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);if(!m||(m[4]!==undefined&&Number(m[4])<.9))return null;return '#'+[m[1],m[2],m[3]].map(v=>Number(v).toString(16).padStart(2,'0')).join('').toUpperCase();};
 
  // Superficie de dibujo activa: .drawingContainer sin .ready (Gartic la marca .ready al terminar o desactivarse).
@@ -202,7 +202,11 @@
  let toggle=null;function syncToggle(){if(toggle)toggle.checked=wanted;}
  function mountToggle(){const h=document.getElementById('glt-canvas-module-settings');if(!h||!moduleOn||h.querySelector('#glt-native-canvas-toggle'))return;
   const label=document.createElement('label');label.id='glt-native-canvas-toggle-row';toggle=document.createElement('input');toggle.type='checkbox';toggle.id='glt-native-canvas-toggle';toggle.checked=wanted;
-  toggle.addEventListener('change',()=>setWanted(toggle.checked));label.append(toggle,' GLT Native Canvas (dibujar en el lienzo original)');h.append(label);}
+  toggle.addEventListener('change',()=>setWanted(toggle.checked));const st=document.createElement('small');st.id='glt-native-canvas-status';st.style.marginLeft='6px';st.style.opacity='.8';
+  label.append(toggle,' GLT Native Canvas (dibujar en el lienzo original)',st);h.append(label);showState();}
+ // Estado visible junto al interruptor: si GLT no se activa, se sabe (y Gartic conserva su lienzo).
+ const STATE_TEXT={INACTIVE:'',WAITING:'· esperando una ronda de dibujo',READY:'· preparando la ronda…',ACTIVE:'· activo',ERROR:'· sin activar',DISPOSING:''};
+ function showState(){const el=document.getElementById('glt-native-canvas-status');if(!el)return;el.textContent=STATE_TEXT[state]+(state==='ERROR'&&reason?': '+reason:'');el.title=reason||'';}
  const settingsObserver=new MutationObserver(mountToggle);
  function setModule(on){moduleOn=on;if(on){settingsObserver.observe(document.documentElement,{childList:true,subtree:true});mountToggle();setWatching(wanted);}
   else{settingsObserver.disconnect();setWatching(false);document.getElementById('glt-native-canvas-toggle-row')?.remove();toggle=null;}}
