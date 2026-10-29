@@ -91,10 +91,21 @@
   const lassoBtn=addToolButton('lasso','Lazo con relleno (GLT)',()=>{cur().setTool('lasso');sync.forceTool='lasso';});
   addToolButton('rotl','Girar 15° a la izquierda',()=>viewport.rotate(-15));addToolButton('rotr','Girar 15° a la derecha',()=>viewport.rotate(15));addToolButton('fit','Restablecer vista (100 %, 0°)',()=>viewport.reset());
   const say=(msg,ms=2500)=>{notice.textContent=msg;notice.hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>notice.hidden=true,ms);};
-  // Lo que ya muestra Gartic (fondo y dibujo; no la capa de referencia translúcida) pasa al lienzo GLT.
-  const importNative=()=>{const ctx=painter.ctx;ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
-   for(const c of t.layers)if(c.width===W&&c.height===H&&Number(getComputedStyle(c).opacity)>=.99&&getComputedStyle(c).display!=='none')try{ctx.drawImage(c,0,0);}catch{}ctx.restore();};
-  importNative();
+  // Lienzo original: lo que Gartic ya muestra en sus capas de juego (fondo y dibujo anterior en modos por turnos, trazos que
+  // el servidor restaura tras recargar o reconectar). Ya está en el servidor: se pinta como base local, sin historial y
+  // sin transmitir. Gartic no ve los trazos GLT, así que solo se reimporta mientras GLT no tenga cambios propios (el
+  // dibujo anterior puede cargarse un momento después de montar).
+  const imports={count:0,layers:0,reference:0,last:0};
+  const visibleLayers=()=>t.layers.filter(c=>c.isConnected&&c.width===W&&c.height===H&&!own(c)&&getComputedStyle(c).display!=='none');
+  const importNative=()=>{if(painter.undoStack.length||painter.redoStack.length||painter.active!==null)return false;
+   const ctx=painter.ctx,layers=visibleLayers().filter(c=>Number(getComputedStyle(c).opacity)>=.99);ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
+   for(const c of layers)try{ctx.drawImage(c,0,0);}catch{}ctx.restore();imports.count++;imports.layers=layers.length;imports.last=Math.round(performance.now());return true;};
+  // Capa de referencia translúcida de Gartic (p. ej. el dibujo anterior como guía): se muestra encima, solo visual.
+  const reference=mk('glt-native-reference');Object.assign(reference.style,{pointerEvents:'none'});
+  const syncReference=()=>{const refs=visibleLayers().filter(c=>Number(getComputedStyle(c).opacity)<.99),x=reference.getContext('2d');x.clearRect(0,0,W,H);
+   for(const c of refs){x.globalAlpha=Number(getComputedStyle(c).opacity)||0;try{x.drawImage(c,0,0);}catch{}}x.globalAlpha=1;reference.hidden=!refs.length;imports.reference=refs.length;};
+  // Va tras la vista previa del lazo (que debe seguir siendo el hermano siguiente de la superficie) y copia su transformación.
+  stage.insertBefore(reference,zoomLabel);importNative();syncReference();
   // Entrada fuera del canvas pero dentro del área interactiva: se reenvía al lienzo GLT (el pintor recorta al borde).
   for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])on(host,type,e=>{if(e.target!==host&&e.target!==stage)return;if(type==='pointerdown'&&e.button!==0&&e.pointerType==='mouse')return;
    inputTarget.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary,button:e.button,buttons:e.buttons,clientX:e.clientX,clientY:e.clientY,pressure:e.pressure}));e.preventDefault();},{capture:true});
@@ -122,7 +133,7 @@
    if(col&&col!==sync.color){const first=sync.color===null;sync.color=col;if(!first||!document.documentElement.dataset.gltCustomColor){cur().setColor(col);delete document.documentElement.dataset.gltCustomColor;}}
   }
   // Alineación por frame: sigue resize, scroll, zoom del navegador, DevTools y pantalla completa sin depender de eventos.
-  let last='',raf=0,frame=0,mountTurn=null;
+  let last='',raf=0,frame=0,mountTurn=null,resyncSeen=proto()?.status?.()?.resync?.checks??0;
   const step=()=>{if(!main.isConnected||main.closest('.ready')){release('ronda terminada');return false;}
    const c=container.getBoundingClientRect(),m=main.getBoundingClientRect();
    const L=Math.min(c.left,m.left),T=Math.min(c.top,m.top),R=Math.max(c.right,m.right),B=Math.max(c.bottom,m.bottom);
@@ -132,12 +143,16 @@
    return true;};
   const align=()=>{raf=requestAnimationFrame(align);if(!step())return;
    // Turno nuevo sin pasar por «Listo» (fin por tiempo): la sesión no se arrastra; se desmonta y se vuelve a montar limpia.
+   if(frame%30===0){importNative();syncReference();
+    // Aviso tras reconectar: qué se recuperó del turno o por qué no se pudo (lo decide ws-protocol-main).
+    const rs=proto()?.status?.()?.resync;if(rs&&rs.checks!==resyncSeen&&rs.state!=='pending'){resyncSeen=rs.checks;say(rs.state==='skipped'?'Reconectado: no se pudo restaurar automáticamente ('+rs.lastReason+')':rs.resent||rs.undoResent?'Reconectado: '+(rs.resent+rs.undoResent)+' operación(es) reenviadas al servidor':'Reconectado: el servidor ya tenía todo el dibujo',5000);}}
+   if(!reference.hidden&&reference.style.transform!==surface.style.transform)Object.assign(reference.style,{transform:surface.style.transform,left:surface.style.left,top:surface.style.top});
    if(++frame%6===0){const tn=proto()?.status?.()?.turn;if(Number.isInteger(tn)){if(mountTurn===null)mountTurn=tn;else if(tn!==mountTurn){release('ronda nueva');return;}}applySync();lassoBtn?.classList.toggle('sel',cur().tool==='lasso');}zoomLabel.textContent=viewport.percent!==100||viewport.rotation?`${viewport.percent}%${viewport.rotation?' · '+viewport.rotation+'°':''}`:'';};
   // Además del bucle por frame (que el navegador pausa con la pestaña oculta), se realinea ante cambios de tamaño.
   const ro=new ResizeObserver(()=>{last='';align.step?.();});ro.observe(main);ro.observe(container);on(window,'resize',()=>{last='';align.step?.();});
   align.step=step;align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
-  const s={host,surface,painter,viewport,sync,applySync,say,features:[],active:cur,
+  const s={host,surface,painter,viewport,sync,applySync,say,features:[],active:cur,imports,importNative,
    dispose(){for(const off of s.features.splice(0))try{off();}catch{}group?.remove();cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
   s.api={host,stage,surface,preview,painter,viewport,say,signal:ac.signal,W,H,own,applySync,addToolButton,
@@ -220,7 +235,7 @@
  window.GLTNativeCanvas=Object.freeze({get active(){return state==='ACTIVE'},get mounted(){return !!session},get state(){return state},setEnabled:v=>setWanted(v),release:()=>release('laboratorio abierto'),execute,handleKey,yieldsToNative,
   registerFeature(f){if(!f||typeof f.mount!=='function'||features.includes(f))return false;features.push(f);if(session)mountFeature(session,f);return true;},
   remountFeatures(){if(!session)return;for(const off of session.features.splice(0))try{off();}catch{}for(const f of features)mountFeature(session,f);},
-  diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {state,reason,wanted,moduleOn,errors,trace:trace.slice(),
+  diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {state,reason,wanted,moduleOn,errors,trace:trace.slice(),imports:session?{...session.imports}:null,
    surface:session?[session.surface.width,session.surface.height]:null,tool:p?.tool??null,shape:p?.tool==='shape'?p.shapeKind:null,brushSize:p?.size??null,opacity:p?.opacity??null,color:p?.color??null,
    view:session?{zoom:session.viewport.percent,rotation:session.viewport.rotation}:null,
    rects:{drawing:rect(document.querySelector('.drawing')),container:rect(t?.container),canvas:rect(t?.main),host:rect(session?.host),stage:rect(session?.host?.firstElementChild),surface:rect(session?.surface)},
