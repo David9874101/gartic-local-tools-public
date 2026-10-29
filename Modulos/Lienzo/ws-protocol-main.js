@@ -145,14 +145,17 @@
 
   for(let y=0;y<H;y++){
    const yy=y*step+1,xx=[];
-   for(let i=0;i<polygon.length;i++){const q=polygon[i],z=polygon[(i+1)%polygon.length];if((q[1]<=yy&&z[1]>yy)||(z[1]<=yy&&q[1]>yy))xx.push(q[0]+(yy-q[1])*(z[0]-q[0])/(z[1]-q[1]));}
-   xx.sort((a,b)=>a-b);
-   for(let i=0;i+1<xx.length;i+=2){let x0=clamp(Math.ceil(xx[i]/step),0,W),x1=clamp(Math.floor(xx[i+1]/step),0,W);if(x1<=x0&&xx[i+1]>xx[i]){const mid=clamp(Math.floor((xx[i]+xx[i+1])/(2*step)),0,W-1);x0=mid;x1=mid+1;}for(let x=x0;x<x1;x++){mask[y*W+x]=1;cellCount++;}}
+   for(let i=0;i<polygon.length;i++){const q=polygon[i],z=polygon[(i+1)%polygon.length];if((q[1]<=yy&&z[1]>yy)||(z[1]<=yy&&q[1]>yy))xx.push([q[0]+(yy-q[1])*(z[0]-q[0])/(z[1]-q[1]),z[1]>q[1]?1:-1]);}
+   xx.sort((a,b)=>a[0]-b[0]);
+   // Regla nonzero, igual que ctx.fill() en el pintor local: un lazo que se autocruza (estrella) rellena también
+   // su interior. El emparejamiento par/impar anterior dejaba huecos (estrella: 69 % del área local).
+   const spans=[];let wind=0,from=0;for(const [x,dir] of xx){const was=wind;wind+=dir;if(was===0&&wind!==0)from=x;else if(was!==0&&wind===0)spans.push(from,x);}
+   for(let i=0;i+1<spans.length;i+=2){let x0=clamp(Math.ceil(spans[i]/step),0,W),x1=clamp(Math.floor(spans[i+1]/step),0,W);if(x1<=x0&&spans[i+1]>spans[i]){const mid=clamp(Math.floor((spans[i]+spans[i+1])/(2*step)),0,W-1);x0=mid;x1=mid+1;}for(let x=x0;x<x1;x++){if(!mask[y*W+x]){mask[y*W+x]=1;cellCount++;}}}
   }
   }
   if(!cellCount)return reject('Región vacía');
-  // Second independent guard, protects even commands bypassing content-script proxy.
-  if(asBucket&&cellCount>=W*H*.80){rejectedGiantFills++;return reject('Bloqueado: cubeta afecta >=80% del lienzo nativo; deshacer remoto no disponible');}
+  // Cubeta casi completa: se transmite (el nativo lo hace) y se puede deshacer con d:2. Solo se contabiliza.
+  if(asBucket&&cellCount>=W*H*.80)rejectedGiantFills++;
   // GPMod: máscara -> segmentos horizontales; Auto Draw: grafo de adyacencia
   // con DFS y referencias de padre, sin obligar a que cada segmento toque la fila anterior.
   const rects=[],rows=[];

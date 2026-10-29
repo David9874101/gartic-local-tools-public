@@ -8,12 +8,12 @@ document.addEventListener('glt:protocol-history',e=>{documentLedger?.historyAck?
 function status(){const protocol=window.GLTStrokeProtocol?.status?.()||{};return {phase:enabled?'ready':armed?'pending':'idle',message:enabled?(remoteDirty?'En vivo · historial nativo experimental: '+remoteDirtyReason:'Proxy EN VIVO · Ctrl+Z remoto sólo cancela paquetes pendientes'):armed?`Esperando evento nativo de Gartic · ${pendingOps.length} eventos locales pendientes${pendingInvalidated?' (historial modificado: no se reproducirán)':''}`:'Proxy desactivado',enabled,connected:enabled&&!!protocol.observed,protocol,lastError:protocol.lastError||''};}
 function publish(){const s=status();for(const fn of statusSubscribers){try{fn(s)}catch{}}}
 function record(op){if(!op||typeof op.type!=='string')return false;const item={...op,sequence:++sequence,timeMs:now()};entries.push(item);if(item.type==='lasso'||item.type==='fill'){try{item.encoder=window.GLTEncoder?.analyze?.(item)||null;encoderStats.analyzed++;encoderStats.last=item.encoder;if(!item.encoder?.valid)encoderStats.errors++;else if(item.encoder.warning)encoderStats.warnings++;}catch(error){encoderStats.errors++;encoderStats.last={valid:false,reason:String(error)};}}documentLedger?.observe(item);
-// Never mirror accidental near-full-canvas bucket fills. They cannot be undone remotely.
-// Keep the action in the local ledger for accurate diagnostics and local undo.
+// Las cubetas casi completas (rellenar el fondo) se transmiten como en el juego nativo, que también las envía
+// (REA_FINDINGS: Tool 8 blancas de miles de rectángulos). Ya se pueden deshacer en remoto con d:2; solo se contabilizan.
 if(item.type==='fill'&&Array.isArray(item.runs)){
  const rows=new Map();for(const r of item.runs){if(!Array.isArray(r)||r.length!==3||!r.every(Number.isFinite))continue;const [y,a,b]=r;if(y<0||y>=480||a<0||b>800||b<=a)continue;let seg=rows.get(y);if(!seg)rows.set(y,seg=[]);seg.push([a,b]);}
  let area=0;for(const seg of rows.values()){seg.sort((a,b)=>a[0]-b[0]);let lo=-1,hi=-1;for(const [a,b] of seg){if(a>hi){if(hi>lo)area+=hi-lo;lo=a;hi=b;}else hi=Math.max(hi,b);}if(hi>lo)area+=hi-lo;}
- if(area>=800*480*SAFETY_FILL_RATIO){safety.blockedHugeFills++;safety.blockedHugePixels+=area;safety.lastBlocked={sequence:item.sequence,area,ratio:Number((area/(800*480)).toFixed(4)),reason:'near-full-canvas-fill'};item.mirrorBlocked='near-full-canvas-fill';}
+ if(area>=800*480*SAFETY_FILL_RATIO){safety.blockedHugeFills++;safety.blockedHugePixels+=area;safety.lastBlocked={sequence:item.sequence,area,ratio:Number((area/(800*480)).toFixed(4)),reason:'near-full-canvas-fill (transmitida)'};}
 }
 if(item.type==='undo'||item.type==='redo'){
   const history=documentLedger?.historyEvent?.();
