@@ -40,6 +40,17 @@ class Painter {
   const change=this.redoStack.pop();this.ctx.putImageData(change.after,change.x,change.y);
   this.revision++;this.undoStack.push(change);window.GLTCanvasProxy?.record({type:'redo'});this.notify();return true;}
  clear(record=true){if(this.active!==null)this.finishActive(false);if(record)this.beginChange();const c=this.ctx;c.save();c.setTransform(1,0,0,1,0,0);c.fillStyle='#ffffff';c.fillRect(0,0,this.canvas.width,this.canvas.height);c.restore();if(record){if(this.commitChange())window.GLTCanvasProxy?.record({type:'clear'});}else this.notify();}
+ // Formas nativas de Gartic (códigos del protocolo): 3 línea, 4 rectángulo, 5 elipse, 6 rectángulo relleno, 7 elipse rellena.
+ setShape(kind){if(![3,4,5,6,7].includes(kind))return false;this.finishActive(false);this.tool='shape';this.shapeKind=kind;this.notify();return true;}
+ // Mismo dibujo que el renderizador del juego (chunk 560: rect/stroke/fill y elipse con cuatro curvas de Bézier).
+ shapePath(c,a,b){const k=this.shapeKind;c.beginPath();if(k===3){c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);return 'stroke';}
+  if(k===4||k===6){c.rect(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.abs(b.x-a.x),Math.abs(b.y-a.y));return k===6?'fill':'stroke';}
+  const t=(b.x-a.x)/2,n=(b.y-a.y)/2,x=Math.round(a.x+t),y=Math.round(a.y+n),l=(Math.sqrt(2)-1)/3*4;
+  c.moveTo(x,y-n);c.bezierCurveTo(x+l*t,y-n,x+t,y-l*n,x+t,y);c.bezierCurveTo(x+t,y+l*n,x+l*t,y+n,x,y+n);c.bezierCurveTo(x-l*t,y+n,x-t,y+l*n,x-t,y);c.bezierCurveTo(x-t,y-l*n,x-l*t,y-n,x,y-n);return k===7?'fill':'stroke';}
+ paintShape(c,a,b,alpha){c.save();c.globalAlpha=alpha;c.strokeStyle=c.fillStyle=this.color;c.lineWidth=this.size;c.lineCap=c.lineJoin='round';const mode=this.shapePath(c,a,b);mode==='fill'?c.fill():c.stroke();c.restore();}
+ drawShapePreview(){if(!this.preview)return;const c=this.preview.getContext('2d');c.clearRect(0,0,this.preview.width,this.preview.height);this.preview.style.opacity='1';if(this.shapeFrom)this.paintShape(c,this.shapeFrom,this.shapeTo,this.opacity);}
+ commitShape(a,b){this.drawShapePreview();if(a.x===b.x&&a.y===b.y)return false;this.beginChange();this.paintShape(this.ctx,a,b,this.opacity);
+  if(this.commitChange())window.GLTCanvasProxy?.record({type:'shape',tool:this.shapeKind,color:this.color,opacity:this.opacity,size:this.size,points:[[a.x,a.y],[b.x,b.y]]});return true;}
  setTool(tool){if(!['brush','eraser','picker','fill','lasso'].includes(tool))return false;this.finishActive(false);this.tool=tool;this.notify();return true;}
  setSize(value){this.size=Math.max(.2,Math.min(300,Math.round(value*5)/5));this.notify();}
  setColor(value){if(!/^#[0-9a-f]{6}$/i.test(value))return;this.color=value;this.notify();}
@@ -142,7 +153,8 @@ class Painter {
   if(this.active===null)return false;
   const id=this.active;this.active=null;
   try{if(this.canvas.hasPointerCapture(id))this.canvas.releasePointerCapture(id);}catch{}
-  if(this.lassoPoints){
+  if(this.shapeFrom){const a=this.shapeFrom,b=this.shapeTo;this.shapeFrom=null;this.shapeTo=null;if(cancel)this.drawShapePreview();else this.commitShape(a,b);}
+  else if(this.lassoPoints){
    if(cancel){this.lassoPoints=null;this.drawLassoPreview();}
    else this.completeLasso();
   }else{
@@ -163,6 +175,7 @@ class Painter {
     const p=this.pos(e);
     if(this.tool==='picker'){this.pick(p);e.preventDefault();return;}
     if(this.tool==='fill'){this.fill(p);e.preventDefault();return;}
+    if(this.tool==='shape'){this.active=e.pointerId;this.shapeFrom=p;this.shapeTo=p;try{el.setPointerCapture(e.pointerId);}catch{}this.drawShapePreview();e.preventDefault();return;}
     if(this.tool==='lasso'){
       this.active=e.pointerId;this.lassoPoints=[p];
       try{el.setPointerCapture(e.pointerId);}catch{}
@@ -178,13 +191,14 @@ class Painter {
     if(e.pointerId!==this.active)return;
     const coalesced=e.getCoalescedEvents?.();const samples=coalesced?.length?coalesced:[e];const emitted=[];
     for(const s of samples){const p=this.pos(s);
+      if(this.shapeFrom){this.shapeTo=p;continue;}
       if(this.lassoPoints){const last=this.lassoPoints[this.lassoPoints.length-1];if(Math.hypot(p.x-last.x,p.y-last.y)>=.6)this.lassoPoints.push(p);}
       else{this.stroke(this.prev,p);this.prev=p;emitted.push([p.x,p.y]);}
     }
     if(emitted.length&&this.liveStrokeId!==null)window.GLTCanvasProxy?.moveStroke(this.liveStrokeId,emitted);
-    if(this.lassoPoints)this.drawLassoPreview();e.preventDefault();
+    if(this.shapeFrom)this.drawShapePreview();else if(this.lassoPoints)this.drawLassoPreview();e.preventDefault();
   });
-  const stop=e=>{if(e.pointerId!==this.active)return;if(e.type==='pointerup'&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){const p=this.pos(e);if(this.lassoPoints)this.lassoPoints.push(p);else if(this.prev)this.stroke(this.prev,p);}this.finishActive(e.type==='pointercancel');};
+  const stop=e=>{if(e.pointerId!==this.active)return;if(e.type==='pointerup'&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){const p=this.pos(e);if(this.shapeFrom)this.shapeTo=p;else if(this.lassoPoints)this.lassoPoints.push(p);else if(this.prev)this.stroke(this.prev,p);}this.finishActive(e.type==='pointercancel');};
   on(el,'pointerup',stop);on(el,'pointercancel',stop);
   // Algunas tabletas dejan de entregar pointerup al canvas al cambiar de ventana.
   // Escuchar en documento no sustituye el evento nativo; sólo cierra un trazo pendiente.

@@ -10,6 +10,7 @@
   else if(op.type==='stroke:end'||op.type==='stroke:cancel')send({kind:'end',strokeId:op.strokeId,cancel:op.type==='stroke:cancel',sourceStrokeId:op.strokeId});
   else if(op.type==='lasso')send({kind:'lasso',points:op.points,color:op.color,opacity:op.opacity,actionId:op.actionId});
   else if(op.type==='fill')send({kind:'fill',runs:op.runs,color:op.color,opacity:op.opacity,actionId:op.actionId});
+else if(op.type==='shape')send({kind:'shape',tool:op.tool,points:op.points,color:op.color,opacity:op.opacity,size:op.size,actionId:op.actionId});
   else return false;
   return true;
  }

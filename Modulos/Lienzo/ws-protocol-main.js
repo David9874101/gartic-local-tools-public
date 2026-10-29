@@ -244,7 +244,11 @@
    }
    publish();return true;
   }
-  if(op.kind==='lasso')return connectedFill(op.points,op.color,op.opacity,false,{actionId:op.actionId});
+  // Formas nativas: [tool,id,[color,grosor,alpha],x1,y1,x2,y2] en un único d:1 al soltar, como el cliente de Gartic.
+ if(op.kind==='shape'){if(![3,4,5,6,7].includes(op.tool)||!Array.isArray(op.points)||op.points.length!==2||!op.points.every(validPoint))return false;
+  const col=/^#[0-9a-f]{6}$/i.test(op.color)?op.color.toUpperCase():'#000000',alpha=clamp(Math.round((Number.isFinite(Number(op.opacity))?Number(op.opacity):1)*10),1,10);
+  const [a,b]=op.points.map(pointToGame);return pacedEmit(1,[op.tool,nextId++,[col,clamp(sizeToGame(Number(op.size)||6),.2,200),alpha],a[0],a[1],b[0],b[1]],{actionId:op.actionId});}
+ if(op.kind==='lasso')return connectedFill(op.points,op.color,op.opacity,false,{actionId:op.actionId});
   if(op.kind==='fill')return connectedFill(op.runs,op.color,op.opacity,true,{actionId:op.actionId});
   if(op.kind==='start'){
    if(!validPoint(op.point)||!['brush','eraser'].includes(op.tool)||live.has(op.strokeId))return false;

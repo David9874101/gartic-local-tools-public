@@ -39,7 +39,7 @@ class DocumentLedger {
   }
   if(type==='undo'){this.undoCount++;this.lastHistoryEvent=null;if(this.cursor>0){const target=this.actions[this.cursor-1];this.cursor--;this.lastHistoryEvent={kind:'undo',actionId:target.id,sourceStrokeId:target.kind==='stroke'?target.data.sourceStrokeId:null};}else this.error('Undo sin acción');return;}
   if(type==='redo'){this.redoCount++;this.lastHistoryEvent=null;if(this.cursor<this.actions.length){const target=this.actions[this.cursor];this.cursor++;this.lastHistoryEvent={kind:'redo',actionId:target.id,sourceStrokeId:target.kind==='stroke'?target.data.sourceStrokeId:null};}else this.error('Redo sin acción');return;}
-  if(['lasso','fill','clear'].includes(type))this.append(type,op,op.sequence);
+  if(['lasso','fill','clear','shape'].includes(type))this.append(type,op,op.sequence);
  }
  append(type,data,sequence){
   if(this.cursor<this.actions.length){const abandoned=this.actions.splice(this.cursor);for(const old of abandoned){old.discarded=true;this.discarded.push(old);}if(this.discarded.length>500)this.discarded.splice(0,this.discarded.length-500);}

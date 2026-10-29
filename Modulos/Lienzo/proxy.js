@@ -25,8 +25,8 @@ if(item.type==='undo'||item.type==='redo'){
   // State is provisional until the native server accepts the history command.
   remoteDirty=true;remoteDirtyReason='Esperando validar deshacer/rehacer remoto en el álbum';
  }else{
-  if(item.type==='lasso'||item.type==='fill')item.actionId=documentLedger?.lastActionId?.()??null;
-  if(enabled&&!item.mirrorBlocked&&['stroke:start','stroke:move','stroke:end','stroke:cancel','lasso','fill'].includes(item.type)){
+  if(item.type==='lasso'||item.type==='fill'||item.type==='shape')item.actionId=documentLedger?.lastActionId?.()??null;
+  if(enabled&&!item.mirrorBlocked&&['stroke:start','stroke:move','stroke:end','stroke:cancel','lasso','fill','shape'].includes(item.type)){
    window.GLTStrokeProtocol?.event?.(item);liveStats.mirrored++;
   }
  }
