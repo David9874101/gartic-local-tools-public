@@ -30,11 +30,9 @@
    if(undo)entries.reverse();
    let ok=true;
    for(const entry of entries){if(undo&&entry.undone||!undo&&!entry.undone)continue;
-    // A brush redo must replay its original d:1 start THEN every d:3 movement.
-    // Reusing the final d:3 as d:1 loses the original brush geometry.
-    const packets=undo?[{d:2,v:entry.id}]:entry.tool===1||entry.tool===2
-     ?[{d:1,v:entry.first},...entry.segments.map(v=>({d:3,v}))]
-     :[{d:1,v:entry.first}];
+    // Rehacer nativo observado (REA_FINDINGS, sesión real): UN solo d:1 cuyo v es idéntico al último
+    // d:3 (trazo acumulado completo). Para Tool 8 el último v es el propio d:1 original.
+    const packets=undo?[{d:2,v:entry.id}]:[{d:1,v:entry.last||entry.first}];
     if(packets.some(p=>p.d!==2&&!Array.isArray(p.v))){ok=false;historyAudit.failures++;historyAudit.lastError='Faltan datos originales para rehacer '+entry.id;break;}
     try{for(const packet of packets){
       // Avoid flooding the native history with bursts of Tool 8 commands.
@@ -249,14 +247,20 @@
    if(!increment.length)return !stroke.broken;
    // GPMod streaming tool uses full stroke coords at progress with d=3.
    if(experiment==='drawbot-live'){
-    if(Date.now()-stroke.lastFlush>=135&&queued<5){stroke.lastFlush=Date.now();return pacedEmit(3,stroke.data,{sourceStrokeId:op.sourceStrokeId});}
+    if(Date.now()-stroke.lastFlush>=135&&queued<5){stroke.lastFlush=Date.now();stroke.sentLength=stroke.data.length;return pacedEmit(3,stroke.data,{sourceStrokeId:op.sourceStrokeId});}
     return true;
    }
    return experiment==='original'?emit(3,stroke.data):true;
   }
   if(op.kind==='end'){
    const stroke=live.get(op.strokeId);if(!stroke)return false;live.delete(op.strokeId);
-   strokeIntegrity.completed++;return op.cancel?true:experiment==='drawbot-live'?pacedEmit(3,stroke.data,{sourceStrokeId:op.sourceStrokeId}):emit(3,stroke.data);
+   strokeIntegrity.completed++;
+   // Cancelado (pointercancel): el pintor descarta el trazo local; retirar también lo ya escrito para no dejar
+   // un trazo parcial remoto. Reutiliza el deshacer nativo (d:2 por id), que además cancela lo que siga en cola.
+   if(op.cancel){if(experiment==='drawbot-live'&&enabled&&Number.isInteger(op.sourceStrokeId))nativeHistory({kind:'remote-undo',sourceStrokeId:op.sourceStrokeId,expectedWritten:0});return true;}
+   // El nativo no repite d:3 idénticos: si el último flush ya contenía todos los puntos, no hay nada que enviar.
+   if(experiment==='drawbot-live'&&stroke.sentLength===stroke.data.length)return true;
+   return experiment==='drawbot-live'?pacedEmit(3,stroke.data,{sourceStrokeId:op.sourceStrokeId}):emit(3,stroke.data);
   }
   return false;
  }

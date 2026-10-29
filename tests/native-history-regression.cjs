@@ -34,8 +34,9 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
  assert.equal(ws.sent.length,before+1);assert.equal(JSON.parse(ws.sent.at(-1).slice(2))[2].d,2);
  cmd({kind:'remote-redo',sourceStrokeId:55});await wait(270);
  const replay=ws.sent.slice(before+1).map(x=>JSON.parse(x.slice(2))[2]);
+ // v4.6.24: rehacer nativo observado = UN d:1 con el trazo acumulado completo (REA_FINDINGS).
+ assert.equal(replay.length,1,'rehacer de pincel = un solo paquete');
  assert.equal(replay[0].d,1);assert.equal(replay[0].v[0],1);
- assert(replay.slice(1).every(p=>p.d===3),'movimientos de pincel deben usar d:3');
- const last=replay.at(-1);assert(last.v.length>5);assert.equal(JSON.parse(JSON.stringify((()=>{let state;doc.addEventListener('glt:protocol-status',e=>state=e.detail);doc.dispatchEvent(new Evt('glt:protocol-query'));return state.nativeHistory})())).failures,0);
+ const last=replay.at(-1);assert(last.v.length>5,'el d:1 de rehacer incluye todas las coordenadas');assert.equal(JSON.parse(JSON.stringify((()=>{let state;doc.addEventListener('glt:protocol-status',e=>state=e.detail);doc.dispatchEvent(new Evt('glt:protocol-query'));return state.nativeHistory})())).failures,0);
  console.log('PASS: Tool8 undo reverse, redo original; Tool1 undo once, redo full coords. History stats:',last===null?'':JSON.stringify((()=>{let state;doc.addEventListener('glt:protocol-status',e=>state=e.detail);doc.dispatchEvent(new Evt('glt:protocol-query'));return state.nativeHistory})()));
 })().catch(e=>{console.error(e);process.exitCode=1})
