@@ -97,8 +97,9 @@
     cur().setSize(cur().tool==='eraser'?thickness*2:thickness);}
    const range=document.querySelector('.bxopacity input[type=range]');const op=range?Number(range.value):NaN;
    if(Number.isFinite(op)&&op!==sync.opacity){sync.opacity=op;cur().setOpacity(Math.max(1,Math.min(10,op))/10);}
-   const c=document.querySelector('.colors .color.sel');const col=c&&!own(c)?hex(getComputedStyle(c).backgroundColor):null;
-   if(col&&col!==sync.color){sync.color=col;cur().setColor(col);}
+   // Solo la paleta nativa (no las muestras propias del historial). Un cambio nativo anula el color personalizado.
+   const c=document.querySelector('.colors .colorslist:not([data-glt-recent]) .color.sel');const col=c&&!own(c)?hex(getComputedStyle(c).backgroundColor):null;
+   if(col&&col!==sync.color){const first=sync.color===null;sync.color=col;if(!first||!document.documentElement.dataset.gltCustomColor){cur().setColor(col);delete document.documentElement.dataset.gltCustomColor;}}
   }
   // Alineación por frame: sigue resize, scroll, zoom del navegador, DevTools y pantalla completa sin depender de eventos.
   let last='',raf=0,frame=0;
@@ -116,12 +117,13 @@
   align.step=step;align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
   const s={host,surface,painter,viewport,sync,applySync,say,features:[],active:cur,
-   dispose(){for(const off of s.features.splice(0))try{off();}catch{}cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;
+   dispose(){for(const off of s.features.splice(0))try{off();}catch{}cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
   s.api={host,stage,surface,preview,painter,viewport,say,signal:ac.signal,W,H,own,bar,applySync,
    // Color elegido fuera de la paleta nativa (historial, rueda): se aplica al motor; la paleta nativa vuelve a mandar en su próximo cambio.
-   setColor(c){if(/^#[0-9a-f]{6}$/i.test(c)){cur().setColor(c.toUpperCase());sync.color=document.querySelector('.colors .color.sel')?hex(getComputedStyle(document.querySelector('.colors .color.sel')).backgroundColor):sync.color;}},
-   setInputTarget(c){inputTarget=c||surface;},setActivePainter(p){activeP=p||painter;Object.assign(sync,{tool:null,thickness:null,opacity:null,color:null});applySync();}};
+   setColor(c){if(!/^#[0-9a-f]{6}$/i.test(c))return;cur().setColor(c.toUpperCase());document.documentElement.dataset.gltCustomColor=c.toUpperCase();},
+   getColor(){return cur().color;},
+   setInputTarget(c){inputTarget=c||surface;},setActivePainter(p){activeP=p||painter;Object.assign(sync,{tool:null,thickness:null,opacity:null,color:null});applySync();const cc=document.documentElement.dataset.gltCustomColor;if(cc)activeP.setColor(cc);}};
   for(const f of features)mountFeature(s,f);
   host.dataset.state='active';
   return s;
