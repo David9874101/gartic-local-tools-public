@@ -51,7 +51,7 @@
   });publish();return true;
  }
 
- function status(){return {space:{...space,scale:xf().s},nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
+ function status(){return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
  function publish(){document.dispatchEvent(new CustomEvent('glt:protocol-status',{detail:status()}));}
  function onOutbound(ws,raw){const parsed=parseFrame(raw);if(!parsed){if(typeof raw==='string'&&raw.includes('['))invalidFrames++;return;}
   if(!/^wss?:/.test(ws.url))return;
@@ -67,13 +67,23 @@
       tailTypes:v.slice(-8).map(x=>Array.isArray(x)?'array':typeof x)});
   }
   const {prefix,packet,payload}=parsed;
-  if(observed&&observed.turn!==payload.t){sendEpoch++;remoteGroups.clear();live.clear();nextId=100000+Math.floor(Math.random()*100000);}
+  changeTurn(payload.t);outboundSeen=true;
   observed={prefix,packet,turn:payload.t,sampleTool:payload.v[0]};
   if(Number.isInteger(payload.v[1]))nextId=Math.max(nextId,100000,payload.v[1]+1);
   publish();
  }
+ // Estado del juego que envía el servidor por el mismo evento con que el cliente dibuja (42[2,<código>,{…turnNum…}]).
+ // Permite activar GLT sin un punto nativo de calibración y sin fabricar nada: canal y turno son los del servidor.
+ let serverTurn=null,outboundSeen=false;
+ function changeTurn(turn){if(observed&&observed.turn!==turn){sendEpoch++;remoteGroups.clear();live.clear();nextId=100000+Math.floor(Math.random()*100000);}}
+ const findTurn=(o,d)=>{if(!o||typeof o!=='object'||d>3)return undefined;if(Number.isInteger(o.turnNum))return o.turnNum;for(const v of Object.values(o)){const r=findTurn(v,d+1);if(r!==undefined)return r;}return undefined;};
+ function learnServerState(ws,raw){if(typeof raw!=='string'||!raw.startsWith('42[2,')||!raw.includes('"turnNum"'))return;let data;try{data=JSON.parse(raw.slice(2));}catch{return;}
+  const turn=findTurn(data,0);if(!Number.isInteger(turn))return;serverTurn=turn;
+  if(!observed){selected=ws;observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};}
+  else if(observed.turn!==turn){changeTurn(turn);observed={...observed,turn};if(observed.inferred)selected=ws;}
+  publish();}
  class TrackedWebSocket extends Native{
-  constructor(...args){super(...args);sockets.add(this);this.addEventListener('message',e=>{if(typeof e.data!=='string')return;const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
+  constructor(...args){super(...args);sockets.add(this);this.addEventListener('message',e=>{if(typeof e.data!=='string')return;learnServerState(this,e.data);const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
   send(data){onOutbound(this,data);return super.send(data)}
  }
  Object.setPrototypeOf(TrackedWebSocket,Native);window.WebSocket=TrackedWebSocket;
@@ -107,7 +117,7 @@
  // Espacio de juego = canvas nativo de 1516×848 (medido en el álbum, REA_FINDINGS). El lienzo local (800×480 en el
  // laboratorio) se proyecta con escala UNIFORME centrada: antes x e y se escalaban por separado (×1.895 / ×1.767) y los
  // círculos llegaban como elipses. El tamaño del pincel usa la misma escala (antes se enviaba sin escalar).
- const GAME={w:1516,h:848};let space={w:800,h:480};
+ let GAME={w:1516,h:848};let space={w:800,h:480};
  const xf=()=>{const s=Math.min(GAME.w/space.w,GAME.h/space.h);return {s,ox:(GAME.w-space.w*s)/2,oy:(GAME.h-space.h*s)/2};};
  const toGameX=x=>{const t=xf();return t.ox+x*t.s;},toGameY=y=>{const t=xf();return t.oy+y*t.s;};
  const toLocalX=x=>{const t=xf();return (x-t.ox)/t.s;},toLocalY=y=>{const t=xf();return (y-t.oy)/t.s;};
@@ -213,7 +223,10 @@
  function command(op){if(!op||typeof op!=='object')return false;
   if(op.kind==='mode')return false;
  // Tamaño del lienzo local que emite los puntos (laboratorio 800×480 o lienzo integrado). Solo con la cola vacía.
- if(op.kind==='space'){const w=Number(op.w),h=Number(op.h);if(!Number.isInteger(w)||!Number.isInteger(h)||w<100||h<100||w>4096||h>4096||queued||live.size)return false;space={w,h};publish();return true;}
+ if(op.kind==='space'){const w=Number(op.w),h=Number(op.h);if(!Number.isInteger(w)||!Number.isInteger(h)||w<100||h<100||w>4096||h>4096||queued||live.size)return false;
+  // game: tamaño intrínseco del canvas de juego medido en la página (1516×848, 848×848 o 1272×848 según el modo).
+  const gw=Number(op.gameW??GAME.w),gh=Number(op.gameH??GAME.h);if(!Number.isInteger(gw)||!Number.isInteger(gh)||gw<100||gh<100||gw>4096||gh>4096)return false;
+  space={w,h};GAME={w:gw,h:gh};publish();return true;}
   if(op.kind==='bootstrap')return bootstrapWhite();
   if(op.kind==='remote-undo'||op.kind==='remote-redo')return nativeHistory(op);
   if(op.kind==='cancel-pending'){if(Number.isInteger(op.actionId))cancelledActions.add(op.actionId);if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.add(op.sourceStrokeId);if(cancelledActions.size>2000||cancelledStrokes.size>2000){cancelledActions.clear();cancelledStrokes.clear();}publish();return true;}
