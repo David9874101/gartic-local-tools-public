@@ -51,7 +51,7 @@
   });publish();return true;
  }
 
- function status(){ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
+ function status(){ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,roundSource,openSockets:[...sockets].filter(s=>s.readyState===1).length,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
  function publish(){document.dispatchEvent(new CustomEvent('glt:protocol-status',{detail:status()}));}
  function onOutbound(ws,raw){const parsed=parseFrame(raw);if(!parsed){if(typeof raw==='string'&&raw.includes('['))invalidFrames++;return;}
   if(!/^wss?:/.test(ws.url))return;
@@ -68,26 +68,28 @@
   }
   const {prefix,packet,payload}=parsed;
   changeTurn(payload.t);outboundSeen=true;
-  observed={prefix,packet,turn:payload.t,sampleTool:payload.v[0]};
+  observed={prefix,packet,turn:payload.t,sampleTool:payload.v[0]};roundSource='trazo nativo';
   if(Number.isInteger(payload.v[1]))nextId=Math.max(nextId,100000,payload.v[1]+1);
   publish();
  }
  // Estado del juego que envía el servidor por el mismo evento con que el cliente dibuja (42[2,<código>,{…turnNum…}]).
  // Permite activar GLT sin un punto nativo de calibración y sin fabricar nada: canal y turno son los del servidor.
- let serverTurn=null,outboundSeen=false,gameSocket=null;
+ let serverTurn=null,outboundSeen=false,gameSocket=null,roundSource=null;
  // Contexto de ronda = socket del juego + turno. Fuentes legítimas: eventos Socket.IO del servidor con turnNum (42[…] o
  // binarios 45n-[…]) y la ruta /draw?N que el propio cliente fija como turnNum+1. Nunca se fabrica ningún paquete.
  const urlTurn=()=>{const p=globalThis.location?.pathname||'',q=/^\?(\d+)/.exec(globalThis.location?.search||'');return /^\/(draw|memory)\/?$/.test(p)&&q?Number(q[1])-1:null;};
  function ensureRoundContext(){const ut=urlTurn();
   const open=[...sockets].filter(s=>s.readyState===1),sock=selected?.readyState===1?selected:gameSocket?.readyState===1?gameSocket:open.length===1?open[0]:null;
-  if(!observed){const turn=Number.isInteger(ut)?ut:serverTurn;if(sock&&Number.isInteger(turn)){selected=sock;observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};}}
-  else if(Number.isInteger(ut)&&observed.turn!==ut){changeTurn(ut);observed={...observed,turn:ut};}}
+  if(!observed){const turn=Number.isInteger(ut)?ut:serverTurn;if(sock&&Number.isInteger(turn)){selected=sock;roundSource=Number.isInteger(ut)?'ruta':'servidor';observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};}}
+  else{// Socket del juego reconectado: el canal pasa al socket abierto que recibe el estado del servidor.
+   if(selected?.readyState!==1&&sock&&sock!==selected){selected=sock;sendEpoch++;}
+   if(Number.isInteger(ut)&&observed.turn!==ut){changeTurn(ut);observed={...observed,turn:ut};}}}
  function changeTurn(turn){if(observed&&observed.turn!==turn){sendEpoch++;remoteGroups.clear();live.clear();nextId=100000+Math.floor(Math.random()*100000);}}
  const findTurn=(o,d)=>{if(!o||typeof o!=='object'||d>3)return undefined;if(Number.isInteger(o.turnNum))return o.turnNum;for(const v of Object.values(o)){const r=findTurn(v,d+1);if(r!==undefined)return r;}return undefined;};
  function learnServerState(ws,raw){if(typeof raw!=='string'||!/^4[25]/.test(raw))return;gameSocket=ws;
   const at=raw.indexOf('[');if(at<2||at>24||!raw.includes('"turnNum"'))return;let data;try{data=JSON.parse(raw.slice(at));}catch{return;}if(!Array.isArray(data)||data[0]!==2)return;
   const turn=findTurn(data,0);if(!Number.isInteger(turn))return;serverTurn=turn;
-  if(!observed){selected=ws;observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};}
+  if(!observed){selected=ws;roundSource='servidor';observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};}
   else if(observed.turn!==turn){changeTurn(turn);observed={...observed,turn};if(observed.inferred)selected=ws;}
   publish();}
  class TrackedWebSocket extends Native{

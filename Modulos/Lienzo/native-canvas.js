@@ -30,7 +30,9 @@
  const proto=()=>window.GLTStrokeProtocol,proxy=()=>window.GLTCanvasProxy;
  const labOpen=()=>window.GLTCanvasLab?.isOpen?.()===true;
  const own=el=>!!el?.closest?.('#glt-native-canvas,#glt-painter-lab,#glt-root');
- const setState=(s,why='')=>{if(!STATES.includes(s))return;if(s!==state||why!==reason){state=s;reason=why;showState();window.dispatchEvent(new CustomEvent('glt:native-canvas',{detail:{state,reason}}));}};
+ // Registro local y acotado de transiciones (solo memoria; nunca se envía): ruta, estado y contexto de ronda de MAIN.
+ const trace=[];const traceAdd=(s,why)=>{const p=proto()?.status?.()||{};trace.push({at:Math.round(performance.now()),route:location.pathname+location.search,state:s,why,observed:!!p.observed,socketOpen:!!p.socketOpen,enabled:!!p.enabled,turn:p.turn??null,serverTurn:p.serverTurn??null,urlTurn:p.urlTurn??null,source:p.roundSource??null,openSockets:p.openSockets??null,proxy:proxy()?.enabled??null});if(trace.length>60)trace.shift();};
+ const setState=(s,why='')=>{if(!STATES.includes(s))return;if(s!==state||why!==reason){traceAdd(s,why);state=s;reason=why;showState();window.dispatchEvent(new CustomEvent('glt:native-canvas',{detail:{state,reason}}));}};
  const hex=c=>{const m=String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);if(!m||(m[4]!==undefined&&Number(m[4])<.9))return null;return '#'+[m[1],m[2],m[3]].map(v=>Number(v).toString(16).padStart(2,'0')).join('').toUpperCase();};
 
  // Superficie de dibujo activa: .drawingContainer sin .ready (Gartic la marca .ready al terminar o desactivarse).
@@ -120,7 +122,7 @@
    if(col&&col!==sync.color){const first=sync.color===null;sync.color=col;if(!first||!document.documentElement.dataset.gltCustomColor){cur().setColor(col);delete document.documentElement.dataset.gltCustomColor;}}
   }
   // Alineación por frame: sigue resize, scroll, zoom del navegador, DevTools y pantalla completa sin depender de eventos.
-  let last='',raf=0,frame=0;
+  let last='',raf=0,frame=0,mountTurn=null;
   const step=()=>{if(!main.isConnected||main.closest('.ready')){release('ronda terminada');return false;}
    const c=container.getBoundingClientRect(),m=main.getBoundingClientRect();
    const L=Math.min(c.left,m.left),T=Math.min(c.top,m.top),R=Math.max(c.right,m.right),B=Math.max(c.bottom,m.bottom);
@@ -129,7 +131,8 @@
     Object.assign(stage.style,{left:(m.left-L)+'px',top:(m.top-T)+'px',width:m.width+'px',height:m.height+'px'});viewport.fit(m);}
    return true;};
   const align=()=>{raf=requestAnimationFrame(align);if(!step())return;
-   if(++frame%6===0){applySync();lassoBtn?.classList.toggle('sel',cur().tool==='lasso');}zoomLabel.textContent=viewport.percent!==100||viewport.rotation?`${viewport.percent}%${viewport.rotation?' · '+viewport.rotation+'°':''}`:'';};
+   // Turno nuevo sin pasar por «Listo» (fin por tiempo): la sesión no se arrastra; se desmonta y se vuelve a montar limpia.
+   if(++frame%6===0){const tn=proto()?.status?.()?.turn;if(Number.isInteger(tn)){if(mountTurn===null)mountTurn=tn;else if(tn!==mountTurn){release('ronda nueva');return;}}applySync();lassoBtn?.classList.toggle('sel',cur().tool==='lasso');}zoomLabel.textContent=viewport.percent!==100||viewport.rotation?`${viewport.percent}%${viewport.rotation?' · '+viewport.rotation+'°':''}`:'';};
   // Además del bucle por frame (que el navegador pausa con la pestaña oculta), se realinea ante cambios de tamaño.
   const ro=new ResizeObserver(()=>{last='';align.step?.();});ro.observe(main);ro.observe(container);on(window,'resize',()=>{last='';align.step?.();});
   align.step=step;align();applySync();
@@ -217,7 +220,7 @@
  window.GLTNativeCanvas=Object.freeze({get active(){return state==='ACTIVE'},get mounted(){return !!session},get state(){return state},setEnabled:v=>setWanted(v),release:()=>release('laboratorio abierto'),execute,handleKey,yieldsToNative,
   registerFeature(f){if(!f||typeof f.mount!=='function'||features.includes(f))return false;features.push(f);if(session)mountFeature(session,f);return true;},
   remountFeatures(){if(!session)return;for(const off of session.features.splice(0))try{off();}catch{}for(const f of features)mountFeature(session,f);},
-  diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {state,reason,wanted,moduleOn,errors,
+  diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {state,reason,wanted,moduleOn,errors,trace:trace.slice(),
    surface:session?[session.surface.width,session.surface.height]:null,tool:p?.tool??null,shape:p?.tool==='shape'?p.shapeKind:null,brushSize:p?.size??null,opacity:p?.opacity??null,color:p?.color??null,
    view:session?{zoom:session.viewport.percent,rotation:session.viewport.rotation}:null,
    rects:{drawing:rect(document.querySelector('.drawing')),container:rect(t?.container),canvas:rect(t?.main),host:rect(session?.host),stage:rect(session?.host?.firstElementChild),surface:rect(session?.surface)},
