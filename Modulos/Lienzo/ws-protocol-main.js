@@ -51,7 +51,7 @@
   });publish();return true;
  }
 
- function status(){return {nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
+ function status(){return {space:{...space,scale:xf().s},nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
  function publish(){document.dispatchEvent(new CustomEvent('glt:protocol-status',{detail:status()}));}
  function onOutbound(ws,raw){const parsed=parseFrame(raw);if(!parsed){if(typeof raw==='string'&&raw.includes('['))invalidFrames++;return;}
   if(!/^wss?:/.test(ws.url))return;
@@ -104,8 +104,16 @@
    },delay);
   }));publish();return true;
  }
- const pointToGame=p=>[Math.round(p[0]*1516/800),Math.round(p[1]*848/480)];
- function validPoint(p){return Array.isArray(p)&&p.length===2&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&p[0]>=0&&p[0]<=800&&p[1]>=0&&p[1]<=480;}
+ // Espacio de juego = canvas nativo de 1516×848 (medido en el álbum, REA_FINDINGS). El lienzo local (800×480 en el
+ // laboratorio) se proyecta con escala UNIFORME centrada: antes x e y se escalaban por separado (×1.895 / ×1.767) y los
+ // círculos llegaban como elipses. El tamaño del pincel usa la misma escala (antes se enviaba sin escalar).
+ const GAME={w:1516,h:848};let space={w:800,h:480};
+ const xf=()=>{const s=Math.min(GAME.w/space.w,GAME.h/space.h);return {s,ox:(GAME.w-space.w*s)/2,oy:(GAME.h-space.h*s)/2};};
+ const toGameX=x=>{const t=xf();return t.ox+x*t.s;},toGameY=y=>{const t=xf();return t.oy+y*t.s;};
+ const toLocalX=x=>{const t=xf();return (x-t.ox)/t.s;},toLocalY=y=>{const t=xf();return (y-t.oy)/t.s;};
+ const sizeToGame=v=>Math.round(v*xf().s*10)/10;
+ const pointToGame=p=>[Math.round(toGameX(p[0])),Math.round(toGameY(p[1]))];
+ function validPoint(p){return Array.isArray(p)&&p.length===2&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&p[0]>=0&&p[0]<=space.w&&p[1]>=0&&p[1]<=space.h;}
  function clamp(n,lo,hi){return Math.max(lo,Math.min(hi,n));}
  // GLT Lazo híbrido: validación geométrica previa, contorno Tool 1 y relleno Tool 8.
  // Modo conservador: una sola región conectada; fallamos sin transmitir si hay ramas ambiguas.
@@ -113,7 +121,7 @@
  function connectedFill(points,color,opacity,asBucket=false,meta=null){
   fillStats.attempted++;
   const reject=reason=>{fillStats.rejected++;fillStats.lastError=reason;publish();return false;};
-  if(asBucket){if(!Array.isArray(points)||!points.length||points.length>500000||points.some(r=>!Array.isArray(r)||r.length!==3||!r.every(Number.isFinite)||r[0]<0||r[0]>=480||r[1]<0||r[2]>800||r[2]<=r[1]))return reject('Máscara de cubeta inválida');}
+  if(asBucket){if(!Array.isArray(points)||!points.length||points.length>500000||points.some(r=>!Array.isArray(r)||r.length!==3||!r.every(Number.isFinite)||r[0]<0||r[0]>=space.h||r[1]<0||r[2]>space.w||r[2]<=r[1]))return reject('Máscara de cubeta inválida');}
   else if(!Array.isArray(points)||points.length<3||points.length>8000||points.some(p=>!validPoint(p)))return reject('Lazo inválido');
   if(!enabled||!observed||selected?.readyState!==1)return reject('Proxy desconectado');
   const col=/^#[0-9a-f]{6}$/i.test(color)?color.toUpperCase():null,opac=Number(opacity);
@@ -125,13 +133,13 @@
   if(asBucket){
    const rowRuns=new Map();for(const [y,x0,x1] of points){const k=Math.floor(y);if(!rowRuns.has(k))rowRuns.set(k,[]);rowRuns.get(k).push([x0,x1]);}
    // Muestrear la máscara local en los centros de las celdas nativas 2x2.
-   // Misma transformación usada por el lazo (800x480 -> 1516x848).
-   for(let y=0;y<H;y++){const yy=Math.floor((y*step+1)*480/848),segments=rowRuns.get(yy);if(!segments)continue;
-    for(let x=0;x<W;x++){const xx=(x*step+1)*800/1516;
+   // Misma transformación uniforme usada por el lazo (local -> 1516×848).
+   for(let y=0;y<H;y++){const yy=Math.floor(toLocalY(y*step+1)),segments=rowRuns.get(yy);if(!segments)continue;
+    for(let x=0;x<W;x++){const xx=toLocalX(x*step+1);
      if(segments.some(([a,b])=>xx>=a&&xx<b)){mask[y*W+x]=1;cellCount++;}
     }
     // Grosor minimo: recuperar exclusivamente tramos presentes en origen que no ocupan ninguna celda.
-    for(const [a,b] of segments){let covered=false;for(let x=0;x<W;x++){const xx=(x*step+1)*800/1516;if(xx>=a&&xx<b&&mask[y*W+x]){covered=true;break;}}if(!covered&&b>a){const middle=(a+b)/2;const gx=clamp(Math.floor((middle*1516/800)/step),0,W-1);if(!mask[y*W+gx]){mask[y*W+gx]=1;cellCount++;}}}
+    for(const [a,b] of segments){let covered=false;for(let x=0;x<W;x++){const xx=toLocalX(x*step+1);if(xx>=a&&xx<b&&mask[y*W+x]){covered=true;break;}}if(!covered&&b>a){const middle=(a+b)/2;const gx=clamp(Math.floor(toGameX(middle)/step),0,W-1);if(!mask[y*W+gx]){mask[y*W+gx]=1;cellCount++;}}}
    }
   }else{
 
@@ -201,6 +209,8 @@
  function bootstrapWhite(){bootstrap.attempted++;bootstrap.lastError='Esperando un paquete auténtico del juego para detectar canal y turno';publish();return false;}
  function command(op){if(!op||typeof op!=='object')return false;
   if(op.kind==='mode')return false;
+ // Tamaño del lienzo local que emite los puntos (laboratorio 800×480 o lienzo integrado). Solo con la cola vacía.
+ if(op.kind==='space'){const w=Number(op.w),h=Number(op.h);if(!Number.isInteger(w)||!Number.isInteger(h)||w<100||h<100||w>4096||h>4096||queued||live.size)return false;space={w,h};publish();return true;}
   if(op.kind==='bootstrap')return bootstrapWhite();
   if(op.kind==='remote-undo'||op.kind==='remote-redo')return nativeHistory(op);
   if(op.kind==='cancel-pending'){if(Number.isInteger(op.actionId))cancelledActions.add(op.actionId);if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.add(op.sourceStrokeId);if(cancelledActions.size>2000||cancelledStrokes.size>2000){cancelledActions.clear();cancelledStrokes.clear();}publish();return true;}
@@ -225,7 +235,7 @@
    const id=nextId++;const tool=op.tool==='brush'?1:2;const start=experiment==='drawbot-live'?pointToGame(op.point):op.point;
    const normalizedColor=/^#[0-9a-f]{6}$/i.test(op.color)?op.color.toUpperCase():'#000000';
    const normalizedOpacity=Number.isFinite(Number(op.opacity))?clamp(Number(op.opacity),0,1):1;
-   const config=tool===1?[normalizedColor,clamp(Number(op.size)||6,.2,200),clamp(Math.round(normalizedOpacity*10),1,10)]:clamp(Number(op.size)||6,.2,200);
+   const config=tool===1?[normalizedColor,clamp(sizeToGame(Number(op.size)||6),.2,200),clamp(Math.round(normalizedOpacity*10),1,10)]:clamp(sizeToGame(Number(op.size)||6),.2,200);
    const data=[tool,id,config,start[0],start[1]];live.set(op.strokeId,{id,tool,config,x:start[0],y:start[1],data,lastFlush:Date.now(),sourceX:op.point[0],sourceY:op.point[1],broken:false});
    return experiment==='drawbot-live'?pacedEmit(1,data,{sourceStrokeId:op.sourceStrokeId}):experiment==='end-only'?true:emit(1,data);
   }
