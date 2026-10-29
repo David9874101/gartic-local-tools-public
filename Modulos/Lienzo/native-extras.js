@@ -75,7 +75,8 @@
   {const cs=getComputedStyle(list);for(const p of ['display','flexWrap','flexDirection','gap','justifyContent','alignContent','width'])grid.style[p]=cs[p];}
   const sep=box.querySelector('hr')?.cloneNode(false)||document.createElement('hr');sep.classList.add('glt-colors-sep');
   wrap.append(head,grid,sep);
-  const renderRecent=()=>{grid.replaceChildren();for(const c of settings.recent||[]){const s=ref.cloneNode(false);s.classList.remove('sel');s.dataset.gltSwatch=c;s.style.backgroundColor=c;s.title=c;
+  const renderRecent=()=>{grid.replaceChildren();for(const c of settings.recent||[]){// Solo la clase de la muestra nativa (estilo); ningún otro atributo ajeno (data-*, style, id).
+    const s=document.createElement(ref.tagName);s.className=ref.className;s.classList.remove('sel');s.dataset.gltSwatch=c;s.style.backgroundColor=c;s.title=c;
     s.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();chooseColor(api,c);},{signal:api.signal});grid.append(s);}
    grid.hidden=!grid.children.length;title.textContent=grid.children.length?'Recientes':'';};
   renderRecent();window.addEventListener('glt:native-recent',renderRecent,{signal:api.signal});
