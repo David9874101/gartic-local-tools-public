@@ -1,13 +1,17 @@
 // Motor de dibujo de laboratorio: no sincroniza con Gartic Phone.
 (()=>{'use strict';
 class Painter {
- constructor(canvas){
-  this.canvas=canvas;this.viewport=null;this.ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+ // opts.localOnly: no informa al proxy (nada se transmite ni entra en el historial remoto); opts.transparent: lienzo
+ // transparente (capa de boceto) en el que el borrador borra de verdad.
+ constructor(canvas,opts={}){
+  this.localOnly=!!opts.localOnly;this.transparent=!!opts.transparent;
+  this.canvas=canvas;this.viewport=null;this.ctx=canvas.getContext('2d',{alpha:this.transparent,willReadFrequently:true});
   this.tool='brush';this.size=6;this.opacity=1;this.color='#171717';this.active=null;this.prev=null;
   this.revision=0;this.undoStack=[];this.redoStack=[];this.pendingBefore=null;this.onChange=null;this.lassoPoints=null;this.preview=null;this.strokeOpacity=1;this.recordedPath=null;this.liveStrokeId=null;
   this.ctx.lineCap='round';this.ctx.lineJoin='round';this.clear(false);this.install();
  }
  notify(){this.onChange?.();}
+ px(){return this.localOnly?null:window.GLTCanvasProxy;}
  // Guarda únicamente los píxeles que cambiaron en cada operación. No se descartan pasos antiguos.
  snapshot(){return this.ctx.getImageData(0,0,this.canvas.width,this.canvas.height);}
  beginChange(){if(this.pendingBefore===null)this.pendingBefore=this.snapshot();}
@@ -30,16 +34,16 @@ class Painter {
    newPixels.data.set(b.subarray(from,from+count),to);
   }
   const change={x:minX,y:minY,before:oldPixels,after:newPixels};
-  this.revision++;this.undoStack.push(change);window.GLTCanvasProxy?.stagePixelChange?.(change);
+  this.revision++;this.undoStack.push(change);this.px()?.stagePixelChange?.(change);
   this.redoStack.length=0;this.notify();return true;
  }
  undo(){this.finishActive(false);if(!this.undoStack.length)return false;
   const change=this.undoStack.pop();this.ctx.putImageData(change.before,change.x,change.y);
-  this.revision++;this.redoStack.push(change);window.GLTCanvasProxy?.record({type:'undo'});this.notify();return true;}
+  this.revision++;this.redoStack.push(change);this.px()?.record({type:'undo'});this.notify();return true;}
  redo(){this.finishActive(false);if(!this.redoStack.length)return false;
   const change=this.redoStack.pop();this.ctx.putImageData(change.after,change.x,change.y);
-  this.revision++;this.undoStack.push(change);window.GLTCanvasProxy?.record({type:'redo'});this.notify();return true;}
- clear(record=true){if(this.active!==null)this.finishActive(false);if(record)this.beginChange();const c=this.ctx;c.save();c.setTransform(1,0,0,1,0,0);c.fillStyle='#ffffff';c.fillRect(0,0,this.canvas.width,this.canvas.height);c.restore();if(record){if(this.commitChange())window.GLTCanvasProxy?.record({type:'clear'});}else this.notify();}
+  this.revision++;this.undoStack.push(change);this.px()?.record({type:'redo'});this.notify();return true;}
+ clear(record=true){if(this.active!==null)this.finishActive(false);if(record)this.beginChange();const c=this.ctx;c.save();c.setTransform(1,0,0,1,0,0);if(this.transparent)c.clearRect(0,0,this.canvas.width,this.canvas.height);else{c.fillStyle='#ffffff';c.fillRect(0,0,this.canvas.width,this.canvas.height);}c.restore();if(record){if(this.commitChange())this.px()?.record({type:'clear'});}else this.notify();}
  // Formas nativas de Gartic (códigos del protocolo): 3 línea, 4 rectángulo, 5 elipse, 6 rectángulo relleno, 7 elipse rellena.
  setShape(kind){if(![3,4,5,6,7].includes(kind))return false;this.finishActive(false);this.tool='shape';this.shapeKind=kind;this.notify();return true;}
  // Mismo dibujo que el renderizador del juego (chunk 560: rect/stroke/fill y elipse con cuatro curvas de Bézier).
@@ -50,7 +54,7 @@ class Painter {
  paintShape(c,a,b,alpha){c.save();c.globalAlpha=alpha;c.strokeStyle=c.fillStyle=this.color;c.lineWidth=this.size;c.lineCap=c.lineJoin='round';const mode=this.shapePath(c,a,b);mode==='fill'?c.fill():c.stroke();c.restore();}
  drawShapePreview(){if(!this.preview)return;const c=this.preview.getContext('2d');c.clearRect(0,0,this.preview.width,this.preview.height);this.preview.style.opacity='1';if(this.shapeFrom)this.paintShape(c,this.shapeFrom,this.shapeTo,this.opacity);}
  commitShape(a,b){this.drawShapePreview();if(a.x===b.x&&a.y===b.y)return false;this.beginChange();this.paintShape(this.ctx,a,b,this.opacity);
-  if(this.commitChange())window.GLTCanvasProxy?.record({type:'shape',tool:this.shapeKind,color:this.color,opacity:this.opacity,size:this.size,points:[[a.x,a.y],[b.x,b.y]]});return true;}
+  if(this.commitChange())this.px()?.record({type:'shape',tool:this.shapeKind,color:this.color,opacity:this.opacity,size:this.size,points:[[a.x,a.y],[b.x,b.y]]});return true;}
  setTool(tool){if(!['brush','eraser','picker','fill','lasso'].includes(tool))return false;this.finishActive(false);this.tool=tool;this.notify();return true;}
  setSize(value){this.size=Math.max(.2,Math.min(300,Math.round(value*5)/5));this.notify();}
  setColor(value){if(!/^#[0-9a-f]{6}$/i.test(value))return;this.color=value;this.notify();}
@@ -76,7 +80,7 @@ class Painter {
  }
  finishStroke(commit=true){
   if(this.preview){
-   if(commit){const c=this.ctx;c.save();c.globalAlpha=this.strokeOpacity;
+   if(commit){const c=this.ctx;c.save();c.globalAlpha=this.strokeOpacity;if(this.transparent&&this.tool==='eraser')c.globalCompositeOperation='destination-out';
     c.drawImage(this.preview,0,0);c.restore();}
    this.preview.getContext('2d').clearRect(0,0,this.preview.width,this.preview.height);
    this.preview.style.opacity='1';
@@ -97,7 +101,7 @@ class Painter {
   if(!points||points.length<3)return false;
   this.beginChange();const c=this.ctx;c.save();c.globalAlpha=this.opacity;c.fillStyle=this.color;c.beginPath();
   c.moveTo(points[0].x,points[0].y);for(let i=1;i<points.length;i++)c.lineTo(points[i].x,points[i].y);
-  c.closePath();c.fill();c.restore();if(this.commitChange())window.GLTCanvasProxy?.record({type:'lasso',tool:'lasso',color:this.color,opacity:this.opacity,points:points.map(p=>[p.x,p.y])});return true;
+  c.closePath();c.fill();c.restore();if(this.commitChange())this.px()?.record({type:'lasso',tool:'lasso',color:this.color,opacity:this.opacity,points:points.map(p=>[p.x,p.y])});return true;
  }
  pick(p){const d=this.ctx.getImageData(Math.floor(p.x),Math.floor(p.y),1,1).data;this.setColor('#'+Array.from(d).slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join(''));return this.color;}
  // Relleno tolerante a antialias: trabaja sobre una máscara separada del dibujo original.
@@ -141,7 +145,7 @@ class Painter {
    const runs=[];for(const [yy,line] of rows){line.sort((a,b)=>a-b);let first=line[0],prev=first;
     for(let i=1;i<=line.length;i++){const xx=line[i];if(xx!==prev+1){runs.push([yy,first,prev+1]);first=xx;}prev=xx;}
    }
-   window.GLTCanvasProxy?.record({type:'fill',tool:'fill',color:this.color,opacity:this.opacity,point:[p.x,p.y],tolerance,runs});
+   this.px()?.record({type:'fill',tool:'fill',color:this.color,opacity:this.opacity,point:[p.x,p.y],tolerance,runs});
   }
   return true;
  }
@@ -160,7 +164,7 @@ class Painter {
   }else{
    const strokeId=this.liveStrokeId;this.liveStrokeId=null;
    this.finishStroke(!cancel);
-   if(strokeId!==null)window.GLTCanvasProxy?.endStroke(strokeId,cancel);
+   if(strokeId!==null)this.px()?.endStroke(strokeId,cancel);
   }
   this.prev=null;
   return true;
@@ -182,7 +186,7 @@ class Painter {
       this.drawLassoPreview();e.preventDefault();return;
     }
     this.beginChange();this.active=e.pointerId;this.prev=p;
-    this.liveStrokeId=window.GLTCanvasProxy?.beginStroke({tool:this.tool,color:this.color,opacity:this.tool==='eraser'?1:this.opacity,size:this.size,device:e.pointerType||'unknown',point:[p.x,p.y]})??null;
+    this.liveStrokeId=this.px()?.beginStroke({tool:this.tool,color:this.color,opacity:this.tool==='eraser'?1:this.opacity,size:this.size,device:e.pointerType||'unknown',point:[p.x,p.y]})??null;
     this.prepareStroke();
     try{el.setPointerCapture(e.pointerId);}catch{}
     this.stroke(p,p);e.preventDefault();
@@ -195,7 +199,7 @@ class Painter {
       if(this.lassoPoints){const last=this.lassoPoints[this.lassoPoints.length-1];if(Math.hypot(p.x-last.x,p.y-last.y)>=.6)this.lassoPoints.push(p);}
       else{this.stroke(this.prev,p);this.prev=p;emitted.push([p.x,p.y]);}
     }
-    if(emitted.length&&this.liveStrokeId!==null)window.GLTCanvasProxy?.moveStroke(this.liveStrokeId,emitted);
+    if(emitted.length&&this.liveStrokeId!==null)this.px()?.moveStroke(this.liveStrokeId,emitted);
     if(this.shapeFrom)this.drawShapePreview();else if(this.lassoPoints)this.drawLassoPreview();e.preventDefault();
   });
   const stop=e=>{if(e.pointerId!==this.active)return;if(e.type==='pointerup'&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){const p=this.pos(e);if(this.shapeFrom)this.shapeTo=p;else if(this.lassoPoints)this.lassoPoints.push(p);else if(this.prev)this.stroke(this.prev,p);}this.finishActive(e.type==='pointercancel');};

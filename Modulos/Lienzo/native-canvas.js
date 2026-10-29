@@ -65,6 +65,8 @@
   stage.append(surface,preview);host.append(stage,bar,notice);document.documentElement.append(host);
   document.documentElement.dataset.gltNativeCanvas='on';
   const painter=new window.GLTPainter(surface);painter.preview=preview;
+  // Pintor activo y destino de la entrada (la capa de boceto puede sustituirlos temporalmente).
+  let activeP=painter,inputTarget=surface;const cur=()=>activeP;
   const viewport=makeViewport(stage,surface);viewport.isOpen=()=>state==='ACTIVE';painter.viewport=viewport;
   bar.append(btn('Lazo','Lazo con relleno (GLT)',()=>{painter.setTool('lasso');sync.forceTool='lasso';}),btn('↶','Girar 15° a la izquierda',()=>viewport.rotate(-15)),btn('↷','Girar 15° a la derecha',()=>viewport.rotate(15)),btn('100%','Restablecer vista',()=>viewport.reset()),zoomLabel);
   const say=(msg,ms=2500)=>{notice.textContent=msg;notice.hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>notice.hidden=true,ms);};
@@ -74,10 +76,10 @@
   importNative();
   // Entrada fuera del canvas pero dentro del área interactiva: se reenvía al lienzo GLT (el pintor recorta al borde).
   for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])on(host,type,e=>{if(e.target!==host&&e.target!==stage)return;if(type==='pointerdown'&&e.button!==0&&e.pointerType==='mouse')return;
-   surface.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary,button:e.button,buttons:e.buttons,clientX:e.clientX,clientY:e.clientY,pressure:e.pressure}));e.preventDefault();},{capture:true});
+   inputTarget.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary,button:e.button,buttons:e.buttons,clientX:e.clientX,clientY:e.clientY,pressure:e.pressure}));e.preventDefault();},{capture:true});
   // Botones nativos de deshacer/rehacer: su efecto en Gartic sería un pop remoto del último elemento sin que GLT lo sepa.
   // Se desvían al historial único de GLT (una operación por clic).
-  on(document,'click',e=>{const b=e.target?.closest?.('.tools .tool.undo,.tools .tool.redo');if(!b||own(b)||state!=='ACTIVE')return;e.preventDefault();e.stopImmediatePropagation();b.classList.contains('undo')?painter.undo():painter.redo();},{capture:true});
+  on(document,'click',e=>{const b=e.target?.closest?.('.tools .tool.undo,.tools .tool.redo');if(!b||own(b)||state!=='ACTIVE')return;e.preventDefault();e.stopImmediatePropagation();b.classList.contains('undo')?cur().undo():cur().redo();},{capture:true});
   // Sincronización desde la interfaz nativa (fuente de verdad). Solo se aplica lo que cambia.
   const sync={tool:null,thickness:null,opacity:null,color:null,forceTool:null,blocked:false};
   // Herramienta nativa sin equivalente GLT: no se dibuja nada (ni GLT ni Gartic) y se informa; nunca se finge soporte.
@@ -86,16 +88,16 @@
   function applySync(){
    const icon=nativeTool();
    if(icon&&icon!==sync.tool){sync.tool=icon;sync.forceTool=null;const m=ICONS[icon];
-    sync.blocked=!m;if(typeof m==='number')painter.setShape(m);else if(m)painter.setTool(m);else say((UNSUPPORTED[icon]||icon)+': herramienta nativa todavía no compatible con GLT Native Canvas (no se dibuja)',4000);}
+    sync.blocked=!m;if(typeof m==='number')cur().setShape(m);else if(m)cur().setTool(m);else say((UNSUPPORTED[icon]||icon)+': herramienta nativa todavía no compatible con GLT Native Canvas (no se dibuja)',4000);}
    const th=[...document.querySelectorAll('.thickness')].filter(e=>!own(e));const i=th.findIndex(e=>e.classList.contains('sel'));
    const thickness=i>=0?THICKNESS[i]??null:null;
-   if(thickness&&(thickness!==sync.thickness||painter._syncedTool!==painter.tool)){sync.thickness=thickness;painter._syncedTool=painter.tool;
+   if(thickness&&(thickness!==sync.thickness||cur()._syncedTool!==cur().tool)){sync.thickness=thickness;cur()._syncedTool=cur().tool;
     // El cliente nativo envía el borrador con el doble del grosor seleccionado (bundle: case c50: l=2*i).
-    painter.setSize(painter.tool==='eraser'?thickness*2:thickness);}
+    cur().setSize(cur().tool==='eraser'?thickness*2:thickness);}
    const range=document.querySelector('.bxopacity input[type=range]');const op=range?Number(range.value):NaN;
-   if(Number.isFinite(op)&&op!==sync.opacity){sync.opacity=op;painter.setOpacity(Math.max(1,Math.min(10,op))/10);}
+   if(Number.isFinite(op)&&op!==sync.opacity){sync.opacity=op;cur().setOpacity(Math.max(1,Math.min(10,op))/10);}
    const c=document.querySelector('.colors .color.sel');const col=c&&!own(c)?hex(getComputedStyle(c).backgroundColor):null;
-   if(col&&col!==sync.color){sync.color=col;painter.setColor(col);}
+   if(col&&col!==sync.color){sync.color=col;cur().setColor(col);}
   }
   // Alineación por frame: sigue resize, scroll, zoom del navegador, DevTools y pantalla completa sin depender de eventos.
   let last='',raf=0,frame=0;
@@ -108,10 +110,11 @@
    if(++frame%6===0)applySync();zoomLabel.textContent=viewport.percent!==100||viewport.rotation?`${viewport.percent}% ${viewport.rotation}°`:'';};
   align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
-  const s={host,surface,painter,viewport,sync,applySync,say,features:[],
+  const s={host,surface,painter,viewport,sync,applySync,say,features:[],active:cur,
    dispose(){for(const off of s.features.splice(0))try{off();}catch{}cancelAnimationFrame(raf);try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
-  s.api={host,stage,surface,preview,painter,viewport,say,signal:ac.signal,W,H,own,bar,applySync};
+  s.api={host,stage,surface,preview,painter,viewport,say,signal:ac.signal,W,H,own,bar,applySync,
+   setInputTarget(c){inputTarget=c||surface;},setActivePainter(p){activeP=p||painter;Object.assign(sync,{tool:null,thickness:null,opacity:null,color:null});applySync();}};
   for(const f of features)mountFeature(s,f);
   host.dataset.state='active';
   return s;
@@ -134,7 +137,7 @@
  function setWanted(v,persist=true){wanted=!!v;if(persist)try{chrome.storage.local.set({[STORE]:wanted});}catch{}setWatching(wanted&&moduleOn);syncToggle();if(!wanted)setState('INACTIVE');}
  const clickNative=sel=>{const el=[...document.querySelectorAll(sel)].find(e=>!own(e));if(!el)return false;el.click();return true;};
  // Acciones de canvas-shortcuts.js: herramientas y grosores se aplican pulsando el control nativo (un único estado).
- function execute(action){const s=session;if(!s||state!=='ACTIVE')return false;const p=s.painter;
+ function execute(action){const s=session;if(!s||state!=='ACTIVE')return false;const p=s.active();
   const tools={brush:'.tools .tool.pen',eraser:'.tools .tool.ers',fill:'.tools .tool.fil',picker:'.tools .tool.dropper'};
   if(tools[action]){if(!clickNative(tools[action]))p.setTool(action);s.sync.tool=null;setTimeout(s.applySync,30);return true;}
   if(action==='lasso'){p.setTool('lasso');s.sync.forceTool='lasso';return true;}
@@ -148,8 +151,8 @@
  // Se llama desde el único despachador de atajos (canvas-shortcuts.js). Devuelve true si la tecla se consumió.
  function handleKey(e){const s=session;if(!s||state!=='ACTIVE'||e.ctrlKey||e.metaKey||e.altKey)return false;
   const k=e.keyCode;
-  if(k===90){s.painter.undo();return true;}           // Z: deshacer nativo
-  if(k===88){s.painter.redo();return true;}           // X: rehacer nativo
+  if(k===90){s.active().undo();return true;}          // Z: deshacer nativo
+  if(k===88){s.active().redo();return true;}          // X: rehacer nativo
   const r=s.viewport.viewport.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
   if(k===187||k===107){s.viewport.zoomAt(1.25,cx,cy);return true;} // + : zoom nativo → vista GLT
   if(k===189||k===109){s.viewport.zoomAt(.8,cx,cy);return true;}   // -

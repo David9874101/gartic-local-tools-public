@@ -3,7 +3,7 @@
 (()=>{'use strict';
  const NC=window.GLTNativeCanvas;if(!NC?.registerFeature)return;
  const STORE='gltNativeExtras';
- const DEFAULTS={grid:false,gridSize:50};
+ const DEFAULTS={grid:false,gridSize:50,sketch:false};
  let settings={...DEFAULTS};
  const save=()=>{try{chrome.storage.local.set({[STORE]:settings});}catch{}};
  const update=patch=>{settings={...settings,...patch};save();renderSettings();NC.remountFeatures();};
@@ -25,13 +25,29 @@
   const follow=()=>{raf=requestAnimationFrame(follow);const s=api.surface.style;if(g.style.transform!==s.transform)g.style.transform=s.transform;if(g.style.left!==s.left)g.style.left=s.left;if(g.style.top!==s.top)g.style.top=s.top;};follow();
   return()=>{cancelAnimationFrame(raf);g.remove();btn?.remove();};}});
 
+ // 2. Capa de boceto: oculta tras un ajuste avanzado y desactivada por defecto. Usa el mismo motor (GLTPainter) en modo
+ // localOnly y transparente: nada de lo que se dibuja en ella se transmite ni entra en el historial remoto.
+ NC.registerFeature({id:'sketch',mount(api){
+  if(!settings.sketch)return null;
+  const mk=pe=>{const c=document.createElement('canvas');c.width=api.W;c.height=api.H;c.className='glt-native-sketch';c.style.cssText=`position:absolute;width:${api.W}px;height:${api.H}px;opacity:.5;z-index:1;pointer-events:${pe};touch-action:none;`;return c;};
+  const layer=mk('none'),prev=mk('none');prev.classList.add('glt-lasso-preview');api.stage.append(layer,prev);
+  const sketch=new window.GLTPainter(layer,{localOnly:true,transparent:true});sketch.preview=prev;sketch.viewport=api.viewport;
+  let on=false,raf=0,mode=null;
+  const follow=()=>{raf=requestAnimationFrame(follow);const s=api.surface.style;for(const el of [layer,prev]){if(el.style.transform!==s.transform)el.style.transform=s.transform;if(el.style.left!==s.left)el.style.left=s.left;if(el.style.top!==s.top)el.style.top=s.top;}};follow();
+  const set=v=>{on=v;layer.style.pointerEvents=on?'auto':'none';api.setInputTarget(on?layer:null);api.setActivePainter(on?sketch:null);mode?.classList.toggle('sel',on);api.say(on?'Boceto: lo que dibujes aquí no se envía':'Dibujo normal');};
+  mode=nativeButton(api,'✎','Capa de boceto (local, no se envía)',()=>set(!on));
+  const wipe=nativeButton(api,'⌫','Borrar la capa de boceto',()=>sketch.clear(false));
+  return()=>{if(on)set(false);cancelAnimationFrame(raf);sketch.dispose?.();layer.remove();prev.remove();mode?.remove();wipe?.remove();};}});
+
  // Ajustes en la sección del lienzo del Core (no es un panel flotante).
  let box=null;
- function renderSettings(){if(!box)return;box.querySelector('[name=grid]').checked=settings.grid;box.querySelector('[name=gridSize]').value=settings.gridSize;}
+ function renderSettings(){if(!box)return;box.querySelector('[name=grid]').checked=settings.grid;box.querySelector('[name=gridSize]').value=settings.gridSize;box.querySelector('[name=sketch]').checked=settings.sketch;}
  function mountSettings(){const h=document.getElementById('glt-canvas-module-settings');if(!h||h.querySelector('#glt-native-extras'))return;
   box=document.createElement('fieldset');box.id='glt-native-extras';box.innerHTML='<legend>GLT Native Canvas · extras</legend>'+
-   '<label><input type="checkbox" name="grid"> Cuadrícula de referencia</label> <label>celda <input type="number" name="gridSize" min="4" max="400" step="1" style="width:5em"> px</label>';
+   '<label><input type="checkbox" name="grid"> Cuadrícula de referencia</label> <label>celda <input type="number" name="gridSize" min="4" max="400" step="1" style="width:5em"> px</label>'+
+   '<details><summary>Avanzado</summary><label><input type="checkbox" name="sketch"> Capa de boceto (experimental, local)</label></details>';
   box.querySelector('[name=grid]').addEventListener('change',e=>update({grid:e.target.checked}));
+  box.querySelector('[name=sketch]').addEventListener('change',e=>update({sketch:e.target.checked}));
   box.querySelector('[name=gridSize]').addEventListener('change',e=>update({gridSize:Math.max(4,Math.min(400,Number(e.target.value)||50))}));
   h.append(box);renderSettings();}
  const settingsObserver=new MutationObserver(mountSettings);
