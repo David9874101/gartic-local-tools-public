@@ -3,7 +3,7 @@
 (()=>{'use strict';
  const NC=window.GLTNativeCanvas;if(!NC?.registerFeature)return;
  const STORE='gltNativeExtras';
- const DEFAULTS={grid:false,gridSize:50,sketch:false,recent:[],palette:'native'};
+ const DEFAULTS={grid:false,gridSize:50,sketch:false,recent:[],palette:'native',toolsOffset:null,toolsOrder:'original'};
  let settings={...DEFAULTS};
  const save=()=>{try{chrome.storage.local.set({[STORE]:settings});}catch{}};
  const update=patch=>{settings={...settings,...patch};save();renderSettings();NC.remountFeatures();};
@@ -94,14 +94,35 @@
   draw();apply();
   return()=>{wheel.remove();holder.remove();list.style.display=prevDisplay;};}});
 
+ // 5. Posición de las herramientas: mover la barra (asa con estilo nativo) e invertir su orden, con persistencia.
+ // Solo estilos en línea reversibles sobre .tools (no se mueven nodos gestionados por React); doble clic o el ajuste
+ // "Restaurar" vuelven a la posición original.
+ NC.registerFeature({id:'layout',mount(api){
+  const tools=[...document.querySelectorAll('.tools')].find(e=>!api.own(e)&&e.querySelector('.tool'));if(!tools)return null;
+  const inner=tools.querySelector('.tool')?.parentElement||tools;
+  const orig={transform:tools.style.transform,flexDirection:inner.style.flexDirection,zIndex:tools.style.zIndex,position:tools.style.position};
+  const clamp=o=>o?{x:Math.max(-innerWidth,Math.min(innerWidth,Math.round(o.x))),y:Math.max(-innerHeight,Math.min(innerHeight,Math.round(o.y)))}:null;
+  const apply=o=>{tools.style.transform=o?`translate(${o.x}px,${o.y}px)`:orig.transform;if(o){tools.style.position=tools.style.position||'relative';tools.style.zIndex='2147483001';}else{tools.style.position=orig.position;tools.style.zIndex=orig.zIndex;}};
+  apply(clamp(settings.toolsOffset));inner.style.flexDirection=settings.toolsOrder==='reverse'?'row-reverse':orig.flexDirection;
+  const grip=nativeButton(api,'✥','Mover las herramientas (doble clic: posición original)',()=>{});
+  if(grip){grip.style.cursor='move';let drag=null;
+   grip.addEventListener('pointerdown',e=>{const o=clamp(settings.toolsOffset)||{x:0,y:0};drag={sx:e.clientX,sy:e.clientY,o};try{grip.setPointerCapture(e.pointerId);}catch{}e.preventDefault();e.stopPropagation();},{signal:api.signal});
+   grip.addEventListener('pointermove',e=>{if(!drag)return;apply(clamp({x:drag.o.x+e.clientX-drag.sx,y:drag.o.y+e.clientY-drag.sy}));},{signal:api.signal});
+   grip.addEventListener('pointerup',e=>{if(!drag)return;const o=clamp({x:drag.o.x+e.clientX-drag.sx,y:drag.o.y+e.clientY-drag.sy});drag=null;settings={...settings,toolsOffset:o.x||o.y?o:null};save();},{signal:api.signal});
+   grip.addEventListener('dblclick',e=>{e.preventDefault();update({toolsOffset:null});},{signal:api.signal});}
+  return()=>{grip?.remove();tools.style.transform=orig.transform;tools.style.zIndex=orig.zIndex;tools.style.position=orig.position;inner.style.flexDirection=orig.flexDirection;};}});
+
  // Ajustes en la sección del lienzo del Core (no es un panel flotante).
  let box=null;
- function renderSettings(){if(!box)return;box.querySelector('[name=grid]').checked=settings.grid;box.querySelector('[name=gridSize]').value=settings.gridSize;box.querySelector('[name=sketch]').checked=settings.sketch;}
+ function renderSettings(){if(!box)return;box.querySelector('[name=grid]').checked=settings.grid;box.querySelector('[name=gridSize]').value=settings.gridSize;box.querySelector('[name=sketch]').checked=settings.sketch;box.querySelector('[name=toolsOrder]').value=settings.toolsOrder;}
  function mountSettings(){const h=document.getElementById('glt-canvas-module-settings');if(!h||h.querySelector('#glt-native-extras'))return;
   box=document.createElement('fieldset');box.id='glt-native-extras';box.innerHTML='<legend>GLT Native Canvas · extras</legend>'+
    '<label><input type="checkbox" name="grid"> Cuadrícula de referencia</label> <label>celda <input type="number" name="gridSize" min="4" max="400" step="1" style="width:5em"> px</label>'+
+   '<label>Orden de herramientas <select name="toolsOrder"><option value="original">original</option><option value="reverse">invertido</option></select></label> <button type="button" name="toolsReset">Restaurar posición original</button>'+
    '<details><summary>Avanzado</summary><label><input type="checkbox" name="sketch"> Capa de boceto (experimental, local)</label></details>';
   box.querySelector('[name=grid]').addEventListener('change',e=>update({grid:e.target.checked}));
+  box.querySelector('[name=toolsOrder]').addEventListener('change',e=>update({toolsOrder:e.target.value==='reverse'?'reverse':'original'}));
+  box.querySelector('[name=toolsReset]').addEventListener('click',()=>update({toolsOffset:null,toolsOrder:'original'}));
   box.querySelector('[name=sketch]').addEventListener('change',e=>update({sketch:e.target.checked}));
   box.querySelector('[name=gridSize]').addEventListener('change',e=>update({gridSize:Math.max(4,Math.min(400,Number(e.target.value)||50))}));
   h.append(box);renderSettings();}
