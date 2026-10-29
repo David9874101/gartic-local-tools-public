@@ -1,0 +1,7 @@
+# Archivos generados por Chrome al cargar la extensión desempaquetada
+_metadata/
+# Python y entornos locales (credenciales OAuth solo por variables de entorno)
+__pycache__/
+*.pyc
+.env
+.env.*

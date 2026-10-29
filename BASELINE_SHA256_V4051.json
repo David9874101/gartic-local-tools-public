@@ -1,0 +1,8 @@
+{
+  "core.js": "34bed13c5e5594387315989104407bdf5492723ff626f3faa9f64018139ae3cd",
+  "Modulos/Lienzo/painter.js": "f9761aed7270b576196a7fbd34b75c2f404b73ae851bd835e6e94ef405eaa2ea",
+  "Modulos/Lienzo/pointer.js": "e194f406169508f0ab1201edb46ce9849845c5341dd4920538d97f27637c289a",
+  "Modulos/Lienzo/zoomer.js": "7af0150faef204e03157ce4c0363ca82f20265695c791b7364dccd5256a02a56",
+  "Modulos/Lienzo/ws-protocol-main.js": "154955fc5af84fec65f5e9b4d099e5f300ffcb403ee569e6c9ea83dd91c4c174",
+  "Modulos/Lienzo/protocol-adapter.js": "1c7836abf2e4d3a332150950159673a0498ccbc8e03d67ede76e54605b80d4c1"
+}

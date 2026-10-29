@@ -1,0 +1,14 @@
+'use strict';const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const context={window:{}};vm.runInNewContext(fs.readFileSync(require('path').join(__dirname,'../Modulos/Lienzo/document.js'),'utf8'),context);const ledger=context.window.GLTDocument.create();
+const pt=[12,14];
+ledger.observe({type:'stroke:start',strokeId:7,point:pt,tool:'brush'});ledger.observe({type:'stroke:end',strokeId:7});
+const id=ledger.lastActionId();
+ledger.remote({stage:'written',packetId:501,tool:1,d:1,sourceStrokeId:7});
+assert.equal(ledger.status().remoteDivergences,0);
+ledger.observe({type:'undo'});assert.equal(ledger.status().remoteDivergences,1);
+ledger.historyAck({stage:'written',kind:'undo',actionId:id,sourceStrokeId:7,packetId:501});assert.equal(ledger.status().remoteDivergences,0);
+ledger.observe({type:'redo'});assert.equal(ledger.status().remoteDivergences,1);
+ledger.historyAck({stage:'written',kind:'redo',actionId:id,sourceStrokeId:7,packetId:501});assert.equal(ledger.status().remoteDivergences,0);
+ledger.observe({type:'undo'});ledger.historyAck({stage:'written',kind:'undo',actionId:id,sourceStrokeId:7,packetId:501});
+ledger.observe({type:'stroke:start',strokeId:8,point:pt,tool:'brush'});ledger.observe({type:'stroke:end',strokeId:8});assert.equal(ledger.status().remoteDivergences,0);assert.equal(ledger.status().discardedActions,1);
+console.log('PASS ledger remoto: undo, redo, rama descartada, reconciliación dinámica');

@@ -1,0 +1,1 @@
+v3.2 — Barra de logs siempre visible, compacta y centrada en la parte superior. Clic en barra abre historial; desde Core también se puede alternar. Botón LOCAL inferior izquierdo rediseñado como cápsula.

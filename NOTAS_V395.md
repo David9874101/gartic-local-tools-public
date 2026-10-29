@@ -1,0 +1,1 @@
+v3.9.5: Atajos admiten Ctrl/Shift/Alt; captura visual animada y tema unificado. Detección ampliada de los cinco tamaños nativos de Gartic. Si el juego cambia el DOM, no se puede garantizar activación sin inspección de partida. Sin modo inmersivo.

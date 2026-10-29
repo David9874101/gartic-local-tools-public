@@ -1,0 +1,1 @@
+v3.6 - Reducción de recálculo de visibilidad (solo ramas hermanas), transformaciones 3D directas sin bookkeeping por fotograma. Selector objetivo de 0.2 a 30 px: NO cambia el tamaño real; sigue limitado a cinco tamaños nativos. FPS reales deben validarse en juego.

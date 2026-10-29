@@ -1,0 +1,12 @@
+'use strict';
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const emitted=[],cancelled=[],historyCalls=[],events={};const ledger={observe(op){this.last=op;},historyEvent(){return {kind:'undo',sourceStrokeId:1,actionId:1};},lastActionId(){return 1;},status(){return {remoteDivergences:0};},stagePixelChange(){return true;}};
+const state={observed:true,socketOpen:true,enabled:true};const protocol={status(){return state;},event(op){emitted.push(op);return true;},cancelPending(x){cancelled.push(x);},nativeHistory(kind,target){historyCalls.push({kind,target});},enable(v){state.enabled=v;},subscribe(f){this.sub=f;},snapshot(){return true;}};
+const ctx={performance:{now:()=>100},document:{addEventListener(k,f){events[k]=f;}},window:{GLTDocument:{create:()=>ledger},GLTStrokeProtocol:protocol,GLTEncoder:{analyze:()=>({valid:true})}},console};
+vm.runInNewContext(fs.readFileSync(__dirname+'/../Modulos/Lienzo/proxy.js','utf8'),ctx);
+const proxy=ctx.window.GLTCanvasProxy;proxy.setMirrorEnabled(true);
+const stroke=proxy.beginStroke({tool:'brush',color:'#111111',opacity:1,size:6,device:'pen',point:[10,10]});proxy.moveStroke(stroke,[[12,12]]);proxy.endStroke(stroke);
+assert.deepStrictEqual(emitted.map(x=>x.type),['stroke:start','stroke:move','stroke:end']);
+proxy.record({type:'undo'});assert.strictEqual(cancelled.length,1);assert.equal(cancelled[0].sourceStrokeId,1);assert.equal(emitted.length,3);
+proxy.record({type:'redo'});assert.equal(emitted.length,3,'redo must not duplicate already transmitted packets');assert.deepStrictEqual(historyCalls.map(x=>x.kind),['undo','redo']);
+console.log('PASS live strokes forwarded; pending cancel on undo; native history commands routed; redo does not duplicate');

@@ -1,0 +1,37 @@
+METRIC blanco {"colors":1,"packets":1,"rmse":0}
+PASS blanco reconstrucción exacta de la cuadrícula codificada
+METRIC relleno negro completo {"colors":1,"packets":1,"rmse":0}
+PASS relleno negro completo reconstrucción exacta de la cuadrícula codificada
+METRIC detalle horizontal 1px {"colors":2,"packets":2,"rmse":0}
+PASS detalle horizontal 1px reconstrucción exacta de la cuadrícula codificada
+PASS fila fina conservada
+METRIC 80 componentes desconectados {"colors":16,"packets":1641,"rmse":0.482314889924205}
+PASS 80 componentes desconectados reconstrucción exacta de la cuadrícula codificada
+METRIC lazos superpuestos 25/33/58% {"colors":19,"packets":24,"rmse":0}
+PASS lazos superpuestos 25/33/58% reconstrucción exacta de la cuadrícula codificada
+METRIC degradado {"colors":128,"packets":184,"rmse":0.5595575586028856}
+PASS degradado reconstrucción exacta de la cuadrícula codificada
+PASS deshacer relleno restaura blanco
+PASS rehacer restaura relleno
+PASS nueva rama descarta rehacer
+PASS goma opaca independiente de opacidad del pincel
+PASS lista coalescida vacía conserva movimiento
+PASS pointerup conserva último segmento
+METRIC registro12 {"operations":1261,"colors":8,"packets":1138,"rmse":2.556153593352964}
+PASS registro real 12: render y reconstrucción
+PASS emisor devuelve rechazo real
+PASS rechazo no envía fondo ni paquete
+PASS plan completo aceptado
+PASS doble clic rechazado
+PASS todos los paquetes escritos
+PASS paquetes WebSocket coinciden con simulación
+PASS progreso completo
+PASS prepara fallo de transporte
+PASS error detiene resto del envío
+PASS fallo visible
+PASS prueba interrupción parcial
+PASS fallo tras tres paquetes cancela el resto
+PASS envío parcial no se marca completo
+PASS reintento permitido
+PASS cambio de turno cancela paquetes antiguos
+TOTAL 29 PASS; simulación local, no servidor real.

@@ -1,0 +1,10 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const listeners=[];let requests=[];let pix=false;
+const response=(body)=>({ok:true,json:async()=>body});
+const data1={has_more:true,next_cursor:'cursor-next',results:[{deviationid:'a',title:'Anime artwork',preview:{src:'https://img.example/a.jpg'},content:{src:'https://img.example/a-full.jpg'},url:'https://www.deviantart.com/a',is_ai_generated:false}]};
+const data2={has_more:false,results:[{deviationid:'a',title:'duplicate',preview:{src:'https://img.example/a.jpg'}},{deviationid:'b',title:'second artwork',thumbs:[{src:'https://img.example/b.jpg'}],url:'https://www.deviantart.com/b'}]};
+const ctx={chrome:{runtime:{onMessage:{addListener:f=>listeners.push(f)}},storage:{local:{get:async()=>({gltRefPixabayKey:'test-key'})}}},self:{GLTDeviantOAuth:{token:async()=> 'test-token'}},fetch:async(url,opts)=>{requests.push({url:String(url),authorization:opts.headers?.Authorization});return response(requests.length===1?data1:data2)},AbortSignal:{timeout:()=>null},URLSearchParams,console,Error,Set,Number,String,Array};
+vm.runInNewContext(fs.readFileSync(require('path').join(__dirname,'../Modulos/REF/Buscadores/official-apis.js'),'utf8'),ctx);
+assert.equal(listeners.length,1);
+const result=()=>new Promise(resolve=>listeners[0]({type:'gltRefApiSearch',engine:'deviantart',query:'anime'},{tab:{url:'https://garticphone.com/' }},resolve));
+(async()=>{const r=await result();assert(r.ok,r.error);assert.equal(r.images.length,2);assert.equal(r.images[0].isAIGenerated,false);assert.equal(r.images[1].src,'https://img.example/b.jpg');assert(requests.every(x=>x.url.startsWith('https://www.deviantart.com/api/v1/oauth2/browse/topic?')));assert(requests[1].url.includes('cursor=cursor-next'));assert(requests.every(x=>x.authorization==='Bearer test-token'));console.log('PASS DeviantArt topic: 2 páginas, deduplicación, metadatos, bearer token');})().catch(e=>{console.error(e);process.exitCode=1});

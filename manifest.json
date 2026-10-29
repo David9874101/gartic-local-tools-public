@@ -1,0 +1,119 @@
+{
+  "manifest_version": 3,
+  "name": "Gartic Local Tools (privado)",
+  "description": "GLT 4.6.23: DeviantArt browse/topic verificado, paginación experimental, REF modular.",
+  "version": "4.6.23",
+  "permissions": [
+    "storage",
+    "tabs",
+    "declarativeNetRequestWithHostAccess",
+    "identity"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://garticphone.com/*"
+      ],
+      "js": [
+        "Modulos/Lienzo/snapshot.js",
+        "Modulos/Lienzo/ws-protocol-main.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://garticphone.com/*"
+      ],
+      "js": [
+        "core.js",
+        "pen-input-global.js",
+        "Modulos/REF/Buscadores/ai-filter.js",
+        "Modulos/REF/source-icons.js",
+        "content.js",
+        "Modulos/Lienzo/pointer.js",
+        "Modulos/Lienzo/zoomer.js",
+        "Modulos/Lienzo/native-dom.js",
+        "Modulos/Lienzo/tools.js",
+        "Modulos/Lienzo/painter.js",
+        "Modulos/Lienzo/protocol-adapter.js",
+        "Modulos/Lienzo/compositor.js",
+        "Modulos/Lienzo/encoder.js",
+        "Modulos/Lienzo/complexity.js",
+        "Modulos/Lienzo/document.js",
+        "Modulos/Lienzo/proxy.js",
+        "Modulos/Lienzo/snapshot.js",
+        "Modulos/Lienzo/hybrid.js",
+        "Modulos/Lienzo/test-canvas.js",
+        "canvas-shortcuts.js"
+      ],
+      "css": [
+        "style.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://www.pinterest.com/*",
+        "https://pinterest.com/*"
+      ],
+      "js": [
+        "pinterest-bridge.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://www.pixiv.net/*",
+        "https://pixiv.net/*"
+      ],
+      "js": [
+        "pixiv-bridge.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://www.xiaohongshu.com/*",
+        "https://xiaohongshu.com/*",
+        "https://www.rednote.com/*",
+        "https://rednote.com/*"
+      ],
+      "js": [
+        "rednote-bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "host_permissions": [
+    "https://www.pinterest.com/*",
+    "https://i.pinimg.com/*",
+    "http://localhost:8765/*",
+    "http://localhost:8766/*",
+    "https://www.pixiv.net/*",
+    "https://i.pximg.net/*",
+    "https://www.xiaohongshu.com/*",
+    "https://xiaohongshu.com/*",
+    "https://www.rednote.com/*",
+    "https://rednote.com/*",
+    "https://*.xhscdn.com/*",
+    "https://pixabay.com/*",
+    "https://www.deviantart.com/*"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "pixiv_referrer",
+        "enabled": true,
+        "path": "pixiv-rules.json"
+      }
+    ]
+  }
+}

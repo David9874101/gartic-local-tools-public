@@ -1,0 +1,19 @@
+{
+  "base": "4.6.2",
+  "protected": {
+    "Modulos/Lienzo/ws-protocol-main.js": "3967579adf1bd01ed31747a30faa356c3b72074a2ba1ceed589a9c89742de56a",
+    "Modulos/Lienzo/painter.js": "3637fc8dc79948a161905d7077783dcf167bea9e043f17121becf080a58abbbd",
+    "Modulos/Lienzo/pointer.js": "e194f406169508f0ab1201edb46ce9849845c5341dd4920538d97f27637c289a",
+    "Modulos/Lienzo/zoomer.js": "7af0150faef204e03157ce4c0363ca82f20265695c791b7364dccd5256a02a56",
+    "Modulos/Lienzo/protocol-adapter.js": "568ebccd5339f748d939d2e9de0bcda73f38f40eec024c6a0b28adc151313595",
+    "Modulos/Lienzo/proxy.js": "879fd360313c27b269ada6c7cfd54b9c85e55e9d056d48ea954d4ee6db2c472a",
+    "Modulos/Lienzo/document.js": "5e9bc50b560893612a28f59a27690c6af18bc06c8d67d58b6e7fd8c26f2daa63",
+    "Modulos/Lienzo/compositor.js": "0b96b3c81966266be8c24face4180ff1e1d5be268f97eed1e48402db2ea3cea8",
+    "Modulos/Lienzo/encoder.js": "dcabdbbc16094d15e4a2854b8fa0acbafe7876e74789c8ac56320bf06c233cfc",
+    "Modulos/Lienzo/complexity.js": "96776bc6baef63d3045e35d460f7b29aad8ca8eca4e16703b8ef502f38a23995",
+    "core.js": "34bed13c5e5594387315989104407bdf5492723ff626f3faa9f64018139ae3cd",
+    "content.js": "b96d471fd1c28f01b054dedce32dbdf23b5189fe17bda4cc44cae0ed8a5bfd05"
+  },
+  "previousBaseline": "4.6.1",
+  "changes": "Only proxy and ws protocol main changed intentionally for near-full canvas guard and delayed bucket dispatch; unaffected modules preserved."
+}

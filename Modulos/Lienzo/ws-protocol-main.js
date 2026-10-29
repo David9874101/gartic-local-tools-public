@@ -1,0 +1,266 @@
+// GLT protocol bridge. Runs in MAIN at document_start to observe the page WebSocket.
+// No external connections, no message forwarding except opt-in draw TOOL commands.
+(()=>{'use strict';if(window.__gltProtocolMain)return;window.__gltProtocolMain=true;
+ const Native=window.WebSocket, sockets=new Set();let selected=null, observed=null, nextId=100000+Math.floor(Math.random()*100000), live=new Map(), enabled=false;
+ let lastError='', sent=0, captured=0, experiment='drawbot-live', samples=[], attempts=[], invalidFrames=0;let reverseCount=0,reverseSamples=[];let fillCapture=[];let bootstrap={attempted:0,sent:0,lastError:'',method:'native-event-required',assumedTurn:null};let bootstrappedSockets=new WeakSet();let tool8Audit={scheduled:0,written:0,cancelled:0,errors:0,samples:[]};let strokeIntegrity={rejectedSegments:0,splitStrokes:0,completed:0,nonFinite:0,maxAcceptedJump:0,recent:[]};
+ function parseFrame(raw){if(typeof raw!=='string')return null;
+  // Socket.IO packet: numeric header followed by JSON array, e.g. 42... or 42...id...
+  const at=raw.indexOf('[');if(at<1||at>24)return null;
+  try{const data=JSON.parse(raw.slice(at));if(!Array.isArray(data)||data.length<3||data[1]!==7||!data[2]||typeof data[2]!=='object')return null;
+   const payload=data[2];if(!Number.isInteger(payload.t)||!Number.isInteger(payload.d)||!Array.isArray(payload.v))return null;
+   return {prefix:raw.slice(0,at),packet:data,payload};
+  }catch{return null;}
+ }
+ let snapshotTransfer=null;
+ // GPMod native history: TOOL d=2 uses scalar stroke ID; redo d=1 uses the full original stroke.
+ const remoteGroups=new Map();const historyAudit={undoRequested:0,redoRequested:0,undoWritten:0,redoWritten:0,missingGroups:0,emptyGroups:0,failures:0,lastError:'',samples:[]};
+ const groupKey=meta=>Number.isInteger(meta?.actionId)?'a:'+meta.actionId:Number.isInteger(meta?.sourceStrokeId)?'s:'+meta.sourceStrokeId:null;
+ function rememberPacket(d,v,meta){const key=groupKey(meta);if(!key||!Array.isArray(v)||!Number.isInteger(v[1]))return;
+  let group=remoteGroups.get(key);if(!group){group={key,strokes:new Map(),undone:false};remoteGroups.set(key,group);}
+  let entry=group.strokes.get(v[1]);if(!entry){entry={id:v[1],tool:v[0],first:null,last:null,segments:[],written:false,undone:false};group.strokes.set(v[1],entry);}
+  if(d===1)entry.first=v.slice();if(d===3){entry.segments.push(v.slice());}if(d===3||d===1)entry.last=v.slice();entry.written=true;
+ }
+ function nativeHistory(op){const actionKey=Number.isInteger(op.actionId)?'a:'+op.actionId:null;const strokeKey=Number.isInteger(op.sourceStrokeId)?'s:'+op.sourceStrokeId:null;const key=(actionKey&&remoteGroups.has(actionKey)?actionKey:null)||(strokeKey&&remoteGroups.has(strokeKey)?strokeKey:null)||actionKey||strokeKey;if(!key)return false;
+  const undo=op.kind==='remote-undo';const group=remoteGroups.get(key);if(undo){historyAudit.undoRequested++;if(Number.isInteger(op.actionId))cancelledActions.add(op.actionId);if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.add(op.sourceStrokeId);}else historyAudit.redoRequested++;
+  const epoch=sendEpoch,socket=selected,turn=observed?.turn,prefix=observed?.prefix;
+  queue=queue.catch(()=>{}).then(async()=>{
+   if(!enabled||epoch!==sendEpoch||socket!==selected||socket?.readyState!==1||turn!==observed?.turn){historyAudit.failures++;historyAudit.lastError='Turno o conexión cambió durante el historial';publish();return;}
+   const current=remoteGroups.get(key);if(!current){if(op.expectedWritten>0){historyAudit.missingGroups++;historyAudit.lastError='Grupo remoto perdido con '+op.expectedWritten+' paquetes escritos: '+key;}else historyAudit.emptyGroups++;if(!undo){if(op.actionId!=null)cancelledActions.delete(op.actionId);if(op.sourceStrokeId!=null)cancelledStrokes.delete(op.sourceStrokeId);}publish();return;}
+   const entries=[...current.strokes.values()].filter(e=>e.written);if(!entries.length){if(op.expectedWritten>0){historyAudit.missingGroups++;historyAudit.lastError='Grupo remoto sin trazos, esperados '+op.expectedWritten+': '+key;}else historyAudit.emptyGroups++;if(!undo){if(op.actionId!=null)cancelledActions.delete(op.actionId);if(op.sourceStrokeId!=null)cancelledStrokes.delete(op.sourceStrokeId);}publish();return;}
+   if(undo)entries.reverse();
+   let ok=true;
+   for(const entry of entries){if(undo&&entry.undone||!undo&&!entry.undone)continue;
+    // A brush redo must replay its original d:1 start THEN every d:3 movement.
+    // Reusing the final d:3 as d:1 loses the original brush geometry.
+    const packets=undo?[{d:2,v:entry.id}]:entry.tool===1||entry.tool===2
+     ?[{d:1,v:entry.first},...entry.segments.map(v=>({d:3,v}))]
+     :[{d:1,v:entry.first}];
+    if(packets.some(p=>p.d!==2&&!Array.isArray(p.v))){ok=false;historyAudit.failures++;historyAudit.lastError='Faltan datos originales para rehacer '+entry.id;break;}
+    try{for(const packet of packets){
+      // Avoid flooding the native history with bursts of Tool 8 commands.
+      const delay=Math.max(0,35-(Date.now()-lastSendAt));if(delay)await new Promise(r=>setTimeout(r,delay));
+      if(!enabled||epoch!==sendEpoch||socket!==selected||socket?.readyState!==1||turn!==observed?.turn)throw new Error('Conexión cambió durante la reversión');
+      const payload={t:turn,d:packet.d,v:packet.v};
+      Native.prototype.send.call(socket,prefix+JSON.stringify([...observed.packet.slice(0,2),payload]));sent++;confirmedSocketWrites++;lastSendAt=Date.now();
+     }entry.undone=undo;
+     if(undo)historyAudit.undoWritten++;else historyAudit.redoWritten++;
+     if(historyAudit.samples.length<16)historyAudit.samples.push({kind:undo?'undo':'redo',tool:entry.tool,strokeId:entry.id,d:undo?2:1,fieldType:undo?'number':'object'});
+     document.dispatchEvent(new CustomEvent('glt:protocol-history',{detail:{stage:'written',kind:undo?'undo':'redo',key,packetId:entry.id,actionId:op.actionId??null,sourceStrokeId:op.sourceStrokeId??null}}));
+    }catch(err){ok=false;historyAudit.failures++;historyAudit.lastError=String(err?.message||err);break;}
+   }
+   if(ok){current.undone=undo;if(!undo){cancelledActions.delete(op.actionId);cancelledStrokes.delete(op.sourceStrokeId);}}
+   publish();
+  });publish();return true;
+ }
+
+ function status(){return {nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
+ function publish(){document.dispatchEvent(new CustomEvent('glt:protocol-status',{detail:status()}));}
+ function onOutbound(ws,raw){const parsed=parseFrame(raw);if(!parsed){if(typeof raw==='string'&&raw.includes('['))invalidFrames++;return;}
+  if(!/^wss?:/.test(ws.url))return;
+  if(snapshotTransfer?.state==='sending'){snapshotTransfer.state='failed';snapshotTransfer.error='Operación nativa durante el envío';sendEpoch++;}
+  selected=ws;captured++;if(samples.length<8)samples.push({kind:'native',prefix:parsed.prefix,packetHeader:parsed.packet.slice(0,2),payloadKeys:Object.keys(parsed.payload),d:parsed.payload.d,tool:parsed.payload.v[0],fields:parsed.payload.v.slice(0,9).map((x,i)=>i===2&&Array.isArray(x)?'array('+x.length+')':x),length:parsed.payload.v.length});
+  // Capturar solamente la forma y muestras acotadas de operaciones reales de la cubeta.
+  // No guardar WebSocket íntegro, identificadores de sala ni información personal.
+  if(parsed.payload.v?.[0]===8&&fillCapture.length<12){
+    const v=parsed.payload.v;
+    fillCapture.push({d:parsed.payload.d,tool:v[0],valueLength:v.length,
+      types:v.slice(0,20).map(x=>Array.isArray(x)?`array(${x.length})`:typeof x),
+      sample:v.slice(0,24).map(x=>typeof x==='number'?x:Array.isArray(x)?x.slice(0,6):typeof x==='string'?x.slice(0,20):null),
+      tailTypes:v.slice(-8).map(x=>Array.isArray(x)?'array':typeof x)});
+  }
+  const {prefix,packet,payload}=parsed;
+  if(observed&&observed.turn!==payload.t){sendEpoch++;remoteGroups.clear();live.clear();nextId=100000+Math.floor(Math.random()*100000);}
+  observed={prefix,packet,turn:payload.t,sampleTool:payload.v[0]};
+  if(Number.isInteger(payload.v[1]))nextId=Math.max(nextId,100000,payload.v[1]+1);
+  publish();
+ }
+ class TrackedWebSocket extends Native{
+  constructor(...args){super(...args);sockets.add(this);this.addEventListener('message',e=>{if(typeof e.data!=='string')return;const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
+  send(data){onOutbound(this,data);return super.send(data)}
+ }
+ Object.setPrototypeOf(TrackedWebSocket,Native);window.WebSocket=TrackedWebSocket;
+ function fail(message){lastError=message;publish();}
+ function emit(d,v){if(experiment==='observe'){if(attempts.length<20)attempts.push({mode:experiment,d,preview:v.slice(0,10),length:v.length,notSent:true});publish();return true;}if(!enabled||!observed||!selected||selected.readyState!==1){fail('No se ha calibrado una conexión activa');return false;}
+  if(!Array.isArray(v)||!Number.isInteger(d)){fail('Operación inválida');return false;}
+  const message=observed.packet.slice();message[2]={...observed.packet[2],t:observed.turn,d,v};
+  try{Native.prototype.send.call(selected,observed.prefix+JSON.stringify(message));sent++;if(attempts.length<20)attempts.push({mode:experiment,d,preview:v.slice(0,10),length:v.length,notSent:false});publish();return true;}
+  catch(err){fail(String(err?.message||err));return false;}
+ }
+ let queue=Promise.resolve(),lastSendAt=0, queued=0, confirmedSocketWrites=0;let sendEpoch=0;const cancelledActions=new Set(),cancelledStrokes=new Set();let cancelledPending=0;let rejectedGiantFills=0;let lassoStats={attempted:0,accepted:0,lastError:"",segments:0};
+ function pacedEmit(d,v,meta){
+  if(!enabled||!observed||!selected||selected.readyState!==1)return false;
+  const socket=selected, turn=observed.turn,prefix=observed.prefix,epoch=sendEpoch;
+  const payload={t:turn,d,v:v.slice()};
+  const publishPacket=stage=>{if(meta?.snapshot&&snapshotTransfer?.state==='sending'){if(stage==='written'){snapshotTransfer.written++;if(snapshotTransfer.written===snapshotTransfer.total)snapshotTransfer.state='complete';}else if(stage==='cancelled'||stage==='error'){snapshotTransfer.state='failed';snapshotTransfer.error=stage==='error'?'Error de escritura WebSocket':'Cambio de turno, conexión o cancelación';sendEpoch++;}}if(!meta)return;document.dispatchEvent(new CustomEvent('glt:protocol-dispatch',{detail:{stage,d,tool:v[0],packetId:v[1],sourceStrokeId:meta.sourceStrokeId??null,actionId:meta.actionId??null}}));};
+  publishPacket('scheduled');
+  // Serial dispatch of independent protocol operations. Never mutate a queued packet.
+  queued++;
+  queue=queue.catch(()=>{}).then(()=>new Promise(resolve=>{
+   const delay=epoch!==sendEpoch?0:Math.max(0,(meta?.bucketFill?1400:135)-(Date.now()-lastSendAt));setTimeout(()=>{
+    queued--;
+    if((meta?.actionId!=null&&cancelledActions.has(meta.actionId))||(meta?.sourceStrokeId!=null&&cancelledStrokes.has(meta.sourceStrokeId))){cancelledPending++;if(payload.v[0]===8)tool8Audit.cancelled++;publishPacket('cancelled');publish();resolve();return;}
+    if(!enabled||epoch!==sendEpoch||selected!==socket||selected.readyState!==1||observed?.turn!==turn){if(payload.v[0]===8)tool8Audit.cancelled++;publishPacket('cancelled');fail('Cola cancelada por cambio de conexión o turno');resolve();return;}
+    try{Native.prototype.send.call(socket,prefix+JSON.stringify([...observed.packet.slice(0,2),payload]));sent++;confirmedSocketWrites++;lastSendAt=Date.now();rememberPacket(d,payload.v,meta);publishPacket('written');if(payload.v[0]===8){tool8Audit.written++;if(tool8Audit.samples.length<12)tool8Audit.samples.push({stage:'written',d:payload.d,id:payload.v[1],length:payload.v.length,head:payload.v.slice(0,13)});}}
+    catch(err){if(payload.v[0]===8)tool8Audit.errors++;publishPacket('error');fail(String(err?.message||err));}
+    publish();resolve();
+   },delay);
+  }));publish();return true;
+ }
+ const pointToGame=p=>[Math.round(p[0]*1516/800),Math.round(p[1]*848/480)];
+ function validPoint(p){return Array.isArray(p)&&p.length===2&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&p[0]>=0&&p[0]<=800&&p[1]>=0&&p[1]<=480;}
+ function clamp(n,lo,hi){return Math.max(lo,Math.min(hi,n));}
+ // GLT Lazo híbrido: validación geométrica previa, contorno Tool 1 y relleno Tool 8.
+ // Modo conservador: una sola región conectada; fallamos sin transmitir si hay ramas ambiguas.
+ const fillStats={attempted:0,queuedPackets:0,regions:0,rejected:0,lastError:'',method:'outline-tool1-fill-tool8-d1-d3',color:null,opacity:null};
+ function connectedFill(points,color,opacity,asBucket=false,meta=null){
+  fillStats.attempted++;
+  const reject=reason=>{fillStats.rejected++;fillStats.lastError=reason;publish();return false;};
+  if(asBucket){if(!Array.isArray(points)||!points.length||points.length>500000||points.some(r=>!Array.isArray(r)||r.length!==3||!r.every(Number.isFinite)||r[0]<0||r[0]>=480||r[1]<0||r[2]>800||r[2]<=r[1]))return reject('Máscara de cubeta inválida');}
+  else if(!Array.isArray(points)||points.length<3||points.length>8000||points.some(p=>!validPoint(p)))return reject('Lazo inválido');
+  if(!enabled||!observed||selected?.readyState!==1)return reject('Proxy desconectado');
+  const col=/^#[0-9a-f]{6}$/i.test(color)?color.toUpperCase():null,opac=Number(opacity);
+  if(!col||!Number.isFinite(opac)||opac<=0||opac>1)return reject('Color u opacidad inválidos');
+  const alpha=clamp(Math.round(opac*10),1,10),polygon=asBucket?null:points.map(pointToGame);
+  // Paso GPMod: rasterizar el contorno en una máscara de celdas; no aproximar con pinceladas.
+  const step=2,W=758,H=424,mask=new Uint8Array(W*H);
+  let cellCount=0;
+  if(asBucket){
+   const rowRuns=new Map();for(const [y,x0,x1] of points){const k=Math.floor(y);if(!rowRuns.has(k))rowRuns.set(k,[]);rowRuns.get(k).push([x0,x1]);}
+   // Muestrear la máscara local en los centros de las celdas nativas 2x2.
+   // Misma transformación usada por el lazo (800x480 -> 1516x848).
+   for(let y=0;y<H;y++){const yy=Math.floor((y*step+1)*480/848),segments=rowRuns.get(yy);if(!segments)continue;
+    for(let x=0;x<W;x++){const xx=(x*step+1)*800/1516;
+     if(segments.some(([a,b])=>xx>=a&&xx<b)){mask[y*W+x]=1;cellCount++;}
+    }
+    // Grosor minimo: recuperar exclusivamente tramos presentes en origen que no ocupan ninguna celda.
+    for(const [a,b] of segments){let covered=false;for(let x=0;x<W;x++){const xx=(x*step+1)*800/1516;if(xx>=a&&xx<b&&mask[y*W+x]){covered=true;break;}}if(!covered&&b>a){const middle=(a+b)/2;const gx=clamp(Math.floor((middle*1516/800)/step),0,W-1);if(!mask[y*W+gx]){mask[y*W+gx]=1;cellCount++;}}}
+   }
+  }else{
+
+  for(let y=0;y<H;y++){
+   const yy=y*step+1,xx=[];
+   for(let i=0;i<polygon.length;i++){const q=polygon[i],z=polygon[(i+1)%polygon.length];if((q[1]<=yy&&z[1]>yy)||(z[1]<=yy&&q[1]>yy))xx.push(q[0]+(yy-q[1])*(z[0]-q[0])/(z[1]-q[1]));}
+   xx.sort((a,b)=>a-b);
+   for(let i=0;i+1<xx.length;i+=2){let x0=clamp(Math.ceil(xx[i]/step),0,W),x1=clamp(Math.floor(xx[i+1]/step),0,W);if(x1<=x0&&xx[i+1]>xx[i]){const mid=clamp(Math.floor((xx[i]+xx[i+1])/(2*step)),0,W-1);x0=mid;x1=mid+1;}for(let x=x0;x<x1;x++){mask[y*W+x]=1;cellCount++;}}
+  }
+  }
+  if(!cellCount)return reject('Región vacía');
+  // Second independent guard, protects even commands bypassing content-script proxy.
+  if(asBucket&&cellCount>=W*H*.80){rejectedGiantFills++;return reject('Bloqueado: cubeta afecta >=80% del lienzo nativo; deshacer remoto no disponible');}
+  // GPMod: máscara -> segmentos horizontales; Auto Draw: grafo de adyacencia
+  // con DFS y referencias de padre, sin obligar a que cada segmento toque la fila anterior.
+  const rects=[],rows=[];
+  for(let y=0;y<H;y++){
+   const row=[];
+   for(let x=0;x<W;){if(!mask[y*W+x]){x++;continue;}const left=x;while(x<W&&mask[y*W+x])x++;
+    const rect={x:left*step,y:y*step,w:(x-left)*step,h:step,neighbors:[],parent:null};
+    rects.push(rect);row.push(rect);
+   }
+   rows.push(row);
+  }
+  if(rects.length>8000)return reject('Demasiados rectángulos: '+rects.length);
+  let edgeCount=0;
+  for(let y=1;y<H;y++)for(const cur of rows[y])for(const above of rows[y-1]){
+   const overlap=Math.min(cur.x+cur.w,above.x+above.w)-Math.max(cur.x,above.x);
+   if(overlap>0){cur.neighbors.push(above);above.neighbors.push(cur);edgeCount++;}
+  }
+  // Cada componente utiliza un único paquete d:1 con sus rectángulos, como Auto Draw.
+  // Cada componente utiliza su propia operación Tool 8. Evitamos puentes invisibles
+  // hasta poder verificar el formato y las reglas geométricas del juego.
+  const visited=new Set(),components=[];
+  for(const root of rects){if(visited.has(root))continue;
+   const ordered=[],stack=[root];visited.add(root);root.parent=null;
+   while(stack.length){const node=stack.pop();ordered.push(node);
+    for(const adj of node.neighbors){if(visited.has(adj))continue;visited.add(adj);adj.parent=node;stack.push(adj);}
+   }
+   components.push(ordered);
+  }
+  if(components.length>32)return reject('Demasiadas regiones desconectadas: '+components.length);
+  for(const part of components){
+   const seen=new Map(part.map((node,index)=>[node,index]));
+   if(part.some((n,i)=>i>0&&(!n.parent||!seen.has(n.parent))))return reject('Referencia de padre inválida');
+   if(part.some((n,i)=>i>0&&!(Math.min(n.x+n.w,n.parent.x+n.parent.w)>Math.max(n.x,n.parent.x)&&Math.abs(n.y-n.parent.y)===step)))return reject('Rectángulos sin contacto válido');
+  }
+  const packets=[];
+  // Lazos son superficies, NO pinceladas. El contorno Tool 1 adicional
+  // se acumulaba como tinta sobre cada selección y oscurecía las capas.
+  // Enviar exclusivamente regiones Tool 8, manteniendo su formato d:1.
+  for(const part of components){const id=nextId++,header=[8,id,[col,alpha]],payload=[...header];
+   const indices=new Map(part.map((node,index)=>[node,index]));
+   for(const rr of part)payload.push(rr.x,rr.y,rr.w,rr.h,rr.parent===null?0:indices.get(rr.parent)*5);
+   packets.push({d:1,v:payload});
+  }
+  if(!packets.every(p=>p.v.length<32000))return reject('Paquete demasiado grande');
+  for(const packet of packets)if(packet.v[0]===8){tool8Audit.scheduled++;if(tool8Audit.samples.length<12)tool8Audit.samples.push({stage:'scheduled',d:packet.d,id:packet.v[1],length:packet.v.length,head:packet.v.slice(0,13)});}if(!packets.every(p=>pacedEmit(p.d,p.v,asBucket?{...meta,bucketFill:true}:meta)))return reject('No se pudo encolar');
+  fillStats.queuedPackets+=packets.length;fillStats.regions+=components.length;
+  fillStats.color=col;fillStats.opacity=opac;fillStats.lastError='';
+  fillStats.method=asBucket?'bucket-mask+drawbot-dfs-tool8-single-d1':'lasso-mask-tool8-no-extra-outline';
+  fillStats.rectangles=rects.length;fillStats.components=components.length;fillStats.graphEdges=edgeCount;
+  publish();return true;
+ }
+ // La activación sólo se considera válida al observar una operación NATIVA.
+ // No inventar el turno t=0 ni enviar una capa blanca que pudiera tapar el dibujo.
+ function bootstrapWhite(){bootstrap.attempted++;bootstrap.lastError='Esperando un paquete auténtico del juego para detectar canal y turno';publish();return false;}
+ function command(op){if(!op||typeof op!=='object')return false;
+  if(op.kind==='mode')return false;
+  if(op.kind==='bootstrap')return bootstrapWhite();
+  if(op.kind==='remote-undo'||op.kind==='remote-redo')return nativeHistory(op);
+  if(op.kind==='cancel-pending'){if(Number.isInteger(op.actionId))cancelledActions.add(op.actionId);if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.add(op.sourceStrokeId);if(cancelledActions.size>2000||cancelledStrokes.size>2000){cancelledActions.clear();cancelledStrokes.clear();}publish();return true;}
+  if(op.kind==='enable'){if(!op.value)sendEpoch++;enabled=!!op.value&&!!observed&&selected?.readyState===1;if(!enabled&&op.value)fail('Primero dibuja una línea directamente en Gartic');else publish();return enabled;}
+  if(!enabled)return false;
+  if(op.kind==='snapshot'){
+   if(queued||snapshotTransfer?.state==='sending'){fail('Ya hay un envío pendiente');return false;}
+   let plan;try{plan=window.GLTSnapshot.plan(op.payload);}catch(err){fail(String(err.message||err));return false;}
+   // Full preflight above: no white/background packet can escape a rejected plan.
+   snapshotTransfer={state:'sending',written:0,total:plan.total,error:''};lastError='';
+   for(const packet of plan.packets){
+    const v=[8,nextId++,[packet.color,10],...packet.rects.flat()];
+    if(!pacedEmit(1,v,{snapshot:true})){snapshotTransfer.state='failed';snapshotTransfer.error='No se pudo encolar';sendEpoch++;publish();return false;}
+    tool8Audit.scheduled++;
+   }
+   publish();return true;
+  }
+  if(op.kind==='lasso')return connectedFill(op.points,op.color,op.opacity,false,{actionId:op.actionId});
+  if(op.kind==='fill')return connectedFill(op.runs,op.color,op.opacity,true,{actionId:op.actionId});
+  if(op.kind==='start'){
+   if(!validPoint(op.point)||!['brush','eraser'].includes(op.tool)||live.has(op.strokeId))return false;
+   const id=nextId++;const tool=op.tool==='brush'?1:2;const start=experiment==='drawbot-live'?pointToGame(op.point):op.point;
+   const normalizedColor=/^#[0-9a-f]{6}$/i.test(op.color)?op.color.toUpperCase():'#000000';
+   const normalizedOpacity=Number.isFinite(Number(op.opacity))?clamp(Number(op.opacity),0,1):1;
+   const config=tool===1?[normalizedColor,clamp(Number(op.size)||6,.2,200),clamp(Math.round(normalizedOpacity*10),1,10)]:clamp(Number(op.size)||6,.2,200);
+   const data=[tool,id,config,start[0],start[1]];live.set(op.strokeId,{id,tool,config,x:start[0],y:start[1],data,lastFlush:Date.now(),sourceX:op.point[0],sourceY:op.point[1],broken:false});
+   return experiment==='drawbot-live'?pacedEmit(1,data,{sourceStrokeId:op.sourceStrokeId}):experiment==='end-only'?true:emit(1,data);
+  }
+  if(op.kind==='move'){
+   const stroke=live.get(op.strokeId);if(!stroke||stroke.broken||!Array.isArray(op.points))return false;
+   const increment=[];
+   for(const rawPoint of op.points){if(!validPoint(rawPoint))continue;const pt=experiment==='drawbot-live'?pointToGame(rawPoint):rawPoint;const dx=pt[0]-stroke.x,dy=pt[1]-stroke.y;
+    if(!dx&&!dy)continue;
+    // El motor local puede perder captura del lápiz o enviar un punto obsoleto tras cambiar de ventana.
+    // No unir teletransportes: producirían las líneas fantasma que se observan en Gartic.
+    const jump=Math.hypot(rawPoint[0]-stroke.sourceX,rawPoint[1]-stroke.sourceY);
+    if(jump>110){strokeIntegrity.rejectedSegments++;stroke.broken=true;
+      strokeIntegrity.recent.push({id:stroke.id,jump:Math.round(jump),reason:'jump'});if(strokeIntegrity.recent.length>16)strokeIntegrity.recent.shift();
+      // Cancelar SOLO los puntos posteriores; mantener intactos los puntos anteriores válidos.
+      break;
+    }
+    strokeIntegrity.maxAcceptedJump=Math.max(strokeIntegrity.maxAcceptedJump,Math.round(jump));
+    increment.push(dx,dy);stroke.data.push(dx,dy);stroke.x=pt[0];stroke.y=pt[1];stroke.sourceX=rawPoint[0];stroke.sourceY=rawPoint[1];}
+   if(!increment.length)return !stroke.broken;
+   // GPMod streaming tool uses full stroke coords at progress with d=3.
+   if(experiment==='drawbot-live'){
+    if(Date.now()-stroke.lastFlush>=135&&queued<5){stroke.lastFlush=Date.now();return pacedEmit(3,stroke.data,{sourceStrokeId:op.sourceStrokeId});}
+    return true;
+   }
+   return experiment==='original'?emit(3,stroke.data):true;
+  }
+  if(op.kind==='end'){
+   const stroke=live.get(op.strokeId);if(!stroke)return false;live.delete(op.strokeId);
+   strokeIntegrity.completed++;return op.cancel?true:experiment==='drawbot-live'?pacedEmit(3,stroke.data,{sourceStrokeId:op.sourceStrokeId}):emit(3,stroke.data);
+  }
+  return false;
+ }
+ document.addEventListener('glt:protocol-command',e=>{let ok=false;try{ok=command(e.detail)===true;}catch(err){fail(String(err.message||err));}if(e.detail?.requestId)document.dispatchEvent(new CustomEvent('glt:protocol-result',{detail:{requestId:e.detail.requestId,ok}}));});
+ document.addEventListener('glt:protocol-query',publish);
+ publish();
+})();

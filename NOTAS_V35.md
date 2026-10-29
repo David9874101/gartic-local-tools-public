@@ -1,0 +1,1 @@
+v3.5: FPS de la pestaña en configuración; limpia estados al cambiar ronda. No altera ni borra el lienzo original. El selector de grosor utiliza 5 tamaños nativos reales, no simula tamaños intermedios.

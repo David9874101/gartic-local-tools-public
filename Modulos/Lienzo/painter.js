@@ -1,0 +1,198 @@
+// Motor de dibujo de laboratorio: no sincroniza con Gartic Phone.
+(()=>{'use strict';
+class Painter {
+ constructor(canvas){
+  this.canvas=canvas;this.viewport=null;this.ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+  this.tool='brush';this.size=6;this.opacity=1;this.color='#171717';this.active=null;this.prev=null;
+  this.revision=0;this.undoStack=[];this.redoStack=[];this.pendingBefore=null;this.onChange=null;this.lassoPoints=null;this.preview=null;this.strokeOpacity=1;this.recordedPath=null;this.liveStrokeId=null;
+  this.ctx.lineCap='round';this.ctx.lineJoin='round';this.clear(false);this.install();
+ }
+ notify(){this.onChange?.();}
+ // Guarda únicamente los píxeles que cambiaron en cada operación. No se descartan pasos antiguos.
+ snapshot(){return this.ctx.getImageData(0,0,this.canvas.width,this.canvas.height);}
+ beginChange(){if(this.pendingBefore===null)this.pendingBefore=this.snapshot();}
+ commitChange(){
+  const before=this.pendingBefore;if(!before)return false;this.pendingBefore=null;
+  const after=this.snapshot(),a=before.data,b=after.data,w=this.canvas.width,h=this.canvas.height;
+  let minX=w,minY=h,maxX=-1,maxY=-1;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const i=(y*w+x)*4;
+   if(a[i]!==b[i]||a[i+1]!==b[i+1]||a[i+2]!==b[i+2]||a[i+3]!==b[i+3]){
+    if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;
+   }
+  }
+  if(maxX<0){this.notify();return false;}
+  const bw=maxX-minX+1,bh=maxY-minY+1;
+  const oldPixels=new ImageData(bw,bh),newPixels=new ImageData(bw,bh);
+  for(let y=0;y<bh;y++){
+   const from=((minY+y)*w+minX)*4,to=y*bw*4,count=bw*4;
+   oldPixels.data.set(a.subarray(from,from+count),to);
+   newPixels.data.set(b.subarray(from,from+count),to);
+  }
+  const change={x:minX,y:minY,before:oldPixels,after:newPixels};
+  this.revision++;this.undoStack.push(change);window.GLTCanvasProxy?.stagePixelChange?.(change);
+  this.redoStack.length=0;this.notify();return true;
+ }
+ undo(){this.finishActive(false);if(!this.undoStack.length)return false;
+  const change=this.undoStack.pop();this.ctx.putImageData(change.before,change.x,change.y);
+  this.revision++;this.redoStack.push(change);window.GLTCanvasProxy?.record({type:'undo'});this.notify();return true;}
+ redo(){this.finishActive(false);if(!this.redoStack.length)return false;
+  const change=this.redoStack.pop();this.ctx.putImageData(change.after,change.x,change.y);
+  this.revision++;this.undoStack.push(change);window.GLTCanvasProxy?.record({type:'redo'});this.notify();return true;}
+ clear(record=true){if(this.active!==null)this.finishActive(false);if(record)this.beginChange();const c=this.ctx;c.save();c.setTransform(1,0,0,1,0,0);c.fillStyle='#ffffff';c.fillRect(0,0,this.canvas.width,this.canvas.height);c.restore();if(record){if(this.commitChange())window.GLTCanvasProxy?.record({type:'clear'});}else this.notify();}
+ setTool(tool){if(!['brush','eraser','picker','fill','lasso'].includes(tool))return false;this.finishActive(false);this.tool=tool;this.notify();return true;}
+ setSize(value){this.size=Math.max(.2,Math.min(300,Math.round(value*5)/5));this.notify();}
+ setColor(value){if(!/^#[0-9a-f]{6}$/i.test(value))return;this.color=value;this.notify();}
+ setOpacity(value){const n=Number(value);if(!Number.isFinite(n))return;this.opacity=Math.max(0,Math.min(1,n));this.notify();}
+ pos(e){const p=this.viewport?this.viewport.toCanvas(e.clientX,e.clientY):{x:e.offsetX,y:e.offsetY};return {x:Math.max(0,Math.min(this.canvas.width-1,p.x)),y:Math.max(0,Math.min(this.canvas.height-1,p.y))};}
+ // Trazo opaco en una capa temporal. La opacidad se aplica UNA vez al trazo completo.
+ // Si se aplica globalAlpha a cada evento pointermove, las uniones acumulan alfa y aparecen puntos.
+ prepareStroke(){
+  if(!this.preview)return;
+  const previewCtx=this.preview.getContext('2d');
+  previewCtx.clearRect(0,0,this.preview.width,this.preview.height);
+  this.strokeOpacity=this.tool==='eraser'?1:this.opacity;
+  this.preview.style.opacity=String(this.strokeOpacity);
+ }
+ stroke(a,b){
+  const c=(this.preview||this.canvas).getContext('2d');
+  c.save();c.globalAlpha=1;
+  c.strokeStyle=this.tool==='eraser'?'#ffffff':this.color;c.fillStyle=c.strokeStyle;
+  c.lineWidth=this.size;c.lineCap='round';c.lineJoin='round';
+  c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();
+  if(a.x===b.x&&a.y===b.y){c.beginPath();c.arc(a.x,a.y,this.size/2,0,Math.PI*2);c.fill();}
+  c.restore();
+ }
+ finishStroke(commit=true){
+  if(this.preview){
+   if(commit){const c=this.ctx;c.save();c.globalAlpha=this.strokeOpacity;
+    c.drawImage(this.preview,0,0);c.restore();}
+   this.preview.getContext('2d').clearRect(0,0,this.preview.width,this.preview.height);
+   this.preview.style.opacity='1';
+  }
+  if(commit)this.commitChange();else{this.pendingBefore=null;this.notify();}
+ }
+ drawLassoPreview(){
+  if(!this.preview)return;this.preview.style.opacity='1';const c=this.preview.getContext('2d');c.clearRect(0,0,this.preview.width,this.preview.height);
+  const points=this.lassoPoints;if(!points||!points.length)return;
+  c.save();c.beginPath();c.moveTo(points[0].x,points[0].y);
+  for(let i=1;i<points.length;i++)c.lineTo(points[i].x,points[i].y);
+  if(points.length>2)c.closePath();
+  const alpha=Math.max(.08,Math.min(.85,this.opacity*.4));c.globalAlpha=alpha;c.fillStyle=this.color;c.fill();c.globalAlpha=1;c.strokeStyle='#ffffff';c.lineWidth=2;c.stroke();
+  c.setLineDash([5,4]);c.strokeStyle='#242424';c.lineWidth=1;c.stroke();c.restore();
+ }
+ completeLasso(){
+  const points=this.lassoPoints;this.lassoPoints=null;this.drawLassoPreview();
+  if(!points||points.length<3)return false;
+  this.beginChange();const c=this.ctx;c.save();c.globalAlpha=this.opacity;c.fillStyle=this.color;c.beginPath();
+  c.moveTo(points[0].x,points[0].y);for(let i=1;i<points.length;i++)c.lineTo(points[i].x,points[i].y);
+  c.closePath();c.fill();c.restore();if(this.commitChange())window.GLTCanvasProxy?.record({type:'lasso',tool:'lasso',color:this.color,opacity:this.opacity,points:points.map(p=>[p.x,p.y])});return true;
+ }
+ pick(p){const d=this.ctx.getImageData(Math.floor(p.x),Math.floor(p.y),1,1).data;this.setColor('#'+Array.from(d).slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join(''));return this.color;}
+ // Relleno tolerante a antialias: trabaja sobre una máscara separada del dibujo original.
+ // Evita los huecos causados por comparar componentes RGB con igualdad exacta.
+ fill(p){
+  const w=this.canvas.width,h=this.canvas.height,x=Math.floor(p.x),y=Math.floor(p.y);
+  if(x<0||x>=w||y<0||y>=h)return false;
+  const img=this.ctx.getImageData(0,0,w,h),data=img.data,start=(y*w+x)*4;
+  const target=[data[start],data[start+1],data[start+2]];
+  const rgb=this.color.match(/[0-9a-f]{2}/ig).map(v=>parseInt(v,16));
+  const alpha=this.opacity;if(alpha<=0)return false;
+  const tolerance=48; // Permite variaciones leves en bordes suavizados, no rellena todo el canvas.
+  const similar=idx=>{
+   const i=idx*4;
+   return Math.max(Math.abs(data[i]-target[0]),Math.abs(data[i+1]-target[1]),Math.abs(data[i+2]-target[2]))<=tolerance;
+  };
+  if(rgb.every((v,i)=>v===target[i]))return false;
+  // Descubrir la región antes de modificar píxeles: cada muestra utiliza su color original.
+  const count=w*h,seen=new Uint8Array(count),stack=[y*w+x],mask=[];
+  while(stack.length){
+   const idx=stack.pop();if(seen[idx])continue;seen[idx]=1;
+   if(!similar(idx))continue;
+   mask.push(idx);
+   const px=idx%w,py=(idx/w)|0;
+   if(px>0&&!seen[idx-1])stack.push(idx-1);
+   if(px+1<w&&!seen[idx+1])stack.push(idx+1);
+   if(py>0&&!seen[idx-w])stack.push(idx-w);
+   if(py+1<h&&!seen[idx+w])stack.push(idx+w);
+  }
+  if(!mask.length)return false;
+  this.beginChange();
+  for(const idx of mask){const i=idx*4;
+   for(let channel=0;channel<3;channel++)data[i+channel]=Math.round(data[i+channel]*(1-alpha)+rgb[channel]*alpha);
+   data[i+3]=255;
+  }
+  this.ctx.putImageData(img,0,0);
+  if(this.commitChange()){
+   // La máscara corresponde a los píxeles realmente cambiados por la cubeta.
+   // Se compacta por filas para no transportar cientos de miles de índices.
+   const rows=new Map();for(const idx of mask){const yy=(idx/w)|0,xx=idx%w;let line=rows.get(yy);if(!line){line=[];rows.set(yy,line);}line.push(xx);}
+   const runs=[];for(const [yy,line] of rows){line.sort((a,b)=>a-b);let first=line[0],prev=first;
+    for(let i=1;i<=line.length;i++){const xx=line[i];if(xx!==prev+1){runs.push([yy,first,prev+1]);first=xx;}prev=xx;}
+   }
+   window.GLTCanvasProxy?.record({type:'fill',tool:'fill',color:this.color,opacity:this.opacity,point:[p.x,p.y],tolerance,runs});
+  }
+  return true;
+ }
+
+ // Termina de forma segura un trazo si Windows Ink pierde captura al cambiar de ventana.
+ // El siguiente pointerdown obtiene un pointerId nuevo; no retenemos IDs obsoletos.
+ finishActive(cancel=false){
+  if(this.active===null)return false;
+  const id=this.active;this.active=null;
+  try{if(this.canvas.hasPointerCapture(id))this.canvas.releasePointerCapture(id);}catch{}
+  if(this.lassoPoints){
+   if(cancel){this.lassoPoints=null;this.drawLassoPreview();}
+   else this.completeLasso();
+  }else{
+   const strokeId=this.liveStrokeId;this.liveStrokeId=null;
+   this.finishStroke(!cancel);
+   if(strokeId!==null)window.GLTCanvasProxy?.endStroke(strokeId,cancel);
+  }
+  this.prev=null;
+  return true;
+ }
+ install(){const el=this.canvas;
+  // Windows Ink puede informar isPrimary=false temporalmente durante una transición.
+  // Un solo trazo activo sigue impidiendo contactos simultáneos.
+  el.addEventListener('pointerdown',e=>{
+    if(this.active!==null||e.pointerType==='touch'&&!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0))return;
+    const p=this.pos(e);
+    if(this.tool==='picker'){this.pick(p);e.preventDefault();return;}
+    if(this.tool==='fill'){this.fill(p);e.preventDefault();return;}
+    if(this.tool==='lasso'){
+      this.active=e.pointerId;this.lassoPoints=[p];
+      try{el.setPointerCapture(e.pointerId);}catch{}
+      this.drawLassoPreview();e.preventDefault();return;
+    }
+    this.beginChange();this.active=e.pointerId;this.prev=p;
+    this.liveStrokeId=window.GLTCanvasProxy?.beginStroke({tool:this.tool,color:this.color,opacity:this.tool==='eraser'?1:this.opacity,size:this.size,device:e.pointerType||'unknown',point:[p.x,p.y]})??null;
+    this.prepareStroke();
+    try{el.setPointerCapture(e.pointerId);}catch{}
+    this.stroke(p,p);e.preventDefault();
+  });
+  el.addEventListener('pointermove',e=>{
+    if(e.pointerId!==this.active)return;
+    const coalesced=e.getCoalescedEvents?.();const samples=coalesced?.length?coalesced:[e];const emitted=[];
+    for(const s of samples){const p=this.pos(s);
+      if(this.lassoPoints){const last=this.lassoPoints[this.lassoPoints.length-1];if(Math.hypot(p.x-last.x,p.y-last.y)>=.6)this.lassoPoints.push(p);}
+      else{this.stroke(this.prev,p);this.prev=p;emitted.push([p.x,p.y]);}
+    }
+    if(emitted.length&&this.liveStrokeId!==null)window.GLTCanvasProxy?.moveStroke(this.liveStrokeId,emitted);
+    if(this.lassoPoints)this.drawLassoPreview();e.preventDefault();
+  });
+  const stop=e=>{if(e.pointerId!==this.active)return;if(e.type==='pointerup'&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){const p=this.pos(e);if(this.lassoPoints)this.lassoPoints.push(p);else if(this.prev)this.stroke(this.prev,p);}this.finishActive(e.type==='pointercancel');};
+  el.addEventListener('pointerup',stop);el.addEventListener('pointercancel',stop);
+  // Algunas tabletas dejan de entregar pointerup al canvas al cambiar de ventana.
+  // Escuchar en documento no sustituye el evento nativo; sólo cierra un trazo pendiente.
+  document.addEventListener('pointerup',stop,true);
+  document.addEventListener('pointercancel',stop,true);
+  el.addEventListener('lostpointercapture',e=>{if(e.pointerId===this.active)this.finishActive(false);});
+  window.addEventListener('blur',()=>this.finishActive(false));
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)this.finishActive(false);});
+  el.addEventListener('contextmenu',e=>e.preventDefault());
+ }
+
+}
+window.GLTPainter=Painter;
+})();
