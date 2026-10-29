@@ -17,15 +17,12 @@
  let settings={...DEFAULTS};
  const save=()=>{try{chrome.storage.local.set({[STORE]:settings});}catch{}};
  const update=patch=>{settings={...settings,...patch};save();renderSettings();NC.remountFeatures();};
- // Botón con el aspecto exacto de una herramienta nativa (misma clase jsx), sin su icono.
- function nativeButton(api,glyph,title,onClick){const ref=document.querySelector('.tools .tool.undo,.tools .tool.redo');if(!ref)return null;
-  const b=ref.cloneNode(false);for(const c of [...b.classList])if(!c.startsWith('jsx-')&&c!=='tool')b.classList.remove(c);b.classList.add('glt-extra');b.removeAttribute('disabled');
-  b.type='button';b.title=title;b.textContent=glyph;b.style.font='bold 13px sans-serif';b.style.color='#fff';b.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();onClick(b);},{signal:api.signal});
-  ref.parentElement.append(b);return b;}
+ // Botones en el grupo de herramientas GLT (estilo nativo e iconos SVG de native-canvas.js).
+ const nativeButton=(api,icon,title,onClick)=>api.addToolButton?.(icon,title,onClick)||null;
 
  // 1. Cuadrícula de referencia: solo visual, sigue la transformación de la vista (zoom/rotación) y nunca se transmite.
  NC.registerFeature({id:'grid',mount(api){
-  const btn=nativeButton(api,'#','Cuadrícula de referencia (GLT, no se envía)',()=>update({grid:!settings.grid}));
+  const btn=nativeButton(api,'grid','Cuadrícula de referencia (GLT, no se envía)',()=>update({grid:!settings.grid}));
   if(btn)btn.classList.toggle('sel',settings.grid);
   if(!settings.grid)return()=>btn?.remove();
   const g=document.createElement('div');g.className='glt-native-grid';const px=Math.max(4,Math.min(400,Number(settings.gridSize)||50));
@@ -45,8 +42,8 @@
   let on=false,raf=0,mode=null;
   const follow=()=>{raf=requestAnimationFrame(follow);const s=api.surface.style;for(const el of [layer,prev]){if(el.style.transform!==s.transform)el.style.transform=s.transform;if(el.style.left!==s.left)el.style.left=s.left;if(el.style.top!==s.top)el.style.top=s.top;}};follow();
   const set=v=>{on=v;layer.style.pointerEvents=on?'auto':'none';api.setInputTarget(on?layer:null);api.setActivePainter(on?sketch:null);mode?.classList.toggle('sel',on);api.say(on?'Boceto: lo que dibujes aquí no se envía':'Dibujo normal');};
-  mode=nativeButton(api,'✎','Capa de boceto (local, no se envía)',()=>set(!on));
-  const wipe=nativeButton(api,'⌫','Borrar la capa de boceto',()=>sketch.clear(false));
+  mode=nativeButton(api,'sketch','Capa de boceto (local, no se envía)',()=>set(!on));
+  const wipe=nativeButton(api,'wipe','Borrar la capa de boceto',()=>sketch.clear(false));
   return()=>{if(on)set(false);cancelAnimationFrame(raf);sketch.dispose?.();layer.remove();prev.remove();mode?.remove();wipe?.remove();};}});
 
  // 3 y 4. Colores: historial y selector de paleta en un único contenedor propio dentro del panel .colors original.
@@ -123,7 +120,7 @@
   const clamp=o=>o?{x:Math.max(-innerWidth,Math.min(innerWidth,Math.round(o.x))),y:Math.max(-innerHeight,Math.min(innerHeight,Math.round(o.y)))}:null;
   const apply=o=>{tools.style.transform=o?`translate(${o.x}px,${o.y}px)`:orig.transform;if(o){tools.style.position=tools.style.position||'relative';tools.style.zIndex='2147483001';}else{tools.style.position=orig.position;tools.style.zIndex=orig.zIndex;}};
   apply(clamp(settings.toolsOffset));inner.style.flexDirection=settings.toolsOrder==='reverse'?'row-reverse':orig.flexDirection;
-  const grip=nativeButton(api,'✥','Mover las herramientas (doble clic: posición original)',()=>{});
+  const grip=nativeButton(api,'move','Mover las herramientas (doble clic: posición original)',()=>{});
   if(grip){grip.style.cursor='move';let drag=null;
    grip.addEventListener('pointerdown',e=>{const o=clamp(settings.toolsOffset)||{x:0,y:0};drag={sx:e.clientX,sy:e.clientY,o};try{grip.setPointerCapture(e.pointerId);}catch{}e.preventDefault();e.stopPropagation();},{signal:api.signal});
    grip.addEventListener('pointermove',e=>{if(!drag)return;apply(clamp({x:drag.o.x+e.clientX-drag.sx,y:drag.o.y+e.clientY-drag.sy}));},{signal:api.signal});

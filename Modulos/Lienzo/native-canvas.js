@@ -10,6 +10,18 @@
  const ICONS={pen:'brush',ers:'eraser',fil:'fill',dropper:'picker',lin:3,reb:4,ellb:5,rec:6,ell:7};
  const UNSUPPORTED={note:'Notas'};
  const STATES=['INACTIVE','WAITING','READY','ACTIVE','ERROR','DISPOSING'];
+ // Iconos propios (trazo blanco, 24×24) para los controles GLT dentro del grupo con estilo nativo. Sin emojis.
+ const SVG={
+  lasso:'<path d="M12 4c5 0 8 2.2 8 5s-3 5-8 5-8-2.2-8-5 3-5 8-5z" stroke-dasharray="3 2"/><path d="M8 13.5c-1 1.5-.5 3.5 1.5 4l-1 2.5"/>',
+  rotl:'<path d="M5 9a7 7 0 1 1 1.5 7.5"/><path d="M5 4v5h5"/>',
+  rotr:'<path d="M19 9a7 7 0 1 0-1.5 7.5"/><path d="M19 4v5h-5"/>',
+  fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><circle cx="12" cy="12" r="2"/>',
+  grid:'<path d="M4 4h16v16H4zM9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/>',
+  sketch:'<path d="M5 19l2-6 8.5-8.5a2.1 2.1 0 0 1 3 3L10 16z" stroke-dasharray="3 2"/><path d="M5 19l5-3"/>',
+  wipe:'<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>',
+  move:'<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>'};
+ const svgIcon=k=>`<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 1px 0 rgba(0,0,0,.35));pointer-events:none">${SVG[k]||''}</svg>`;
+
  let state='INACTIVE',reason='',wanted=false,moduleOn=true,session=null,watch=null,scheduled=false,errors=0,readyTries=0;
  const READY_LIMIT=40; // 40 × 250 ms: sin contexto de ronda en 10 s → ERROR y Gartic sigue con su lienzo original.
  // Funciones complementarias (native-extras.js): se montan con cada sesión y se liberan con ella.
@@ -55,21 +67,27 @@
   const stage=document.createElement('div');stage.className='glt-native-stage';stage.style.cssText='position:absolute;overflow:hidden;touch-action:none;';
   const mk=cls=>{const c=document.createElement('canvas');c.width=W;c.height=H;c.className=cls;c.style.cssText=`position:absolute;width:${W}px;height:${H}px;touch-action:none;`;return c;};
   const surface=mk('glt-native-surface'),preview=mk('glt-native-surface glt-lasso-preview');preview.style.pointerEvents='none';
-  const bar=document.createElement('div');bar.className='glt-native-bar';
-  // Fuera de la superficie (encima del borde superior): las cuatro esquinas del lienzo deben quedar accesibles.
-  bar.style.cssText='position:absolute;right:0;bottom:100%;margin-bottom:3px;display:flex;gap:3px;align-items:center;font:11px sans-serif;opacity:.6;z-index:2;';
-  const btn=(label,title,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.title=title;b.style.cssText='font:11px sans-serif;padding:1px 5px;border:1px solid rgba(48,26,107,.5);border-radius:5px;background:rgba(255,255,255,.85);color:#301a6b;cursor:pointer;';
-   on(b,'pointerdown',e=>e.stopPropagation(),{capture:true});on(b,'click',e=>{e.stopPropagation();fn();});return b;};
-  const zoomLabel=document.createElement('span');zoomLabel.style.cssText='padding:0 3px;color:#301a6b;text-shadow:0 0 2px #fff;';
+  // Grupo de herramientas GLT: caja clonada de la caja nativa de herramientas (mismo fondo, borde y sombra) y botones
+  // clonados de los nativos, con iconos SVG propios. Va debajo del grupo nativo; nunca dentro del lienzo.
+  let group=null;
+  const addToolButton=(icon,title,onClick)=>{const ref=document.querySelector('.tools .tool.undo,.tools .tool.redo');if(!ref)return null;
+   if(!group){group=ref.parentElement.cloneNode(false);group.classList.add('glt-tool-group');group.style.height='auto';group.style.marginTop='12px';ref.parentElement.after(group);}
+   const b=ref.cloneNode(false);for(const c of [...b.classList])if(!c.startsWith('jsx-')&&c!=='tool')b.classList.remove(c);b.classList.add('glt-extra');b.removeAttribute('disabled');b.type='button';b.title=title;b.innerHTML=svgIcon(icon);
+   b.style.alignItems='center';b.style.justifyContent='center';on(b,'click',e=>{e.preventDefault();e.stopImmediatePropagation();onClick(b);});group.append(b);return b;};
+  const zoomLabel=document.createElement('div');zoomLabel.className='glt-native-zoom';
+  zoomLabel.style.cssText='position:absolute;right:10px;bottom:10px;color:#000;font:bold 11px sans-serif;opacity:.35;pointer-events:none;z-index:2;text-shadow:#fff 1px 0 0,#fff -1px 0 0,#fff 0 1px 0,#fff 0 -1px 0;';
   const notice=document.createElement('div');notice.className='glt-native-notice';notice.hidden=true;
   notice.style.cssText='position:absolute;left:6px;bottom:6px;padding:3px 8px;border-radius:8px;font:12px sans-serif;background:rgba(48,26,107,.88);color:#fff;pointer-events:none;z-index:2;';
-  stage.append(surface,preview);host.append(stage,bar,notice);document.documentElement.append(host);
+  // Fondo neutro fuera del dibujo: solo visible al rotar o desplazar la vista; no forma parte de lo transmitido.
+  stage.style.background='#8a8a93';
+  stage.append(surface,preview,zoomLabel);host.append(stage,notice);document.documentElement.append(host);
   document.documentElement.dataset.gltNativeCanvas='on';
   const painter=new window.GLTPainter(surface);painter.preview=preview;
   // Pintor activo y destino de la entrada (la capa de boceto puede sustituirlos temporalmente).
   let activeP=painter,inputTarget=surface;const cur=()=>activeP;
   const viewport=makeViewport(stage,surface);viewport.isOpen=()=>state==='ACTIVE';painter.viewport=viewport;
-  bar.append(btn('Lazo','Lazo con relleno (GLT)',()=>{painter.setTool('lasso');sync.forceTool='lasso';}),btn('↶','Girar 15° a la izquierda',()=>viewport.rotate(-15)),btn('↷','Girar 15° a la derecha',()=>viewport.rotate(15)),btn('100%','Restablecer vista',()=>viewport.reset()),zoomLabel);
+  const lassoBtn=addToolButton('lasso','Lazo con relleno (GLT)',()=>{cur().setTool('lasso');sync.forceTool='lasso';});
+  addToolButton('rotl','Girar 15° a la izquierda',()=>viewport.rotate(-15));addToolButton('rotr','Girar 15° a la derecha',()=>viewport.rotate(15));addToolButton('fit','Restablecer vista (100 %, 0°)',()=>viewport.reset());
   const say=(msg,ms=2500)=>{notice.textContent=msg;notice.hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>notice.hidden=true,ms);};
   // Lo que ya muestra Gartic (fondo y dibujo; no la capa de referencia translúcida) pasa al lienzo GLT.
   const importNative=()=>{const ctx=painter.ctx;ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
@@ -111,15 +129,15 @@
     Object.assign(stage.style,{left:(m.left-L)+'px',top:(m.top-T)+'px',width:m.width+'px',height:m.height+'px'});viewport.fit(m);}
    return true;};
   const align=()=>{raf=requestAnimationFrame(align);if(!step())return;
-   if(++frame%6===0)applySync();zoomLabel.textContent=viewport.percent!==100||viewport.rotation?`${viewport.percent}% ${viewport.rotation}°`:'';};
+   if(++frame%6===0){applySync();lassoBtn?.classList.toggle('sel',cur().tool==='lasso');}zoomLabel.textContent=viewport.percent!==100||viewport.rotation?`${viewport.percent}%${viewport.rotation?' · '+viewport.rotation+'°':''}`:'';};
   // Además del bucle por frame (que el navegador pausa con la pestaña oculta), se realinea ante cambios de tamaño.
   const ro=new ResizeObserver(()=>{last='';align.step?.();});ro.observe(main);ro.observe(container);on(window,'resize',()=>{last='';align.step?.();});
   align.step=step;align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
   const s={host,surface,painter,viewport,sync,applySync,say,features:[],active:cur,
-   dispose(){for(const off of s.features.splice(0))try{off();}catch{}cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;
+   dispose(){for(const off of s.features.splice(0))try{off();}catch{}group?.remove();cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
-  s.api={host,stage,surface,preview,painter,viewport,say,signal:ac.signal,W,H,own,bar,applySync,
+  s.api={host,stage,surface,preview,painter,viewport,say,signal:ac.signal,W,H,own,applySync,addToolButton,
    // Color elegido fuera de la paleta nativa (historial, rueda): se aplica al motor; la paleta nativa vuelve a mandar en su próximo cambio.
    setColor(c){if(!/^#[0-9a-f]{6}$/i.test(c))return;cur().setColor(c.toUpperCase());document.documentElement.dataset.gltCustomColor=c.toUpperCase();},
    getColor(){return cur().color;},
