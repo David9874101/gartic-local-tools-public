@@ -3,7 +3,7 @@
 (()=>{'use strict';
  const NC=window.GLTNativeCanvas;if(!NC?.registerFeature)return;
  const STORE='gltNativeExtras';
- const DEFAULTS={grid:false,gridSize:50,sketch:false,recent:[]};
+ const DEFAULTS={grid:false,gridSize:50,sketch:false,recent:[],palette:'native'};
  let settings={...DEFAULTS};
  const save=()=>{try{chrome.storage.local.set({[STORE]:settings});}catch{}};
  const update=patch=>{settings={...settings,...patch};save();renderSettings();NC.remountFeatures();};
@@ -59,6 +59,40 @@
   // React puede volver a montar la paleta: se reinsertan los nodos propios si desaparecen.
   timer=setInterval(()=>{if((settings.recent||[]).length&&(!sec||!sec.isConnected))render();},500);
   return()=>{clearInterval(timer);try{unsub?.();}catch{}sec?.remove();};}});
+
+ // 4. Selector de paleta: la nativa de Gartic o una rueda cromática (tono/saturación + luminosidad) que fija el color en el
+ // motor GLT y muestra el valor efectivo. La lista nativa se oculta solo mientras la rueda está activa y se restaura.
+ const hsv=(h,s,v)=>{const f=n=>{const k=(n+h/60)%6;return v-v*s*Math.max(0,Math.min(k,4-k,1));};return '#'+[f(5),f(3),f(1)].map(x=>Math.round(x*255).toString(16).padStart(2,'0')).join('').toUpperCase();};
+ NC.registerFeature({id:'palette',mount(api){
+  const found=nativeSwatchSection('glt-palette-switch');if(!found)return null;const {list}=found;
+  const ref=list.querySelector('.color');if(!ref)return null;
+  const toggle=ref.cloneNode(false);toggle.classList.remove('sel');toggle.classList.add('glt-palette-toggle');toggle.removeAttribute('data-color');
+  toggle.title=settings.palette==='wheel'?'Paleta: rueda cromática (pulsa para la paleta de Gartic)':'Paleta: Gartic (pulsa para la rueda cromática)';
+  toggle.style.background=settings.palette==='wheel'?'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)':'linear-gradient(135deg,#000 0 50%,#fff 50% 100%)';
+  toggle.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();update({palette:settings.palette==='wheel'?'native':'wheel'});},{signal:api.signal});
+  const holder=found.sec;holder.append(toggle);list.parentElement.insertBefore(holder,list);
+  if(settings.palette!=='wheel')return()=>holder.remove();
+  const prevDisplay=list.style.display;list.style.display='none';
+  const wheel=nativeSwatchSection('glt-wheel').sec;const size=120;
+  const cv=document.createElement('canvas');cv.width=cv.height=size;cv.className='glt-wheel-canvas';cv.style.cssText='width:120px;height:120px;cursor:crosshair;touch-action:none;';
+  const range=document.querySelector('.bxopacity input[type=range]')?.cloneNode(false)||document.createElement('input');range.type='range';range.min='0';range.max='100';range.step='1';range.value=String(settings.wheelV??100);range.className+=' glt-wheel-value';range.removeAttribute('disabled');
+  const label=document.createElement('span');label.className='glt-wheel-label';label.style.cssText='font:12px monospace;padding:2px 4px;border-radius:4px;';
+  wheel.append(cv,range,label);list.parentElement.insertBefore(wheel,list);
+  let h=settings.wheelH??0,sat=settings.wheelS??0;
+  const draw=()=>{const g=cv.getContext('2d'),r=size/2,v=Number(range.value)/100,img=g.createImageData(size,size);
+   for(let y=0;y<size;y++)for(let x=0;x<size;x++){const dx=x-r+.5,dy=y-r+.5,d=Math.hypot(dx,dy),i=(y*size+x)*4;if(d>r){img.data[i+3]=0;continue;}
+    const c=hsv((Math.atan2(dy,dx)*180/Math.PI+360)%360,d/r,v);img.data[i]=parseInt(c.slice(1,3),16);img.data[i+1]=parseInt(c.slice(3,5),16);img.data[i+2]=parseInt(c.slice(5,7),16);img.data[i+3]=255;}
+   g.putImageData(img,0,0);};
+  const apply=(push=false)=>{const c=hsv(h,sat,Number(range.value)/100);api.setColor(c);label.textContent=c;label.style.background=c;label.style.color=Number(range.value)>55&&sat<.5?'#000':'#fff';
+   settings={...settings,wheelH:h,wheelS:sat,wheelV:Number(range.value)};save();if(push)pushRecent(c);};
+  const pickAt=e=>{const b=cv.getBoundingClientRect(),x=(e.clientX-b.left)*size/b.width-size/2,y=(e.clientY-b.top)*size/b.height-size/2;h=(Math.atan2(y,x)*180/Math.PI+360)%360;sat=Math.min(1,Math.hypot(x,y)/(size/2));apply();};
+  let dragging=false;
+  cv.addEventListener('pointerdown',e=>{dragging=true;try{cv.setPointerCapture(e.pointerId);}catch{}pickAt(e);e.preventDefault();e.stopPropagation();},{signal:api.signal});
+  cv.addEventListener('pointermove',e=>{if(dragging)pickAt(e);},{signal:api.signal});
+  cv.addEventListener('pointerup',e=>{if(!dragging)return;dragging=false;pickAt(e);pushRecent(label.textContent);},{signal:api.signal});
+  range.addEventListener('input',()=>{draw();apply();},{signal:api.signal});range.addEventListener('change',()=>pushRecent(label.textContent),{signal:api.signal});
+  draw();apply();
+  return()=>{wheel.remove();holder.remove();list.style.display=prevDisplay;};}});
 
  // Ajustes en la sección del lienzo del Core (no es un panel flotante).
  let box=null;
