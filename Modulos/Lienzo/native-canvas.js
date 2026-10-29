@@ -114,6 +114,8 @@
    dispose(){for(const off of s.features.splice(0))try{off();}catch{}cancelAnimationFrame(raf);try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
   s.api={host,stage,surface,preview,painter,viewport,say,signal:ac.signal,W,H,own,bar,applySync,
+   // Color elegido fuera de la paleta nativa (historial, rueda): se aplica al motor; la paleta nativa vuelve a mandar en su próximo cambio.
+   setColor(c){if(/^#[0-9a-f]{6}$/i.test(c)){cur().setColor(c.toUpperCase());sync.color=document.querySelector('.colors .color.sel')?hex(getComputedStyle(document.querySelector('.colors .color.sel')).backgroundColor):sync.color;}},
    setInputTarget(c){inputTarget=c||surface;},setActivePainter(p){activeP=p||painter;Object.assign(sync,{tool:null,thickness:null,opacity:null,color:null});applySync();}};
   for(const f of features)mountFeature(s,f);
   host.dataset.state='active';
