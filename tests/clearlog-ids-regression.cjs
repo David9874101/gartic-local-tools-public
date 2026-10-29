@@ -37,3 +37,15 @@ const h = history.at(-1);
 assert.ok(h, 'deshacer remoto solicitado');
 assert.ok(h.actionId !== lassoA && h.sourceStrokeId !== strokeA, `deshacer apunta a una acción anterior a clearLog: ${JSON.stringify(h)}`);
 console.log(`PASS clearLog sin reutilizar ids (trazo ${strokeA}→${strokeB}, lazo ${lassoA}→${lassoB})`);
+
+// Ctrl+Z sobre una acción ANTERIOR a clearLog: el pintor la conserva en su pila de deshacer, así que el
+// historial remoto debe seguir pudiendo retirarla (si no, local y remoto divergen).
+{
+  const before = history.length;
+  proxy.clearLog();
+  proxy.record({ type: 'undo' });
+  const h2 = history[before];
+  assert.ok(h2, 'deshacer tras clearLog sin acciones nuevas debe seguir solicitando el deshacer remoto');
+  assert.ok(h2.actionId !== undefined || h2.sourceStrokeId !== undefined, 'el deshacer remoto identifica la acción');
+  console.log('PASS deshacer remoto de una acción anterior a clearLog');
+}
