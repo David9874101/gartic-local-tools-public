@@ -57,3 +57,10 @@ La interfaz indica «validado con fixtures, sin archivo real» al importar esos 
 - Probar en una sala privada real: aspecto en el panel de 106 px, la tecla `V` (que Gartic no la capture) y el lápiz con Windows Ink.
 - TourBox real: asignarle `V` (o la tecla elegida) y comprobarlo.
 - Archivos reales `.aco`, `.ase` y `.gpl` para validar esos formatos.
+
+## Correcciones (segundo commit)
+- Administrador: cabecera, barras y pie fijos; una sola cuadrícula desplazable y virtualizada (probada con 10, 100, 371 y 1200 colores a 900 y 560 px de alto); altura limitada por la ventana.
+- Cuentagotas: color en mayúsculas y marcado como personalizado; pulsar la muestra nativa ya seleccionada vuelve a aplicarla. Muestrea la superficie de GLT, que es la composición visible, pero no la capa de referencia ni la de boceto.
+- Contorno del pincel y del borrador: diámetro = grosor real × escala de la vista; preferencia en los ajustes; sin presión (GLT no la usa para el grosor).
+- Temas: toda la interfaz de colores usa los tokens `--glt-*` de Core; las muestras de color no cambian.
+- Reporte con capturas: `research-tools/results/color-fixes/REPORTE.md` (56/56).
