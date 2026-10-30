@@ -55,7 +55,7 @@
   });publish();return true;
  }
 
- function status(){ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,roundSource,resync:{...resync,intended:intended.size},openSockets:[...sockets].filter(s=>s.readyState===1).length,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
+ function status(){ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,roundSource,scheduler:{...sched,...schedStats,queued,pendingEstimateMs:queued*sched.spacingMs},resync:{...resync,intended:intended.size},openSockets:[...sockets].filter(s=>s.readyState===1).length,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
  function publish(){document.dispatchEvent(new CustomEvent('glt:protocol-status',{detail:status()}));}
  function onOutbound(ws,raw){const parsed=parseFrame(raw);if(!parsed){if(typeof raw==='string'&&raw.includes('['))invalidFrames++;return;}
   if(!/^wss?:/.test(ws.url))return;
@@ -142,6 +142,16 @@
   catch(err){fail(String(err?.message||err));return false;}
  }
  let queue=Promise.resolve(),lastSendAt=0, queued=0, confirmedSocketWrites=0;let sendEpoch=0;const cancelledActions=new Set(),cancelledStrokes=new Set();let cancelledPending=0;let rejectedGiantFills=0;let lassoStats={attempted:0,accepted:0,lastError:"",segments:0};
+ // Planificador de envío. Separación mínima entre paquetes sin cambios (135 ms; 1400 ms antes de una cubeta): nunca más
+ // rápido que antes. Consolida actualizaciones acumulativas redundantes del mismo trazo mientras esperan en la cola:
+ // - coalesce: un d:3 pendiente se omite si detrás hay otro d:3 del mismo id (los d:3 son acumulativos; entre ambos no
+ //   puede haber paquetes de otro trazo porque solo hay un trazo vivo a la vez).
+ // - mergeCreate (activo; PENDIENTE de validar la aceptación en Gartic real): si el d:1 aún está en cola cuando ya hay
+ //   un d:3, se envía un único d:1 con el trazo completo (forma que usa el rehacer nativo) y se omiten esos d:3.
+ const sched={coalesce:true,mergeCreate:true,spacingMs:135,fillSpacingMs:1400};
+ const schedStats={scheduled:0,written:0,coalesced:0,merged:0,cancelledFast:0,maxQueued:0,maxWaitMs:0,lastWaitMs:0};
+ let packetSeq=0;const strokeQueue=new Map();// id → {lastSeq, lastV, coveredSeq}
+ const liveTool=v=>Array.isArray(v)&&(v[0]===1||v[0]===2)&&Number.isInteger(v[1]);
  function pacedEmit(d,v,meta){
   ensureRoundContext();
   if(enabled&&observed&&!meta?.resync)intend(d,v,meta);
@@ -151,13 +161,21 @@
   const publishPacket=stage=>{if(meta?.snapshot&&snapshotTransfer?.state==='sending'){if(stage==='written'){snapshotTransfer.written++;if(snapshotTransfer.written===snapshotTransfer.total)snapshotTransfer.state='complete';}else if(stage==='cancelled'||stage==='error'){snapshotTransfer.state='failed';snapshotTransfer.error=stage==='error'?'Error de escritura WebSocket':'Cambio de turno, conexión o cancelación';sendEpoch++;}}if(!meta)return;document.dispatchEvent(new CustomEvent('glt:protocol-dispatch',{detail:{stage,d,tool:v[0],packetId:v[1],sourceStrokeId:meta.sourceStrokeId??null,actionId:meta.actionId??null}}));};
   publishPacket('scheduled');
   // Serial dispatch of independent protocol operations. Never mutate a queued packet.
-  queued++;
+  queued++;schedStats.scheduled++;schedStats.maxQueued=Math.max(schedStats.maxQueued,queued);
+  const seq=++packetSeq,at=Date.now(),track=(d===1||d===3)&&liveTool(payload.v)&&!meta?.snapshot;
+  if(track){const e=strokeQueue.get(payload.v[1])||{lastSeq:0,lastV:null,coveredSeq:0};e.lastSeq=seq;e.lastV=payload.v;strokeQueue.set(payload.v[1],e);}
+  const isCancelled=()=>(meta?.actionId!=null&&cancelledActions.has(meta.actionId))||(meta?.sourceStrokeId!=null&&cancelledStrokes.has(meta.sourceStrokeId));
   queue=queue.catch(()=>{}).then(()=>new Promise(resolve=>{
-   const delay=epoch!==sendEpoch?0:Math.max(0,(meta?.bucketFill?1400:135)-(Date.now()-lastSendAt));setTimeout(()=>{
-    queued--;
+   // Consolidación al llegar a la cabeza de la cola (sin espera): lo omitido ya va incluido en un paquete posterior.
+   if(track&&epoch===sendEpoch&&!isCancelled()){const e=strokeQueue.get(payload.v[1]);
+    if(e&&d===3&&(seq<=e.coveredSeq||(sched.coalesce&&e.lastSeq>seq))){queued--;schedStats.coalesced++;publishPacket('coalesced');if(e.lastSeq===seq)strokeQueue.delete(payload.v[1]);publish();resolve();return;}
+    if(e&&d===1&&sched.mergeCreate&&e.lastSeq>seq&&Array.isArray(e.lastV)&&e.lastV.length>payload.v.length){payload.v=e.lastV.slice();e.coveredSeq=e.lastSeq;schedStats.merged++;}}
+   // Cancelado (deshecho antes de salir): se descarta sin consumir la separación entre paquetes.
+   const delay=epoch!==sendEpoch||isCancelled()?0:Math.max(0,(meta?.bucketFill?sched.fillSpacingMs:sched.spacingMs)-(Date.now()-lastSendAt));if(!delay&&isCancelled())schedStats.cancelledFast++;setTimeout(()=>{
+    queued--;if(track){const e=strokeQueue.get(payload.v[1]);if(e&&e.lastSeq===seq)strokeQueue.delete(payload.v[1]);}
     if((meta?.actionId!=null&&cancelledActions.has(meta.actionId))||(meta?.sourceStrokeId!=null&&cancelledStrokes.has(meta.sourceStrokeId))){cancelledPending++;const gk=groupKey(meta);if(gk)droppedGroups.add(gk);if(payload.v[0]===8)tool8Audit.cancelled++;publishPacket('cancelled');publish();resolve();return;}
     if(!enabled||epoch!==sendEpoch||selected!==socket||selected.readyState!==1||observed?.turn!==turn){if(payload.v[0]===8)tool8Audit.cancelled++;publishPacket('cancelled');fail('Cola cancelada por cambio de conexión o turno');resolve();return;}
-    try{Native.prototype.send.call(socket,prefix+JSON.stringify([...observed.packet.slice(0,2),payload]));sent++;confirmedSocketWrites++;lastSendAt=Date.now();rememberPacket(d,payload.v,meta);publishPacket('written');if(payload.v[0]===8){tool8Audit.written++;if(tool8Audit.samples.length<12)tool8Audit.samples.push({stage:'written',d:payload.d,id:payload.v[1],length:payload.v.length,head:payload.v.slice(0,13)});}}
+    try{Native.prototype.send.call(socket,prefix+JSON.stringify([...observed.packet.slice(0,2),payload]));sent++;confirmedSocketWrites++;lastSendAt=Date.now();schedStats.written++;schedStats.lastWaitMs=lastSendAt-at;schedStats.maxWaitMs=Math.max(schedStats.maxWaitMs,schedStats.lastWaitMs);rememberPacket(d,payload.v,meta);publishPacket('written');if(payload.v[0]===8){tool8Audit.written++;if(tool8Audit.samples.length<12)tool8Audit.samples.push({stage:'written',d:payload.d,id:payload.v[1],length:payload.v.length,head:payload.v.slice(0,13)});}}
     catch(err){if(payload.v[0]===8)tool8Audit.errors++;publishPacket('error');fail(String(err?.message||err));}
     publish();resolve();
    },delay);
@@ -279,6 +297,10 @@
   if(op.kind==='bootstrap')return bootstrapWhite();
   if(op.kind==='remote-undo'||op.kind==='remote-redo')return nativeHistory(op);
   if(op.kind==='cancel-pending'){if(Number.isInteger(op.actionId))cancelledActions.add(op.actionId);if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.add(op.sourceStrokeId);if(cancelledActions.size>2000||cancelledStrokes.size>2000){cancelledActions.clear();cancelledStrokes.clear();}publish();return true;}
+  // Configuración del planificador (laboratorio y ajustes): solo interruptores de consolidación y separaciones iguales o
+  // mayores que las mínimas actuales; nunca se acepta un envío más rápido.
+  if(op.kind==='scheduler'){if(typeof op.coalesce==='boolean')sched.coalesce=op.coalesce;if(typeof op.mergeCreate==='boolean')sched.mergeCreate=op.mergeCreate;
+   if(Number.isFinite(op.spacingMs))sched.spacingMs=Math.max(135,op.spacingMs);if(Number.isFinite(op.fillSpacingMs))sched.fillSpacingMs=Math.max(1400,op.fillSpacingMs);publish();return true;}
   if(op.kind==='enable'){if(!op.value)sendEpoch++;else ensureRoundContext();enabled=!!op.value&&!!observed&&selected?.readyState===1;if(enabled&&pendingResync&&observed.turn===intendedTurn){const l=pendingResync;pendingResync=null;resyncWith(l);}else if(!op.value)pendingResync=null;if(!enabled&&op.value)fail('Primero dibuja una línea directamente en Gartic');else publish();return enabled;}
   if(!enabled)return false;
   if(op.kind==='snapshot'){

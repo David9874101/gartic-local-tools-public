@@ -24,7 +24,8 @@ const abs = v => { let x = v[3], y = v[4]; const p = [[x, y]]; for (let i = 5; i
   cmd({ kind: 'start', strokeId: 5, sourceStrokeId: 5, tool: 'brush', color: '#000000', opacity: 1, size: 10, point: [300, 140] });
   cmd({ kind: 'move', strokeId: 5, sourceStrokeId: 5, points: [[400, 140], [500, 140], [500, 240], [500, 340], [400, 340], [300, 340], [300, 240], [300, 140]] });
   cmd({ kind: 'end', strokeId: 5, sourceStrokeId: 5 }); await wait(500);
-  const last = frames(mark).filter(p => p.d === 3).at(-1).v;
+  // Último estado acumulado del trazo: d:3 final o, si el planificador fusionó el trazo en cola, un único d:1 completo.
+  const last = frames(mark).filter(p => p.d === 3 || p.d === 1).at(-1).v;
   const pts = abs(last), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
   assert.ok(Math.abs(w - h) <= 1, `cuadrado deformado en el juego: ${w}×${h}`);
