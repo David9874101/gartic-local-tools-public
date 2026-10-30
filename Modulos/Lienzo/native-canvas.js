@@ -129,7 +129,11 @@
    const range=document.querySelector('.bxopacity input[type=range]');const op=range?Number(range.value):NaN;
    if(Number.isFinite(op)&&op!==sync.opacity){sync.opacity=op;cur().setOpacity(Math.max(1,Math.min(10,op))/10);}
    // Solo la paleta nativa (no las muestras propias del historial). Un cambio nativo anula el color personalizado.
-   const c=document.querySelector('.colors .colorslist:not([data-glt-recent]) .color.sel');const col=c&&!own(c)?hex(getComputedStyle(c).backgroundColor):null;
+   // Color nativo actual: el input type=color de Gartic refleja siempre su estado (bundle: value=t), sea de la paleta,
+   // de sus marcas o del cuadro personalizado. Sin input (o deshabilitado), la muestra seleccionada de la paleta.
+   const ci=[...document.querySelectorAll('.colors input[type=color]')].find(x=>!own(x)&&!x.disabled);
+   const c=document.querySelector('.colors .colorslist:not([data-glt-recent]) .color.sel');
+   const col=ci&&/^#[0-9a-f]{6}$/i.test(ci.value)?ci.value.toUpperCase():c&&!own(c)?hex(getComputedStyle(c).backgroundColor):null;
    if(col&&col!==sync.color){const first=sync.color===null;sync.color=col;if(!first||!document.documentElement.dataset.gltCustomColor){cur().setColor(col);delete document.documentElement.dataset.gltCustomColor;}}
   }
   // Alineación por frame: sigue resize, scroll, zoom del navegador, DevTools y pantalla completa sin depender de eventos.
