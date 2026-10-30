@@ -348,7 +348,8 @@
    if(!increment.length)return !stroke.broken;
    // GPMod streaming tool uses full stroke coords at progress with d=3.
    if(experiment==='drawbot-live'){
-    if(Date.now()-stroke.lastFlush>=135&&queued<5){stroke.lastFlush=Date.now();stroke.sentLength=stroke.data.length;return pacedEmit(3,stroke.data,{sourceStrokeId:op.sourceStrokeId});}
+    // Ritmo nativo medido (bundle: setInterval 1000 ms; captura real: 1,1 d:3 por trazo). Con 135 ms GLT enviaba ≈3× más.
+    if(Date.now()-stroke.lastFlush>=1000&&queued<5){stroke.lastFlush=Date.now();stroke.sentLength=stroke.data.length;return pacedEmit(3,stroke.data,{sourceStrokeId:op.sourceStrokeId});}
     return true;
    }
    return experiment==='original'?emit(3,stroke.data):true;
