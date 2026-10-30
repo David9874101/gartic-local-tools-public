@@ -1,7 +1,35 @@
 # Archivos generados por Chrome al cargar la extensión desempaquetada
 _metadata/
+# Paquetes y claves de empaquetado (la clave privada .pem de Chrome nunca se versiona)
+*.crx
+*.pem
+*.zip
+dist/
 # Python y entornos locales (credenciales OAuth solo por variables de entorno)
 __pycache__/
 *.pyc
 .env
 .env.*
+# Resultados y capturas generados por las pruebas (pueden contener tramas o datos de sesión)
+tests/results/
+captures/
+results/
+*.har
+*.saz
+*.pcap
+*.pcapng
+*.log
+# Perfiles de navegador, cookies y bases de datos locales
+chrome-*-profile/
+*.sqlite
+*.sqlite-journal
+*.db
+Cookies
+Cookies-journal
+# Dependencias y temporales
+node_modules/
+*.tmp
+*~
+Thumbs.db
+desktop.ini
+.DS_Store

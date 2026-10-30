@@ -1,0 +1,20 @@
+# Gartic Local Tools (GLT)
+
+Extensión de Chrome (Manifest V3) para Gartic Phone. Incluye el lienzo nativo de GLT (módulo **Lienzo**), el visor de referencias (módulo **REF**) y el panel **Core**, que administra los módulos, los atajos y los temas.
+
+- **Instalación y uso:** [LEEME.md](LEEME.md)
+- **Documentación vigente:** [docs/](docs/README.md)
+- **Historial técnico** (cambios, auditorías y etapas de versiones anteriores): [docs/historial/](docs/historial/README.md)
+- **Cambios por versión:** [CHANGELOG.md](CHANGELOG.md)
+
+## Estructura
+| Ruta | Contenido |
+|---|---|
+| `manifest.json` y archivos `.js` y `.css` de la raíz | Extensión. Chrome carga **esta carpeta** («Cargar descomprimida»). |
+| `Modulos/Lienzo/` y `Modulos/REF/` | Módulos de la extensión. |
+| `Core/Configuraciones/` | Valores de referencia de cada módulo (los valores efectivos están en el código). |
+| `oauth-local/` | Servicio local opcional para la API oficial de Pinterest. No forma parte de la extensión. |
+| `tests/` | Pruebas de regresión en Node (`node tests/<prueba>`); `tests/baselines/` guarda sus datos de referencia. |
+| `docs/` | Documentación. |
+
+Privacidad: sin telemetría, sin JavaScript remoto y sin credenciales en el repositorio. Los secretos de OAuth se leen de variables de entorno (`.env` está excluido).
