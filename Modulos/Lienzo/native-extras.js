@@ -81,13 +81,14 @@
    grid.hidden=!grid.children.length;title.textContent=grid.children.length?'Recientes':'';};
   renderRecent();window.addEventListener('glt:native-recent',renderRecent,{signal:api.signal});
   // Rueda cromática (tono/saturación + valor) en el lugar de la lista nativa, al ancho del panel.
-  let wheelEl=null;const prevDisplay=list.style.display;
+  // Listas nativas ocultadas por la rueda: se marcan y se restauran todas (React puede sustituir la lista entre medias).
+  let wheelEl=null;const prevDisplay=list.dataset.gltHidden?'':list.style.display;const hide=l=>{l.style.display='none';l.dataset.gltHidden='1';};
   if(settings.palette==='wheel'){
    wheelEl=document.createElement('div');wheelEl.className='glt-wheel';const W=Math.max(80,Math.floor(box.clientWidth||list.clientWidth||100));
    const cv=document.createElement('canvas');cv.width=cv.height=W*2;cv.className='glt-wheel-canvas';cv.style.width=cv.style.height=W+'px';
    const range=document.createElement('input');range.type='range';range.min='0';range.max='100';range.step='1';range.value=String(settings.wheelV??100);range.className='glt-wheel-value';range.title='Luminosidad';
    const out=document.createElement('div');out.className='glt-wheel-out';const chip=document.createElement('span');chip.className='glt-wheel-chip';const label=document.createElement('code');label.className='glt-wheel-label';out.append(chip,label);
-   wheelEl.append(cv,range,out);list.style.display='none';box.insertBefore(wheelEl,list);
+   wheelEl.append(cv,range,out);hide(list);box.insertBefore(wheelEl,list);
    let h=settings.wheelH??0,sat=settings.wheelS??0;const size=cv.width;
    const draw=()=>{const g=cv.getContext('2d'),r=size/2,v=Number(range.value)/100,img=g.createImageData(size,size);
     for(let y=0;y<size;y++)for(let x=0;x<size;x++){const dx=x-r+.5,dy=y-r+.5,d=Math.hypot(dx,dy),i=(y*size+x)*4;if(d>r)continue;
@@ -103,13 +104,13 @@
    range.addEventListener('input',apply,{signal:api.signal});range.addEventListener('change',()=>pushRecent(current()),{signal:api.signal});
    draw();label.textContent=current();chip.style.background=current();
   }
-  const insert=()=>{const l=nativeList();if(!l)return;if(!wrap.isConnected)l.parentElement.insertBefore(wrap,wheelEl&&wheelEl.parentElement===l.parentElement?wheelEl:l);if(wheelEl&&!wheelEl.isConnected){l.style.display='none';l.parentElement.insertBefore(wheelEl,l);}};
+  const insert=()=>{const l=nativeList();if(!l)return;if(!wrap.isConnected)l.parentElement.insertBefore(wrap,wheelEl&&wheelEl.parentElement===l.parentElement?wheelEl:l);if(wheelEl&&!wheelEl.isConnected){hide(l);l.parentElement.insertBefore(wheelEl,l);}};
   insert();
   // Indicador único: marca la muestra propia igual al color activo del motor.
   const mark=()=>{const c=api.getColor?.()?.toUpperCase();for(const s of grid.children)s.classList.toggle('sel',!!document.documentElement.dataset.gltCustomColor&&s.dataset.gltSwatch===c);};
   // React puede volver a montar la paleta: se reinserta sin duplicar (los nodos son siempre los mismos).
   const timer=setInterval(()=>{insert();mark();},300);
-  return()=>{clearInterval(timer);try{unsub?.();}catch{}wrap.remove();wheelEl?.remove();const l=nativeList();if(l)l.style.display=prevDisplay;};}});
+  return()=>{clearInterval(timer);try{unsub?.();}catch{}wrap.remove();wheelEl?.remove();for(const l of document.querySelectorAll('.colors .colorslist[data-glt-hidden]')){l.style.display=prevDisplay==='none'?'':prevDisplay;delete l.dataset.gltHidden;}};}});
 
  // 5. Posición de las herramientas: mover la barra (asa con estilo nativo) e invertir su orden, con persistencia.
  // Solo estilos en línea reversibles sobre .tools (no se mueven nodos gestionados por React); doble clic o el ajuste

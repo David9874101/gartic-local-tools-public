@@ -44,7 +44,7 @@
   // Las capas de dibujo comparten el tamaño del juego; cursor y rejilla tienen el doble del tamaño CSS.
   const main=layers.find(c=>GAME_SIZES.includes(c.width+'x'+c.height))||layers.sort((a,b)=>b.width*b.height-a.width*a.height)[0];
   return main?{container,main,layers}:null;}
- const protocolReady=()=>{const s=proto()?.status?.();return !!(s?.observed&&s.socketOpen);};
+ const protocolReady=()=>{document.dispatchEvent(new Event('glt:protocol-query'));const s=proto()?.status?.();return !!(s?.observed&&s.socketOpen);};
 
  // GLTLabViewport reutilizado: el lienzo conserva su tamaño intrínseco y la escala base lo ajusta a la superficie nativa.
  function makeViewport(stage,surface){
@@ -88,8 +88,11 @@
   // Pintor activo y destino de la entrada (la capa de boceto puede sustituirlos temporalmente).
   let activeP=painter,inputTarget=surface;const cur=()=>activeP;
   const viewport=makeViewport(stage,surface);viewport.isOpen=()=>state==='ACTIVE';painter.viewport=viewport;
-  const lassoBtn=addToolButton('lasso','Lazo con relleno (GLT)',()=>{cur().setTool('lasso');sync.forceTool='lasso';});
-  addToolButton('rotl','Girar 15° a la izquierda',()=>viewport.rotate(-15));addToolButton('rotr','Girar 15° a la derecha',()=>viewport.rotate(15));addToolButton('fit','Restablecer vista (100 %, 0°)',()=>viewport.reset());
+  // Controles propios de la interfaz (grupo de herramientas, funciones y «Listo»): se reinstalan si React sustituye sus
+  // nodos de anclaje, sin tocar el dibujo. Cada montaje tiene su propia señal: al reinstalar no se duplican handlers.
+  let ctl=new AbortController(),lassoBtn=null,anchors=null,controlsRemounts=0;
+  const mountCore=()=>{lassoBtn=addToolButton('lasso','Lazo con relleno (GLT)',()=>{cur().setTool('lasso');sync.forceTool='lasso';});
+  addToolButton('rotl','Girar 15° a la izquierda',()=>viewport.rotate(-15));addToolButton('rotr','Girar 15° a la derecha',()=>viewport.rotate(15));addToolButton('fit','Restablecer vista (100 %, 0°)',()=>viewport.reset());};
   const say=(msg,ms=2500)=>{notice.textContent=msg;notice.hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>notice.hidden=true,ms);};
   // «Listo» GLT. Gartic deshabilita su botón mientras su propia lista de trazos está vacía (bundle: disabled=!s.length) y no
   // ve los trazos GLT. Con su botón deshabilitado, GLT muestra uno propio en su lugar que, a petición del usuario, envía el
@@ -98,7 +101,10 @@
   const ready={mine:false,pending:false,seen:0,wrap:null,btn:null,cont:null};
   const nativeReadyBtn=()=>[...document.querySelectorAll('.content-button button')].find(b=>!own(b)&&!b.closest('.glt-ready')&&(b.getClientRects().length||ready.cont?.contains(b)));
   const readyLabel=()=>{if(!ready.btn)return;const q=proto()?.status?.()?.ready?.queued||0;ready.btn.querySelector('strong').textContent=ready.pending?(q?'Enviando '+q+'…':'Enviando…'):ready.mine?'Editar (GLT)':'Listo (GLT)';ready.btn.disabled=ready.pending;};
-  function syncReady(){const nb=nativeReadyBtn(),st=proto()?.status?.()?.ready;
+  function syncReady(){
+   // React sustituyó la barra inferior: el botón GLT anterior se descarta y se vuelve a crear junto al nuevo.
+   if(ready.wrap&&(!ready.wrap.isConnected||!ready.cont?.isConnected)){ready.wrap.remove();if(ready.cont?.isConnected)ready.cont.style.visibility='';ready.wrap=ready.btn=ready.cont=null;}
+   const nb=nativeReadyBtn(),st=proto()?.status?.()?.ready;
    if(ready.pending&&st&&(st.sent>ready.seen||st.lastError)){ready.pending=false;if(st.sent>ready.seen){ready.seen=st.sent;}else{ready.mine=!ready.mine;say('No se pudo enviar «listo»: '+st.lastError,4000);}}// error en cola (turno o conexión cambiaron)
    const needed=!!nb&&(nb.disabled||ready.mine||ready.pending);
    if(!needed){if(ready.wrap){ready.wrap.remove();ready.wrap=null;ready.btn=null;if(ready.cont)ready.cont.style.visibility='';}return;}
@@ -159,8 +165,10 @@
    if(col&&col!==sync.color){const first=sync.color===null;sync.color=col;if(!first||!document.documentElement.dataset.gltCustomColor){cur().setColor(col);delete document.documentElement.dataset.gltCustomColor;}}
   }
   // Alineación por frame: sigue resize, scroll, zoom del navegador, DevTools y pantalla completa sin depender de eventos.
-  let last='',raf=0,frame=0,mountTurn=null,resyncSeen=proto()?.status?.()?.resync?.checks??0;
+  let controlsCheck=null,last='',raf=0,frame=0,mountTurn=null,resyncSeen=proto()?.status?.()?.resync?.checks??0;
   const step=()=>{if(!main.isConnected||main.closest('.ready')){release('ronda terminada');return false;}
+   // Fuera de /draw o /memory (lobby, álbum, otra sala): la sesión no sigue aunque React reutilice el canvas.
+   if(!/^\/(draw|memory)\/?$/.test(location.pathname)){release('fuera de la ronda');return false;}
    const c=container.getBoundingClientRect(),m=main.getBoundingClientRect();
    const L=Math.min(c.left,m.left),T=Math.min(c.top,m.top),R=Math.max(c.right,m.right),B=Math.max(c.bottom,m.bottom);
    const key=[L,T,R,B,m.left,m.top,m.width,m.height].map(v=>v.toFixed(2)).join();
@@ -169,7 +177,7 @@
    return true;};
   const align=()=>{raf=requestAnimationFrame(align);if(!step())return;
    // Turno nuevo sin pasar por «Listo» (fin por tiempo): la sesión no se arrastra; se desmonta y se vuelve a montar limpia.
-   if(frame%30===0){importNative();syncReference();syncReady();
+   if(frame%30===0){controlsCheck?.();importNative();syncReference();syncReady();
     // Aviso tras reconectar: qué se recuperó del turno o por qué no se pudo (lo decide ws-protocol-main).
     const rs=proto()?.status?.()?.resync;if(rs&&rs.checks!==resyncSeen&&rs.state!=='pending'){resyncSeen=rs.checks;say(rs.state==='skipped'?'Reconectado: no se pudo restaurar automáticamente ('+rs.lastReason+')':rs.resent||rs.undoResent?'Reconectado: '+(rs.resent+rs.undoResent)+' operación(es) reenviadas al servidor':'Reconectado: el servidor ya tenía todo el dibujo',5000);}}
    if(!reference.hidden&&reference.style.transform!==surface.style.transform)Object.assign(reference.style,{transform:surface.style.transform,left:surface.style.left,top:surface.style.top});
@@ -179,14 +187,25 @@
   align.step=step;align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
   const s={host,surface,painter,viewport,sync,applySync,say,features:[],active:cur,imports,importNative,ready,syncReady,
-   dispose(){for(const off of s.features.splice(0))try{off();}catch{}group?.remove();ready.wrap?.remove();if(ready.cont)ready.cont.style.visibility='';cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;
+   dispose(){unmountControls();ctl.abort();cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
-  s.api={host,stage,surface,preview,painter,viewport,say,signal:ac.signal,W,H,own,applySync,addToolButton,
+  s.api={host,stage,surface,preview,painter,viewport,say,get signal(){return ctl.signal;},W,H,own,applySync,addToolButton,
    // Color elegido fuera de la paleta nativa (historial, rueda): se aplica al motor; la paleta nativa vuelve a mandar en su próximo cambio.
    setColor(c){if(!/^#[0-9a-f]{6}$/i.test(c))return;cur().setColor(c.toUpperCase());document.documentElement.dataset.gltCustomColor=c.toUpperCase();},
    getColor(){return cur().color;},
    setInputTarget(c){inputTarget=c||surface;},setActivePainter(p){activeP=p||painter;Object.assign(sync,{tool:null,thickness:null,opacity:null,color:null});applySync();const cc=document.documentElement.dataset.gltCustomColor;if(cc)activeP.setColor(cc);}};
-  for(const f of features)mountFeature(s,f);
+  const anchorNodes=()=>({tools:[...document.querySelectorAll('.tools')].find(e=>!own(e)&&e.querySelector('.tool:not(.glt-extra)'))||null,
+   list:document.querySelector('.colors .colorslist:not([data-glt-recent])'),bottom:nativeReadyBtn()?.closest('.content-button')||null});
+  const mountControls=()=>{mountCore();for(const f of features)mountFeature(s,f);anchors=anchorNodes();};
+  const unmountControls=()=>{for(const off of s.features.splice(0))try{off();}catch{}group?.remove();group=null;lassoBtn=null;
+   ready.wrap?.remove();if(ready.cont)ready.cont.style.visibility='';ready.wrap=ready.btn=ready.cont=null;ctl.abort();ctl=new AbortController();};
+  // ¿React sustituyó algún nodo de anclaje (o apareció uno que faltaba)? Solo entonces se reinstalan los controles.
+  s.checkControls=()=>{const now=anchorNodes(),lost=group&&!group.isConnected;
+   const changed=lost||['tools','list','bottom'].some(k=>now[k]!==anchors[k]&&(now[k]||anchors[k]&&!anchors[k].isConnected));
+   if(changed){unmountControls();mountControls();controlsRemounts++;s.controlsRemounts=controlsRemounts;}return changed;};
+  controlsCheck=s.checkControls;
+  s.remountControls=()=>{unmountControls();mountControls();controlsRemounts++;s.controlsRemounts=controlsRemounts;};
+  mountControls();
   host.dataset.state='active';
   return s;
  }
@@ -264,7 +283,7 @@
  window.GLTNativeCanvas=Object.freeze({get active(){return state==='ACTIVE'},get mounted(){return !!session},get state(){return state},setEnabled:v=>setWanted(v),release:()=>release('laboratorio abierto'),execute,handleKey,yieldsToNative,
   registerFeature(f){if(!f||typeof f.mount!=='function'||features.includes(f))return false;features.push(f);if(session)mountFeature(session,f);return true;},
   remountFeatures(){if(!session)return;for(const off of session.features.splice(0))try{off();}catch{}for(const f of features)mountFeature(session,f);},
-  diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {state,reason,wanted,moduleOn,errors,trace:trace.slice(),imports:session?{...session.imports}:null,
+  diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {state,reason,wanted,moduleOn,errors,trace:trace.slice(),imports:session?{...session.imports}:null,controlsRemounts:session?.controlsRemounts??0,
    surface:session?[session.surface.width,session.surface.height]:null,tool:p?.tool??null,shape:p?.tool==='shape'?p.shapeKind:null,brushSize:p?.size??null,opacity:p?.opacity??null,color:p?.color??null,
    view:session?{zoom:session.viewport.percent,rotation:session.viewport.rotation}:null,
    rects:{drawing:rect(document.querySelector('.drawing')),container:rect(t?.container),canvas:rect(t?.main),host:rect(session?.host),stage:rect(session?.host?.firstElementChild),surface:rect(session?.surface)},
