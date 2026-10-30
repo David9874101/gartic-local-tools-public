@@ -4,8 +4,8 @@
 'use strict';
 if (window.__gltCanvasHotkeys) return;
 window.__gltCanvasHotkeys = true;
-const defaults={brush:'KeyB',eraser:'KeyE',picker:'KeyI',fill:'KeyG',lasso:'KeyL',undo:'Ctrl+KeyZ',redo:'Ctrl+KeyY',smaller:'BracketLeft',larger:'BracketRight',size1:'Digit1',size2:'Digit2',size3:'Digit3',size4:'Digit4',size5:'Digit5',rotateLeft:'KeyQ',rotateRight:'KeyR',pan:'Space',resetView:'Digit0'};
-const names={brush:'Lápiz',eraser:'Borrador',picker:'Cuentagotas',fill:'Relleno',lasso:'Lazo con autorrelleno',undo:'Deshacer',redo:'Rehacer',smaller:'Disminuir grosor',larger:'Aumentar grosor',size1:'Grosor 1',size2:'Grosor 2',size3:'Grosor 3',size4:'Grosor 4',size5:'Grosor 5',rotateLeft:'Girar 15° a la izquierda',rotateRight:'Girar 15° a la derecha',pan:'Desplazar lienzo (mantener)',resetView:'Restablecer vista (100%)'};
+const defaults={brush:'KeyB',eraser:'KeyE',picker:'KeyI',fill:'KeyG',lasso:'KeyL',undo:'Ctrl+KeyZ',redo:'Ctrl+KeyY',smaller:'BracketLeft',larger:'BracketRight',size1:'Digit1',size2:'Digit2',size3:'Digit3',size4:'Digit4',size5:'Digit5',rotateLeft:'KeyQ',rotateRight:'KeyR',pan:'Space',resetView:'Digit0',colorPopup:'KeyV'};
+const names={brush:'Lápiz',eraser:'Borrador',picker:'Cuentagotas',fill:'Relleno',lasso:'Lazo con autorrelleno',undo:'Deshacer',redo:'Rehacer',smaller:'Disminuir grosor',larger:'Aumentar grosor',size1:'Grosor 1',size2:'Grosor 2',size3:'Grosor 3',size4:'Grosor 4',size5:'Grosor 5',rotateLeft:'Girar 15° a la izquierda',rotateRight:'Girar 15° a la derecha',pan:'Desplazar lienzo (mantener)',resetView:'Restablecer vista (100%)',colorPopup:'Selector de color flotante (junto al puntero)'};
 const canvasModule=window.GLTCore?.registerModule('Lienzo',{defaults:{enabled:true,shortcutsEnabled:true}});canvasModule?.start();
 const storageKey='gltCanvasHotkeys';let bindings={...defaults};let recording=null;let lastSize=-1;let enabled=true;let moduleEnabled=true;let container;
 const modifierCodes=new Set(['ControlLeft','ControlRight','ShiftLeft','ShiftRight','AltLeft','AltRight','MetaLeft','MetaRight']);

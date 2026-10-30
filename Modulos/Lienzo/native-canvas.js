@@ -25,7 +25,7 @@
  let state='INACTIVE',reason='',wanted=false,moduleOn=true,session=null,watch=null,scheduled=false,errors=0,readyTries=0;
  const READY_LIMIT=40; // 40 × 250 ms: sin contexto de ronda en 10 s → ERROR y Gartic sigue con su lienzo original.
  // Funciones complementarias (native-extras.js): se montan con cada sesión y se liberan con ella.
- const features=[];
+ const features=[],actions=new Map();
  function mountFeature(s,f){try{const off=f.mount(s.api);if(typeof off==='function')s.features.push(off);}catch(err){console.warn('GLT Native Canvas: función '+(f.id||'?')+' no montada',err);}}
  const proto=()=>window.GLTStrokeProtocol,proxy=()=>window.GLTCanvasProxy;
  const labOpen=()=>window.GLTCanvasLab?.isOpen?.()===true;
@@ -244,7 +244,8 @@
   if(/^size[1-5]$/.test(action)){const el=th[Number(action.at(-1))-1];if(!el)return false;el.click();setTimeout(s.applySync,30);return true;}
   if(action==='smaller'||action==='larger'){const el=th[Math.max(0,Math.min(th.length-1,(cur<0?1:cur)+(action==='smaller'?-1:1)))];if(!el)return false;el.click();setTimeout(s.applySync,30);return true;}
   if(action==='rotateLeft'){s.viewport.rotate(-15);return true;}if(action==='rotateRight'){s.viewport.rotate(15);return true;}if(action==='resetView'){s.viewport.reset();return true;}
-  return false;}
+  // Acciones registradas por funciones complementarias (p. ej. el selector de color flotante); solo con la sesión activa.
+  const h=actions.get(action);return h?h(s.api)===true:false;}
  // Atajos de una letra del propio Gartic (bundle: B E R O U C L F I N H). Con el lienzo nativo activo tienen prioridad
  // sobre un atajo GLT distinto (p. ej. L=lazo o R=girar en GLT frente a línea y rectángulo en Gartic); si la acción GLT
  // es la misma herramienta, se ejecuta pulsando el botón nativo y no hay conflicto.
@@ -282,6 +283,7 @@
  const rect=el=>{if(!el)return null;const r=el.getBoundingClientRect();return {x:+r.left.toFixed(1),y:+r.top.toFixed(1),w:+r.width.toFixed(1),h:+r.height.toFixed(1)};};
  window.GLTNativeCanvas=Object.freeze({get active(){return state==='ACTIVE'},get mounted(){return !!session},get state(){return state},setEnabled:v=>setWanted(v),release:()=>release('laboratorio abierto'),execute,handleKey,yieldsToNative,
   registerFeature(f){if(!f||typeof f.mount!=='function'||features.includes(f))return false;features.push(f);if(session)mountFeature(session,f);return true;},
+  registerAction(name,fn){if(typeof fn!=='function')return ()=>{};actions.set(name,fn);return ()=>{if(actions.get(name)===fn)actions.delete(name);};},
   remountFeatures(){if(!session)return;for(const off of session.features.splice(0))try{off();}catch{}for(const f of features)mountFeature(session,f);},
   diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {state,reason,wanted,moduleOn,errors,trace:trace.slice(),imports:session?{...session.imports}:null,controlsRemounts:session?.controlsRemounts??0,
    surface:session?[session.surface.width,session.surface.height]:null,tool:p?.tool??null,shape:p?.tool==='shape'?p.shapeKind:null,brushSize:p?.size??null,opacity:p?.opacity??null,color:p?.color??null,
