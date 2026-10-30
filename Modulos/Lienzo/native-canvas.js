@@ -91,6 +91,28 @@
   const lassoBtn=addToolButton('lasso','Lazo con relleno (GLT)',()=>{cur().setTool('lasso');sync.forceTool='lasso';});
   addToolButton('rotl','Girar 15° a la izquierda',()=>viewport.rotate(-15));addToolButton('rotr','Girar 15° a la derecha',()=>viewport.rotate(15));addToolButton('fit','Restablecer vista (100 %, 0°)',()=>viewport.reset());
   const say=(msg,ms=2500)=>{notice.textContent=msg;notice.hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>notice.hidden=true,ms);};
+  // «Listo» GLT. Gartic deshabilita su botón mientras su propia lista de trazos está vacía (bundle: disabled=!s.length) y no
+  // ve los trazos GLT. Con su botón deshabilitado, GLT muestra uno propio en su lugar que, a petición del usuario, envía el
+  // mismo evento (ws-protocol-main: tras todos los trazos pendientes). Si Gartic habilita el suyo, manda el suyo.
+  // Con «listo» enviado se bloquea el dibujo, como hace Gartic; «Editar» lo desbloquea.
+  const ready={mine:false,pending:false,seen:0,wrap:null,btn:null,cont:null};
+  const nativeReadyBtn=()=>[...document.querySelectorAll('.content-button button')].find(b=>!own(b)&&!b.closest('.glt-ready')&&(b.getClientRects().length||ready.cont?.contains(b)));
+  const readyLabel=()=>{if(!ready.btn)return;const q=proto()?.status?.()?.ready?.queued||0;ready.btn.querySelector('strong').textContent=ready.pending?(q?'Enviando '+q+'…':'Enviando…'):ready.mine?'Editar (GLT)':'Listo (GLT)';ready.btn.disabled=ready.pending;};
+  function syncReady(){const nb=nativeReadyBtn(),st=proto()?.status?.()?.ready;
+   if(ready.pending&&st&&(st.sent>ready.seen||st.lastError)){ready.pending=false;if(st.sent>ready.seen){ready.seen=st.sent;}else{ready.mine=!ready.mine;say('No se pudo enviar «listo»: '+st.lastError,4000);}}// error en cola (turno o conexión cambiaron)
+   const needed=!!nb&&(nb.disabled||ready.mine||ready.pending);
+   if(!needed){if(ready.wrap){ready.wrap.remove();ready.wrap=null;ready.btn=null;if(ready.cont)ready.cont.style.visibility='';}return;}
+   if(!ready.wrap){const cont=nb.closest('.content-button')||nb.parentElement;ready.cont=cont;
+    ready.wrap=cont.cloneNode(false);ready.wrap.classList.add('glt-ready');const span=nb.parentElement.cloneNode(false);const b=nb.cloneNode(false);b.removeAttribute('disabled');b.disabled=false;b.type='button';b.title='Enviar «listo» desde GLT (Gartic no ve los trazos GLT y deja su botón deshabilitado)';
+    const s=document.createElement('strong');for(const c of nb.querySelector('strong')?.classList||[])s.classList.add(c);b.append(s);span.append(b);ready.wrap.append(span);ready.btn=b;
+    b.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();if(ready.pending)return;try{cur().finishActive?.(false);}catch{}
+     ready.mine=!ready.mine;ready.pending=true;const before=proto()?.status?.()?.ready?.sent??0;ready.seen=before;proto()?.ready?.(ready.mine);
+     // El comando es síncrono: si MAIN lo rechaza, el error ya está publicado y no se espera nada.
+     const now=proto()?.status?.()?.ready;if(now?.lastError){ready.mine=!ready.mine;ready.pending=false;say('No se pudo enviar «listo»: '+now.lastError,4000);readyLabel();return;}readyLabel();if(ready.mine)say('«Listo» se envía después de los trazos pendientes. Si todos están listos (o juegas solo), la ronda termina.',4500);},{signal:ac.signal});
+    cont.style.visibility='hidden';cont.after(ready.wrap);}
+   readyLabel();}
+  // Con «listo» enviado no se dibuja (Gartic hace lo mismo con su lienzo); tampoco con atajos de historial.
+  on(host,'pointerdown',e=>{if(!ready.mine&&!ready.pending)return;e.preventDefault();e.stopImmediatePropagation();say('Estás listo: pulsa «Editar (GLT)» para seguir dibujando',2500);},{capture:true});
   // Lienzo original: lo que Gartic ya muestra en sus capas de juego (fondo y dibujo anterior en modos por turnos, trazos que
   // el servidor restaura tras recargar o reconectar). Ya está en el servidor: se pinta como base local, sin historial y
   // sin transmitir. Gartic no ve los trazos GLT, así que solo se reimporta mientras GLT no tenga cambios propios (el
@@ -111,7 +133,7 @@
    inputTarget.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary,button:e.button,buttons:e.buttons,clientX:e.clientX,clientY:e.clientY,pressure:e.pressure}));e.preventDefault();},{capture:true});
   // Botones nativos de deshacer/rehacer: su efecto en Gartic sería un pop remoto del último elemento sin que GLT lo sepa.
   // Se desvían al historial único de GLT (una operación por clic).
-  on(document,'click',e=>{const b=e.target?.closest?.('.tools .tool.undo,.tools .tool.redo');if(!b||own(b)||state!=='ACTIVE')return;e.preventDefault();e.stopImmediatePropagation();b.classList.contains('undo')?cur().undo():cur().redo();},{capture:true});
+  on(document,'click',e=>{const b=e.target?.closest?.('.tools .tool.undo,.tools .tool.redo');if(!b||own(b)||state!=='ACTIVE')return;e.preventDefault();e.stopImmediatePropagation();if(ready.mine||ready.pending){say('Estás listo: pulsa «Editar (GLT)» para seguir dibujando',2500);return;}b.classList.contains('undo')?cur().undo():cur().redo();},{capture:true});
   // Sincronización desde la interfaz nativa (fuente de verdad). Solo se aplica lo que cambia.
   const sync={tool:null,thickness:null,opacity:null,color:null,forceTool:null,blocked:false};
   // Herramienta nativa sin equivalente GLT: no se dibuja nada (ni GLT ni Gartic) y se informa; nunca se finge soporte.
@@ -147,7 +169,7 @@
    return true;};
   const align=()=>{raf=requestAnimationFrame(align);if(!step())return;
    // Turno nuevo sin pasar por «Listo» (fin por tiempo): la sesión no se arrastra; se desmonta y se vuelve a montar limpia.
-   if(frame%30===0){importNative();syncReference();
+   if(frame%30===0){importNative();syncReference();syncReady();
     // Aviso tras reconectar: qué se recuperó del turno o por qué no se pudo (lo decide ws-protocol-main).
     const rs=proto()?.status?.()?.resync;if(rs&&rs.checks!==resyncSeen&&rs.state!=='pending'){resyncSeen=rs.checks;say(rs.state==='skipped'?'Reconectado: no se pudo restaurar automáticamente ('+rs.lastReason+')':rs.resent||rs.undoResent?'Reconectado: '+(rs.resent+rs.undoResent)+' operación(es) reenviadas al servidor':'Reconectado: el servidor ya tenía todo el dibujo',5000);}}
    if(!reference.hidden&&reference.style.transform!==surface.style.transform)Object.assign(reference.style,{transform:surface.style.transform,left:surface.style.left,top:surface.style.top});
@@ -156,8 +178,8 @@
   const ro=new ResizeObserver(()=>{last='';align.step?.();});ro.observe(main);ro.observe(container);on(window,'resize',()=>{last='';align.step?.();});
   align.step=step;align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
-  const s={host,surface,painter,viewport,sync,applySync,say,features:[],active:cur,imports,importNative,
-   dispose(){for(const off of s.features.splice(0))try{off();}catch{}group?.remove();cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;
+  const s={host,surface,painter,viewport,sync,applySync,say,features:[],active:cur,imports,importNative,ready,syncReady,
+   dispose(){for(const off of s.features.splice(0))try{off();}catch{}group?.remove();ready.wrap?.remove();if(ready.cont)ready.cont.style.visibility='';cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
   s.api={host,stage,surface,preview,painter,viewport,say,signal:ac.signal,W,H,own,applySync,addToolButton,
    // Color elegido fuera de la paleta nativa (historial, rueda): se aplica al motor; la paleta nativa vuelve a mandar en su próximo cambio.
@@ -211,7 +233,10 @@
  function yieldsToNative(chord,action){if(state!=='ACTIVE')return false;const tool=NATIVE_LETTERS[chord];return !!tool&&tool!==action;}
  // Teclas nativas que actuarían sobre el historial o la vista de Gartic (que no conoce los trazos GLT).
  // Se llama desde el único despachador de atajos (canvas-shortcuts.js). Devuelve true si la tecla se consumió.
- function handleKey(e){const s=session;if(!s||state!=='ACTIVE'||e.ctrlKey||e.metaKey||e.altKey)return false;
+ function handleKey(e){const s=session;
+  // Con «listo» enviado: ni deshacer ni rehacer (Z, X, Ctrl+Z, Ctrl+Y).
+  if(s&&state==='ACTIVE'&&(s.ready.mine||s.ready.pending)&&[90,88,89].includes(e.keyCode)){s.say('Estás listo: pulsa «Editar (GLT)» para seguir dibujando',2500);return true;}
+  if(!s||state!=='ACTIVE'||e.ctrlKey||e.metaKey||e.altKey)return false;
   const k=e.keyCode;
   if(k===90){s.active().undo();return true;}          // Z: deshacer nativo
   if(k===88){s.active().redo();return true;}          // X: rehacer nativo

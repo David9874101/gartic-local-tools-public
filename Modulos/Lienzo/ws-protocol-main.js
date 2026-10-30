@@ -55,7 +55,7 @@
   });publish();return true;
  }
 
- function status(){ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,roundSource,scheduler:{...sched,...schedStats,queued,pendingEstimateMs:queued*sched.spacingMs},resync:{...resync,intended:intended.size},openSockets:[...sockets].filter(s=>s.readyState===1).length,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
+ function status(){ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,roundSource,ready:{...readyState,queued},scheduler:{...sched,...schedStats,queued,pendingEstimateMs:queued*sched.spacingMs},resync:{...resync,intended:intended.size},openSockets:[...sockets].filter(s=>s.readyState===1).length,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
  function publish(){document.dispatchEvent(new CustomEvent('glt:protocol-status',{detail:status()}));}
  function onOutbound(ws,raw){const parsed=parseFrame(raw);if(!parsed){if(typeof raw==='string'&&raw.includes('['))invalidFrames++;return;}
   if(!/^wss?:/.test(ws.url))return;
@@ -79,6 +79,10 @@
  // Estado del juego que envía el servidor por el mismo evento con que el cliente dibuja (42[2,<código>,{…turnNum…}]).
  // Permite activar GLT sin un punto nativo de calibración y sin fabricar nada: canal y turno son los del servidor.
  let serverTurn=null,outboundSeen=false,gameSocket=null,roundSource=null;
+ // «Listo» (bundle: botón de dibujo → emit(ili=15, true|false) por el evento 2; sin datos del dibujo). El cliente nativo
+ // lo deshabilita mientras su propia lista de trazos está vacía, y no ve los trazos GLT. GLT lo envía SOLO a petición del
+ // usuario, con el mismo formato, en la cola (tras todos los trazos pendientes) y en el turno y socket de la ronda.
+ const READY_CODE=15;const readyState={value:false,requested:0,sent:0,lastSentAt:0,turn:null,lastAck:null,lastError:''};
  // Lo que el servidor debería tener de GLT en este turno (último v de cada id, en orden, y si está deshecho). Se anota
  // aunque el socket esté caído, para recuperar tras reconectar lo que no llegó. Solo datos del propio usuario.
  const intended=new Map(),droppedGroups=new Set();let intendedTurn=null,pendingResync=null;const resync={state:'idle',checks:0,missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null};
@@ -117,9 +121,10 @@
   else{// Socket del juego reconectado: el canal pasa al socket abierto que recibe el estado del servidor.
    if(selected?.readyState!==1&&sock&&sock!==selected)switchSocket(sock);
    if(Number.isInteger(ut)&&observed.turn!==ut){changeTurn(ut);observed={...observed,turn:ut};}}}
- function changeTurn(turn){if(observed&&observed.turn!==turn){sendEpoch++;remoteGroups.clear();live.clear();intended.clear();droppedGroups.clear();pendingResync=null;awaitingResync=null;Object.assign(resync,{state:'idle',missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null});nextId=100000+Math.floor(Math.random()*100000);}}
+ function changeTurn(turn){if(observed&&observed.turn!==turn){readyState.value=false;readyState.turn=null;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();droppedGroups.clear();pendingResync=null;awaitingResync=null;Object.assign(resync,{state:'idle',missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null});nextId=100000+Math.floor(Math.random()*100000);}}
  const findTurn=(o,d)=>{if(!o||typeof o!=='object'||d>3)return undefined;if(Number.isInteger(o.turnNum))return o.turnNum;for(const v of Object.values(o)){const r=findTurn(v,d+1);if(r!==undefined)return r;}return undefined;};
  function learnServerState(ws,raw){if(typeof raw!=='string'||!/^4[25]/.test(raw))return;gameSocket=ws;
+  if(raw.startsWith('42[2,'+READY_CODE+',')){try{const d=JSON.parse(raw.slice(2))[2];readyState.lastAck={at:Date.now(),ready:d&&typeof d==='object'?d.ready??null:d};publish();}catch{}}
   const at=raw.indexOf('[');if(at<2||at>24||!raw.includes('"turnNum"'))return;let data;try{data=JSON.parse(raw.slice(at));}catch{return;}if(!Array.isArray(data)||data[0]!==2)return;
   const turn=findTurn(data,0);if(!Number.isInteger(turn))return;serverTurn=turn;
   if(!observed){selected=ws;roundSource='servidor';observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};if(intended.size&&turn===intendedTurn){awaitingResync=ws;resyncLog('socket nuevo tras cierre, mismo turno '+turn+'; '+intended.size+' trazos GLT en el registro');}else if(intended.size){intended.clear();}}
@@ -299,6 +304,13 @@
   if(op.kind==='cancel-pending'){if(Number.isInteger(op.actionId))cancelledActions.add(op.actionId);if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.add(op.sourceStrokeId);if(cancelledActions.size>2000||cancelledStrokes.size>2000){cancelledActions.clear();cancelledStrokes.clear();}publish();return true;}
   // Configuración del planificador (laboratorio y ajustes): solo interruptores de consolidación y separaciones iguales o
   // mayores que las mínimas actuales; nunca se acepta un envío más rápido.
+  if(op.kind==='ready'){const value=!!op.value;readyState.requested++;readyState.lastError='';ensureRoundContext();
+   const ut=urlTurn();if(!observed||!selected||selected.readyState!==1||!Number.isInteger(observed.turn)||(Number.isInteger(ut)&&ut!==observed.turn)||!/^\/draw\/?$/.test(globalThis.location?.pathname||'')){readyState.lastError='sin ronda de dibujo activa';publish();return false;}
+   const socket=selected,turn=observed.turn,prefix=observed.prefix,event=observed.packet[0],epoch=sendEpoch;
+   queue=queue.catch(()=>{}).then(()=>{if(socket!==selected||socket.readyState!==1||observed?.turn!==turn||epoch!==sendEpoch){readyState.lastError='turno o conexión cambiaron antes de enviar «listo»';publish();return;}
+    try{Native.prototype.send.call(socket,prefix+JSON.stringify([event,READY_CODE,value]));readyState.value=value;readyState.sent++;readyState.lastSentAt=Date.now();readyState.turn=turn;readyState.lastError='';sent++;}
+    catch(err){readyState.lastError=String(err?.message||err);}publish();});
+   return true;}
   if(op.kind==='scheduler'){if(typeof op.coalesce==='boolean')sched.coalesce=op.coalesce;if(typeof op.mergeCreate==='boolean')sched.mergeCreate=op.mergeCreate;
    if(Number.isFinite(op.spacingMs))sched.spacingMs=Math.max(135,op.spacingMs);if(Number.isFinite(op.fillSpacingMs))sched.fillSpacingMs=Math.max(1400,op.fillSpacingMs);publish();return true;}
   if(op.kind==='enable'){if(!op.value)sendEpoch++;else ensureRoundContext();enabled=!!op.value&&!!observed&&selected?.readyState===1;if(enabled&&pendingResync&&observed.turn===intendedTurn){const l=pendingResync;pendingResync=null;resyncWith(l);}else if(!op.value)pendingResync=null;if(!enabled&&op.value)fail('Primero dibuja una línea directamente en Gartic');else publish();return enabled;}
