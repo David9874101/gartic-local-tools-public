@@ -6,6 +6,11 @@
 (()=>{'use strict';
  const STORE='gltNativeCanvas';
  const THICKNESS=[4,12,20,28,36];
+ // Grosores finos de GLT (px del lienzo de juego), no lineales: pasos de 0,5 px abajo y de 4 px arriba; incluyen los
+ // cinco nativos. Mínimo 1: por debajo el trazo sale discontinuo y semitransparente (results/brush-sizes/thin-strokes.json:
+ // a 0,2–0,5 px cubre 794 de 1187 columnas), un trazo que los demás no verían. Máximo 36, el nativo. El borrador, como en
+ // Gartic, usa el doble del grosor elegido.
+ const SIZES=[1,1.5,2,2.5,3,4,5,6,7,8,10,12,14,16,18,20,24,28,32,36],SIZE_MIN=1,SIZE_MAX=36;
  const GAME_SIZES=['1516x848','848x848','1272x848'];
  const ICONS={pen:'brush',ers:'eraser',fil:'fill',dropper:'picker',lin:3,reb:4,ellb:5,rec:6,ell:7};
  const UNSUPPORTED={note:'Notas'};
@@ -154,7 +159,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // Se desvían al historial único de GLT (una operación por clic).
   on(document,'click',e=>{const b=e.target?.closest?.('.tools .tool.undo,.tools .tool.redo');if(!b||own(b)||state!=='ACTIVE')return;e.preventDefault();e.stopImmediatePropagation();if(ready.mine||ready.pending){say('Estás listo: pulsa «Editar (GLT)» para seguir dibujando',2500);return;}b.classList.contains('undo')?cur().undo():cur().redo();},{capture:true});
   // Sincronización desde la interfaz nativa (fuente de verdad). Solo se aplica lo que cambia.
-  const sync={tool:null,thickness:null,opacity:null,color:null,forceTool:null,blocked:false};
+  const sync={tool:null,thickness:null,opacity:null,color:null,forceTool:null,blocked:false,size:null,applied:null};
   // Cuentagotas: el color muestreado es un color propio del motor (como la rueda o el historial): se marca como personalizado
   // para que el indicador nativo no siga señalando el color anterior y para que volver a esa muestra nativa la aplique.
   painter.onPick=c=>{document.documentElement.dataset.gltCustomColor=String(c).toUpperCase();};
@@ -171,9 +176,12 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
     sync.blocked=!m;if(typeof m==='number')cur().setShape(m);else if(m)cur().setTool(m);else say((UNSUPPORTED[icon]||icon)+': herramienta nativa todavía no compatible con GLT Native Canvas (no se dibuja)',4000);}
    const th=[...document.querySelectorAll('.thickness')].filter(e=>!own(e));const i=th.findIndex(e=>e.classList.contains('sel'));
    const thickness=i>=0?THICKNESS[i]??null:null;
-   if(thickness&&(thickness!==sync.thickness||cur()._syncedTool!==cur().tool)){sync.thickness=thickness;cur()._syncedTool=cur().tool;
+   // Un grosor fino de GLT (sync.size) manda hasta que el grosor nativo cambia a otro valor.
+   if(thickness!==sync.thickness){if(sync.thickness!==null&&thickness!==null&&sync.size!==null&&thickness!==sync.size)setFineSize(null,false);sync.thickness=thickness;}
+   const base=sync.size??thickness;
+   if(base&&(base!==sync.applied||cur()._syncedTool!==cur().tool)){sync.applied=base;cur()._syncedTool=cur().tool;
     // El cliente nativo envía el borrador con el doble del grosor seleccionado (bundle: case c50: l=2*i).
-    cur().setSize(cur().tool==='eraser'?thickness*2:thickness);}
+    cur().setSize(cur().tool==='eraser'?base*2:base);}
    const range=document.querySelector('.bxopacity input[type=range]');const op=range?Number(range.value):NaN;
    if(Number.isFinite(op)&&op!==sync.opacity){sync.opacity=op;cur().setOpacity(Math.max(1,Math.min(10,op))/10);}
    // Solo la paleta nativa (no las muestras propias del historial). Un cambio nativo anula el color personalizado.
@@ -184,6 +192,17 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    const col=ci&&/^#[0-9a-f]{6}$/i.test(ci.value)?ci.value.toUpperCase():c&&!own(c)?hex(getComputedStyle(c).backgroundColor):null;
    if(col&&col!==sync.color){const first=sync.color===null;sync.color=col;if(!first||!document.documentElement.dataset.gltCustomColor){cur().setColor(col);delete document.documentElement.dataset.gltCustomColor;}}
   }
+  // Grosor fino: si coincide con uno nativo se pulsa ese botón (Gartic lo marca); si no, html[data-glt-custom-size] indica
+  // que el botón nativo marcado no es el grosor activo. Pulsar de verdad un grosor nativo vuelve a dejar mandar a Gartic.
+  function setFineSize(v,apply=true){const d=document.documentElement.dataset;
+   if(v===null){sync.size=null;delete d.gltCustomSize;}
+   else{v=Math.max(SIZE_MIN,Math.min(SIZE_MAX,Math.round(Number(v)*10)/10));if(!Number.isFinite(v))return null;sync.size=v;
+    const k=THICKNESS.indexOf(v),el=k>=0?[...document.querySelectorAll('.thickness')].filter(e=>!own(e))[k]:null;
+    if(el){delete d.gltCustomSize;if(!el.classList.contains('sel'))el.click();}else d.gltCustomSize=String(v);}
+   if(apply)applySync();return sync.size;}
+  const fineSize=()=>sync.size??sync.thickness;
+  const stepSize=dir=>{const now=fineSize()??SIZES[0];const next=dir<0?[...SIZES].reverse().find(x=>x<now-1e-6):SIZES.find(x=>x>now+1e-6);return setFineSize(next??now);};
+  on(document,'click',e=>{const b=e.target?.closest?.('.thickness');if(!b||own(b)||!e.isTrusted||sync.size===null)return;setFineSize(null,false);setTimeout(applySync,30);},{capture:true});
   // Alineación por frame: sigue resize, scroll, zoom del navegador, DevTools y pantalla completa sin depender de eventos.
   let controlsCheck=null,last='',raf=0,frame=0,mountTurn=null,resyncSeen=proto()?.status?.()?.resync?.checks??0;
   const step=()=>{if(!main.isConnected||main.closest('.ready')){release('ronda terminada');return false;}
@@ -206,15 +225,17 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   const ro=new ResizeObserver(()=>{last='';align.step?.();});ro.observe(main);ro.observe(container);on(window,'resize',()=>{last='';align.step?.();});
   align.step=step;align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
-  const s={host,surface,painter,viewport,sync,applySync,say,features:[],active:cur,imports,importNative,ready,syncReady,
-   dispose(){unmountControls();ctl.abort();cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;
+  const s={host,surface,painter,viewport,sync,applySync,say,stepSize,setFineSize,features:[],active:cur,imports,importNative,ready,syncReady,
+   dispose(){unmountControls();ctl.abort();cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;delete document.documentElement.dataset.gltCustomSize;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
   s.api={host,stage,surface,preview,painter,viewport,say,get signal(){return ctl.signal;},W,H,own,applySync,addToolButton,
    // Color elegido fuera de la paleta nativa (historial, rueda): se aplica al motor; la paleta nativa vuelve a mandar en su próximo cambio.
    setColor(c){if(!/^#[0-9a-f]{6}$/i.test(c))return;cur().setColor(c.toUpperCase());document.documentElement.dataset.gltCustomColor=c.toUpperCase();},
    getColor(){return cur().color;},
+   // Grosor fino (1–36 px; el borrador dibuja el doble). sizes: la escala de pasos.
+   sizes:SIZES,setBrushSize:v=>setFineSize(v),getBrushSize:fineSize,stepBrushSize:stepSize,
    get activePainter(){return cur();},
-   setInputTarget(c){inputTarget=c||surface;},setActivePainter(p){activeP=p||painter;Object.assign(sync,{tool:null,thickness:null,opacity:null,color:null});applySync();const cc=document.documentElement.dataset.gltCustomColor;if(cc)activeP.setColor(cc);}};
+   setInputTarget(c){inputTarget=c||surface;},setActivePainter(p){activeP=p||painter;Object.assign(sync,{tool:null,thickness:null,opacity:null,color:null,applied:null});applySync();const cc=document.documentElement.dataset.gltCustomColor;if(cc)activeP.setColor(cc);}};
   const anchorNodes=()=>({tools:[...document.querySelectorAll('.tools')].find(e=>!own(e)&&e.querySelector('.tool:not(.glt-extra)'))||null,
    list:document.querySelector('.colors .colorslist:not([data-glt-recent])'),bottom:nativeReadyBtn()?.closest('.content-button')||null});
   const mountControls=()=>{mountCore();for(const f of features)mountFeature(s,f);anchors=anchorNodes();};
@@ -262,8 +283,9 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   if(action==='lasso'){p.setTool('lasso');s.sync.forceTool='lasso';return true;}
   if(action==='undo')return p.undo();if(action==='redo')return p.redo();
   const th=[...document.querySelectorAll('.thickness')].filter(e=>!own(e));const cur=th.findIndex(e=>e.classList.contains('sel'));
-  if(/^size[1-5]$/.test(action)){const el=th[Number(action.at(-1))-1];if(!el)return false;el.click();setTimeout(s.applySync,30);return true;}
-  if(action==='smaller'||action==='larger'){const el=th[Math.max(0,Math.min(th.length-1,(cur<0?1:cur)+(action==='smaller'?-1:1)))];if(!el)return false;el.click();setTimeout(s.applySync,30);return true;}
+  // Grosor 1–5: los cinco nativos. Disminuir/Aumentar: la escala fina de GLT (también para TourBox, que envía teclas).
+  if(/^size[1-5]$/.test(action)){if(!th[Number(action.at(-1))-1])return false;s.setFineSize(THICKNESS[Number(action.at(-1))-1]);return true;}
+  if(action==='smaller'||action==='larger'){if(cur<0&&s.sync.size===null)return false;s.stepSize(action==='smaller'?-1:1);return true;}
   if(action==='rotateLeft'){s.viewport.rotate(-15);return true;}if(action==='rotateRight'){s.viewport.rotate(15);return true;}if(action==='resetView'){s.viewport.reset();return true;}
   // Acciones registradas por funciones complementarias (p. ej. el selector de color flotante); solo con la sesión activa.
   const h=actions.get(action);return h?h(s.api)===true:false;}

@@ -56,7 +56,7 @@ class Painter {
  commitShape(a,b){this.drawShapePreview();if(a.x===b.x&&a.y===b.y)return false;this.beginChange();this.paintShape(this.ctx,a,b,this.opacity);
   if(this.commitChange())this.px()?.record({type:'shape',tool:this.shapeKind,color:this.color,opacity:this.opacity,size:this.size,points:[[a.x,a.y],[b.x,b.y]]});return true;}
  setTool(tool){if(!['brush','eraser','picker','fill','lasso'].includes(tool))return false;this.finishActive(false);this.tool=tool;this.notify();return true;}
- setSize(value){this.size=Math.max(.2,Math.min(300,Math.round(value*5)/5));this.notify();}
+ setSize(value){this.size=Math.max(.2,Math.min(300,Math.round(value*10)/10));this.notify();}
  setColor(value){if(!/^#[0-9a-f]{6}$/i.test(value))return;this.color=value;this.notify();}
  setOpacity(value){const n=Number(value);if(!Number.isFinite(n))return;this.opacity=Math.max(0,Math.min(1,n));this.notify();}
  pos(e){const p=this.viewport?this.viewport.toCanvas(e.clientX,e.clientY):{x:e.offsetX,y:e.offsetY};return {x:Math.max(0,Math.min(this.canvas.width-1,p.x)),y:Math.max(0,Math.min(this.canvas.height-1,p.y))};}

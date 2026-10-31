@@ -12,7 +12,11 @@
   '.glt-colors-head>span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.glt-palette-sets{width:18px;height:18px;padding:0;border:0;border-radius:4px;cursor:pointer;flex:none;font:13px/18px sans-serif;color:var(--glt-text,#fff9ed);background:var(--glt-surface,#47376f)}'+
   '.glt-colors-extra .glt-colors-sep{margin:3px 0}'+
   '.glt-wheel{display:flex;flex-direction:column;align-items:center;width:100%;box-sizing:border-box;padding:2px 0}'+
-  'html[data-glt-custom-color] .colors .colorslist:not([data-glt-recent]) .color.sel{box-shadow:none!important}';
+  'html[data-glt-custom-color] .colors .colorslist:not([data-glt-recent]) .color.sel{box-shadow:none!important}'+
+  '.glt-size{display:inline-flex;align-items:center;gap:2px;margin:0 6px;padding:2px;border-radius:8px;vertical-align:middle;background:var(--glt-surface,#47306b);color:var(--glt-text,#fff9ed);font:12px/1 sans-serif;user-select:none}'+
+  '.glt-size button{width:20px;height:20px;padding:0;border:0;border-radius:6px;cursor:pointer;font:15px/20px sans-serif;color:inherit;background:var(--glt-bar,rgba(255,255,255,.12))}'+
+  '.glt-size output{min-width:34px;text-align:center}'+
+  'html[data-glt-custom-size] .thickness.sel{filter:grayscale(1) opacity(.45)}';
  function ensureStyle(on){let s=document.getElementById('glt-native-extras-style');if(on&&!s){s=document.createElement('style');s.id='glt-native-extras-style';s.textContent=CSS;document.head.append(s);}else if(!on)s?.remove();}
  let settings={...DEFAULTS};
  const save=()=>{try{chrome.storage.local.set({[STORE]:settings});}catch{}};
@@ -61,6 +65,22 @@
  // Si esa muestra nativa ya estaba seleccionada (con un color personalizado activo encima), pulsarla no cambia nada en
  // Gartic: el motor toma el color directamente y se vuelve a mostrar el indicador nativo.
  function chooseColor(api,c){const n=nativeSwatches().find(s=>toHex(getComputedStyle(s).backgroundColor)===c);if(n){if(n.classList.contains('sel')){api.setColor(c);delete document.documentElement.dataset.gltCustomColor;return;}n.click();setTimeout(api.applySync,30);return;}api.setColor(c);}
+ // Grosor fino junto a los grosores nativos: «− valor +» y rueda del ratón encima. El valor es el diámetro que se dibuja
+ // (el borrador muestra el doble, como lo envía Gartic). React puede volver a montar la barra: se reinserta sin duplicar.
+ NC.registerFeature({id:'sizes',mount(api){
+  if(!api.stepBrushSize)return null;
+  const box=document.createElement('span');box.className='glt-size';box.title='Grosor fino (GLT): 1–36 px · [ y ] lo cambian · rueda del ratón encima';
+  const mk=(t,dir)=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.setAttribute('aria-label',dir<0?'Disminuir grosor':'Aumentar grosor');
+   b.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();api.stepBrushSize(dir);show();},{signal:api.signal});return b;};
+  const out=document.createElement('output');box.append(mk('−',-1),out,mk('+',1));
+  box.addEventListener('wheel',e=>{e.preventDefault();api.stepBrushSize(e.deltaY>0?-1:1);show();},{passive:false,signal:api.signal});
+  const show=()=>{const p=api.activePainter;const v=p?.size;const t=Number.isFinite(v)?String(v).replace('.',',')+' px':'';if(out.textContent!==t)out.textContent=t;};
+  const place=()=>{const th=[...document.querySelectorAll('.thickness')].filter(e=>!e.closest('#glt-native-canvas'));const last=th.at(-1);
+   if(last&&(box.previousElementSibling!==last||!box.isConnected))last.after(box);show();};
+  // El valor se refresca cada 100 ms (atajos, herramienta, grosor nativo); la reinserción, cada 300 ms.
+  let tick=0;place();const timer=setInterval(()=>{if(++tick%3===0)place();else show();},100);
+  return()=>{clearInterval(timer);box.remove();};}});
+
  NC.registerFeature({id:'colors',mount(api){
   const list=nativeList();if(!list)return null;const box=list.parentElement,ref=list.querySelector('.color');if(!ref)return null;
   const unsub=window.GLTCanvasProxy?.subscribe?.((n,item)=>{if(item&&['stroke:start','lasso','fill','shape'].includes(item.type)&&item.tool!=='eraser')pushRecent(item.color);});
