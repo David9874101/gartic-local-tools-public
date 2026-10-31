@@ -19,6 +19,7 @@
  const SVG={
   lasso:'<path d="M12 4c5 0 8 2.2 8 5s-3 5-8 5-8-2.2-8-5 3-5 8-5z" stroke-dasharray="3 2"/><path d="M8 13.5c-1 1.5-.5 3.5 1.5 4l-1 2.5"/>',
   rotl:'<path d="M5 9a7 7 0 1 1 1.5 7.5"/><path d="M5 4v5h5"/>',
+  picker:'<path d="M17 3.5l3.5 3.5-2.5 2.5-1-1-7.5 7.5-3.5 1 1-3.5 7.5-7.5-1-1z"/><path d="M4 20l2-2"/>',
   rotr:'<path d="M19 9a7 7 0 1 0-1.5 7.5"/><path d="M19 4v5h-5"/>',
   fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><circle cx="12" cy="12" r="2"/>',
   grid:'<path d="M4 4h16v16H4zM9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/>',
@@ -99,8 +100,12 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   const viewport=makeViewport(stage,surface);viewport.isOpen=()=>state==='ACTIVE';painter.viewport=viewport;
   // Controles propios de la interfaz (grupo de herramientas, funciones y «Listo»): se reinstalan si React sustituye sus
   // nodos de anclaje, sin tocar el dibujo. Cada montaje tiene su propia señal: al reinstalar no se duplican handlers.
-  let ctl=new AbortController(),lassoBtn=null,anchors=null,controlsRemounts=0;
+  let ctl=new AbortController(),lassoBtn=null,pickerBtn=null,anchors=null,controlsRemounts=0;
+  // Cuentagotas propio solo cuando Gartic no tiene el suyo (en su modo normal el botón no existe; solo aparece en el modo
+  // con «fillBlock», como la animación, en lugar de la cubeta).
+  const nativeDropper=()=>[...document.querySelectorAll('.tools .tool.dropper')].find(e=>!own(e)&&!e.classList.contains('glt-extra'))||null;
   const mountCore=()=>{lassoBtn=addToolButton('lasso','Lazo con relleno (GLT)',()=>{cur().setTool('lasso');sync.forceTool='lasso';});
+   pickerBtn=nativeDropper()?null:addToolButton('picker','Cuentagotas (GLT) · I · Esc cancela',()=>startPicker());if(pickerBtn)pickerBtn.dataset.gltTool='picker';
   addToolButton('rotl','Girar 15° a la izquierda',()=>viewport.rotate(-15));addToolButton('rotr','Girar 15° a la derecha',()=>viewport.rotate(15));addToolButton('fit','Restablecer vista (100 %, 0°)',()=>viewport.reset());};
   const say=(msg,ms=2500)=>{notice.textContent=msg;notice.hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>notice.hidden=true,ms);};
   // «Listo» GLT. Gartic deshabilita su botón mientras su propia lista de trazos está vacía (bundle: disabled=!s.length) y no
@@ -180,7 +185,26 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   const touch=e=>{if(e.isTrusted&&e.target?.closest?.('.colors')&&!e.target.closest('.glt-colors-extra,.glt-wheel')&&!own(e.target))sync.touched=performance.now();};
   for(const t of ['pointerdown','input','change','keydown'])on(document,t,touch,{capture:true});
   // Cuentagotas: el color muestreado pasa a ser el color activo y se refleja en el selector nativo como cualquier otro.
-  painter.onPick=c=>reflectColor(String(c).toUpperCase());
+  // Cuentagotas: muestrea lo que se ve en el lienzo GLT (el lienzo de Gartic no contiene lo dibujado con GLT, así que su
+  // cuentagotas nativo tomaría un color equivocado). El color se entrega por el selector nativo, como cualquier otro, y
+  // después se vuelve a la herramienta anterior (la nativa si se usó el botón de Gartic) sin tocar grosor ni opacidad.
+  // Sin botón nativo, la herramienta se fija con forceTool para que la sincronización con la herramienta nativa (que
+  // sigue siendo el pincel) no la deshaga: esa era la causa del fallo en Gartic real.
+  let picking=null;
+  const nativeIcon=()=>{const sel=document.querySelector('.tools .tool.sel');if(!sel||own(sel)||sel.classList.contains('glt-extra'))return null;for(const k of Object.keys(ICONS))if(sel.classList.contains(k))return k;return null;};
+  const clickTool=icon=>{const b=[...document.querySelectorAll('.tools .tool.'+icon)].find(e=>!own(e)&&!e.classList.contains('glt-extra'));if(!b)return false;b.click();return true;};
+  function startPicker(){const p=cur();if(p.tool==='picker')return true;
+   picking={tool:p.tool,shape:p.shapeKind,force:sync.forceTool,native:nativeIcon()};
+   const nb=nativeDropper();if(nb){nb.click();sync.tool=null;setTimeout(applySync,30);}else{p.setTool('picker');sync.forceTool='picker';}
+   return true;}
+  function endPicker(){const k=picking;picking=null;if(!k)return;const p=cur();
+   if(nativeIcon()==='dropper'&&k.native&&k.native!=='dropper'&&clickTool(k.native)){sync.tool=null;setTimeout(applySync,30);return;}
+   sync.forceTool=k.force==='lasso'?'lasso':null;if(k.tool==='shape')p.setShape(k.shape);else p.setTool(k.tool&&k.tool!=='picker'?k.tool:'brush');}
+  painter.onPick=c=>{reflectColor(String(c).toUpperCase());endPicker();};
+  // Esc cancela el cuentagotas; pulsar de verdad otra herramienta nativa también lo termina.
+  on(document,'keydown',e=>{if(e.key!=='Escape'||!picking||cur().tool!=='picker')return;e.preventDefault();e.stopImmediatePropagation();endPicker();},{capture:true});
+  on(document,'click',e=>{const b=e.target?.closest?.('.tools .tool');if(!b||!e.isTrusted||!picking||own(b)||b.classList.contains('glt-extra')||b.classList.contains('dropper'))return;
+   picking=null;sync.forceTool=null;sync.tool=null;setTimeout(applySync,30);},{capture:true});
   // Muestra nativa que ya estaba seleccionada: pulsarla no cambia nada en Gartic (ni su input ni su clase), así que el motor
   // conservaría el color personalizado. Se aplica aquí, antes de que Gartic procese el clic.
   on(document,'click',e=>{const sw=e.target?.closest?.('.colors .colorslist:not([data-glt-recent]) .color');if(!sw||own(sw)||state!=='ACTIVE'||!sw.classList.contains('sel')||!document.documentElement.dataset.gltCustomColor)return;
@@ -190,6 +214,8 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   const nativeTool=()=>{const sel=document.querySelector('.tools .tool.sel');if(!sel||own(sel))return null;for(const k of [...Object.keys(ICONS),...Object.keys(UNSUPPORTED)])if(sel.classList.contains(k))return k;return null;};
   function applySync(){
    const icon=nativeTool();
+   // Botón nativo de cuentagotas pulsado directamente: se recuerda la herramienta a la que volver.
+   if(icon==='dropper'&&sync.tool&&sync.tool!=='dropper'&&!picking)picking={tool:cur().tool,shape:cur().shapeKind,force:sync.forceTool,native:sync.tool};
    if(icon&&icon!==sync.tool){sync.tool=icon;sync.forceTool=null;const m=ICONS[icon];
     sync.blocked=!m;if(typeof m==='number')cur().setShape(m);else if(m)cur().setTool(m);else say((UNSUPPORTED[icon]||icon)+': herramienta nativa todavía no compatible con GLT Native Canvas (no se dibuja)',4000);}
    const th=[...document.querySelectorAll('.thickness')].filter(e=>!own(e));const i=th.findIndex(e=>e.classList.contains('sel'));
@@ -243,12 +269,12 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
     // Aviso tras reconectar: qué se recuperó del turno o por qué no se pudo (lo decide ws-protocol-main).
     const rs=proto()?.status?.()?.resync;if(rs&&rs.checks!==resyncSeen&&rs.state!=='pending'){resyncSeen=rs.checks;say(rs.state==='skipped'?'Reconectado: no se pudo restaurar automáticamente ('+rs.lastReason+')':rs.resent||rs.undoResent?'Reconectado: '+(rs.resent+rs.undoResent)+' operación(es) reenviadas al servidor':'Reconectado: el servidor ya tenía todo el dibujo',5000);}}
    if(!reference.hidden&&reference.style.transform!==surface.style.transform)Object.assign(reference.style,{transform:surface.style.transform,left:surface.style.left,top:surface.style.top});
-   if(++frame%6===0){const tn=proto()?.status?.()?.turn;if(Number.isInteger(tn)){if(mountTurn===null)mountTurn=tn;else if(tn!==mountTurn){release('ronda nueva');return;}}applySync();lassoBtn?.classList.toggle('sel',cur().tool==='lasso');}zoomLabel.textContent=viewport.percent!==100||viewport.rotation?`${viewport.percent}%${viewport.rotation?' · '+viewport.rotation+'°':''}`:'';};
+   if(++frame%6===0){const tn=proto()?.status?.()?.turn;if(Number.isInteger(tn)){if(mountTurn===null)mountTurn=tn;else if(tn!==mountTurn){release('ronda nueva');return;}}applySync();lassoBtn?.classList.toggle('sel',cur().tool==='lasso');pickerBtn?.classList.toggle('sel',cur().tool==='picker');}zoomLabel.textContent=viewport.percent!==100||viewport.rotation?`${viewport.percent}%${viewport.rotation?' · '+viewport.rotation+'°':''}`:'';};
   // Además del bucle por frame (que el navegador pausa con la pestaña oculta), se realinea ante cambios de tamaño.
   const ro=new ResizeObserver(()=>{last='';align.step?.();});ro.observe(main);ro.observe(container);on(window,'resize',()=>{last='';align.step?.();});
   align.step=step;align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
-  const s={host,surface,painter,viewport,sync,colorSync,nativeInput,applySync,say,stepSize,setFineSize,features:[],active:cur,imports,importNative,ready,syncReady,
+  const s={host,surface,painter,viewport,sync,startPicker,colorSync,nativeInput,applySync,say,stepSize,setFineSize,features:[],active:cur,imports,importNative,ready,syncReady,
    dispose(){unmountControls();ctl.abort();cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;delete document.documentElement.dataset.gltCustomSize;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
   s.api={host,stage,surface,preview,painter,viewport,say,get signal(){return ctl.signal;},W,H,own,applySync,addToolButton,
@@ -264,7 +290,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   const anchorNodes=()=>({tools:[...document.querySelectorAll('.tools')].find(e=>!own(e)&&e.querySelector('.tool:not(.glt-extra)'))||null,
    list:document.querySelector('.colors .colorslist:not([data-glt-recent])'),bottom:nativeReadyBtn()?.closest('.content-button')||null});
   const mountControls=()=>{mountCore();for(const f of features)mountFeature(s,f);anchors=anchorNodes();};
-  const unmountControls=()=>{for(const off of s.features.splice(0))try{off();}catch{}group?.remove();group=null;lassoBtn=null;
+  const unmountControls=()=>{for(const off of s.features.splice(0))try{off();}catch{}group?.remove();group=null;lassoBtn=null;pickerBtn=null;
    ready.wrap?.remove();if(ready.cont)ready.cont.style.visibility='';ready.wrap=ready.btn=ready.cont=null;ctl.abort();ctl=new AbortController();};
   // ¿React sustituyó algún nodo de anclaje (o apareció uno que faltaba)? Solo entonces se reinstalan los controles.
   s.checkControls=()=>{const now=anchorNodes(),lost=group&&!group.isConnected;
@@ -304,6 +330,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
  // Acciones de canvas-shortcuts.js: herramientas y grosores se aplican pulsando el control nativo (un único estado).
  function execute(action){const s=session;if(!s||state!=='ACTIVE')return false;const p=s.active();
   const tools={brush:'.tools .tool.pen',eraser:'.tools .tool.ers',fill:'.tools .tool.fil',picker:'.tools .tool.dropper'};
+  if(action==='picker')return s.startPicker();
   if(tools[action]){if(!clickNative(tools[action]))p.setTool(action);s.sync.tool=null;setTimeout(s.applySync,30);return true;}
   if(action==='lasso'){p.setTool('lasso');s.sync.forceTool='lasso';return true;}
   if(action==='undo')return p.undo();if(action==='redo')return p.redo();
