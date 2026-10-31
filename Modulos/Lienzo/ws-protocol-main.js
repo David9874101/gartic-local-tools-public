@@ -35,7 +35,9 @@
   let entry=group.strokes.get(v[1]);if(!entry){entry={id:v[1],tool:v[0],first:null,last:null,segments:[],written:false,undone:false};group.strokes.set(v[1],entry);}
   if(d===1)entry.first=v.slice();if(d===3){entry.segments.push(v.slice());}if(d===3||d===1)entry.last=v.slice();entry.written=true;
  }
- function nativeHistory(op){const actionKey=Number.isInteger(op.actionId)?'a:'+op.actionId:null;const strokeKey=Number.isInteger(op.sourceStrokeId)?'s:'+op.sourceStrokeId:null;const key=(actionKey&&remoteGroups.has(actionKey)?actionKey:null)||(strokeKey&&remoteGroups.has(strokeKey)?strokeKey:null)||actionKey||strokeKey;if(!key)return false;
+ // Clave del grupo: la que ya conoce MAIN (escrito o descartado de la cola). Un trazo en vivo se agrupa por su id (s:N); el
+ // historial llega con actionId (a:N): si sus paquetes se descartaron antes de salir, el rehacer debe encontrar s:N (T2).
+ function nativeHistory(op){const actionKey=Number.isInteger(op.actionId)?'a:'+op.actionId:null;const strokeKey=Number.isInteger(op.sourceStrokeId)?'s:'+op.sourceStrokeId:null;const known=k=>remoteGroups.has(k)||droppedGroups.has(k);const key=(actionKey&&known(actionKey)?actionKey:null)||(strokeKey&&known(strokeKey)?strokeKey:null)||actionKey||strokeKey;if(!key)return false;
   const undo=op.kind==='remote-undo';const group=remoteGroups.get(key);intendHistory(key,undo);
   // Rehacer pedido con los paquetes aún en cola: se retira la cancelación ya, antes de que la cola los descarte.
   if(!undo){if(Number.isInteger(op.actionId))cancelledActions.delete(op.actionId);if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.delete(op.sourceStrokeId);}if(undo){historyAudit.undoRequested++;if(Number.isInteger(op.actionId))cancelledActions.add(op.actionId);if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.add(op.sourceStrokeId);}else historyAudit.redoRequested++;
@@ -159,7 +161,10 @@
   if(ws===awaitingResync&&ws===selected&&observed?.turn===turn){awaitingResync=null;const list=findDraw(data,0);if(!Array.isArray(list)){resync.state='skipped';resync.lastReason='reconexión sin lista de trazos del servidor';}else if(enabled)resyncWith(list);else{pendingResync=list;resync.state='pending';}}
   publish();}
  class TrackedWebSocket extends Native{
-  constructor(...args){super(...args);sockets.add(this);this.addEventListener('message',e=>{if(typeof e.data!=='string')return;learnServerState(this,e.data);const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
+  constructor(...args){super(...args);sockets.add(this);
+   // El estado (socketOpen) se publica al cerrarse o abrirse el socket, no solo con la cola: el mundo aislado pausa el dibujo
+   // mientras Gartic se reconecta (T1).
+   this.addEventListener('close',()=>publish());this.addEventListener('open',()=>publish());this.addEventListener('message',e=>{if(typeof e.data!=='string')return;learnServerState(this,e.data);const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
   send(data){onOutbound(this,data);return super.send(data)}
  }
  Object.setPrototypeOf(TrackedWebSocket,Native);window.WebSocket=TrackedWebSocket;

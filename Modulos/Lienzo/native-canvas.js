@@ -123,6 +123,15 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    readyLabel();}
   // Con «listo» enviado no se dibuja (Gartic hace lo mismo con su lienzo); tampoco con atajos de historial.
   on(host,'pointerdown',e=>{if(!ready.mine&&!ready.pending)return;e.preventDefault();e.stopImmediatePropagation();say('Estás listo: pulsa «Editar (GLT)» para seguir dibujando',2500);},{capture:true});
+  // Sin conexión con Gartic (socket cerrado durante una reconexión) no se empieza a dibujar: Gartic muestra su aviso de
+  // reconexión y bloquea su lienzo; GLT hace lo mismo en lugar de dejar trazos solo locales o reenviarlos después (T1).
+  // La sesión solo existe con un socket observado y abierto: socketOpen=false significa conexión perdida (al cerrarse,
+  // MAIN también deja de considerarlo observado, así que no se exige observed).
+  const link={offline:false};
+  const offLink=proto()?.subscribe?.(st=>{const off=st.socketOpen===false;if(off===link.offline)return;link.offline=off;host.classList.toggle('glt-native-offline',off);
+   if(off)say('Conexión con Gartic perdida: el dibujo queda en pausa hasta que se reconecte',4000);});
+  if(offLink)ctl.signal.addEventListener('abort',offLink,{once:true});
+  on(host,'pointerdown',e=>{if(!link.offline||e.target.closest?.('.glt-native-bar'))return;e.preventDefault();e.stopImmediatePropagation();say('Reconectando con Gartic: espera a que vuelva la conexión',2500);},{capture:true});
   // Lienzo original: lo que Gartic ya muestra en sus capas de juego (fondo y dibujo anterior en modos por turnos, trazos que
   // el servidor restaura tras recargar o reconectar). Ya está en el servidor: se pinta como base local, sin historial y
   // sin transmitir. Gartic no ve los trazos GLT, así que solo se reimporta mientras GLT no tenga cambios propios (el
