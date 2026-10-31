@@ -2,6 +2,15 @@
 
 Formato: una sección por versión publicada. Las versiones de prueba anteriores a 4.6.24 se documentan en [docs/changelog/](docs/changelog/README.md) (`CAMBIOS_*`, `NOVEDADES_*`, `NOTAS_*`, …).
 
+## 4.7.0 Beta 3 (local, sin publicar)
+Segunda ronda de correcciones tras las pruebas reales de la Beta 2, en `integration/glt-4.7.0-beta3` sobre la Beta 2 `5d559fd`.
+
+**Lienzo**
+- Cuentagotas: funciona en el modo normal de Gartic, que no tiene botón de cuentagotas (antes la sincronización con la herramienta nativa lo deshacía a los 30 ms). Botón propio «Cuentagotas (GLT)» cuando Gartic no tiene el suyo, `I` para activarlo y `Esc` para cancelar. Tras tomar el color vuelve a la herramienta anterior sin cambiar grosor ni opacidad.
+- Grosores de 1 a 200 px (antes 36), con pasos finos abajo y más amplios arriba. El borrador usa el doble con el mismo tope de 200.
+- Control de grosor rediseñado: ocupa el hueco de los cinco botones de grosor de Gartic (círculo con el punto del grosor, deslizador como el de la opacidad y valor) y ya no ensancha la barra. Corrige el desplazamiento del control de opacidad de la Beta 2.
+- Etiquetas discretas «Grosor», «Opacidad» y «Color», desactivables en los extras del Lienzo.
+
 ## 4.7.0 Beta 2 (local, sin publicar)
 Primera ronda de correcciones tras las pruebas reales del usuario, en `integration/glt-4.7.0-beta2` sobre la Beta `99bdbc5`.
 
