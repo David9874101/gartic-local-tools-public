@@ -44,7 +44,7 @@
   // Las capas de dibujo comparten el tamaño del juego; cursor y rejilla tienen el doble del tamaño CSS.
   const main=layers.find(c=>GAME_SIZES.includes(c.width+'x'+c.height))||layers.sort((a,b)=>b.width*b.height-a.width*a.height)[0];
   return main?{container,main,layers}:null;}
- const protocolReady=()=>{document.dispatchEvent(new Event('glt:protocol-query'));const s=proto()?.status?.();return !!(s?.observed&&s.socketOpen);};
+ const protocolReady=()=>{window.GLTProtocolChannel?.query();const s=proto()?.status?.();return !!(s?.observed&&s.socketOpen);};
 
  // GLTLabViewport reutilizado: el lienzo conserva su tamaño intrínseco y la escala base lo ajusta a la superficie nativa.
  function makeViewport(stage,surface){
@@ -219,7 +219,7 @@
   const t=surfaceTarget();if(!t){setState('WAITING','sin superficie de dibujo');return;}
   if(!protocolReady()){
    // MAIN evalúa el contexto de ronda (socket del juego + turno del servidor o de la ruta /draw?N) al publicar su estado.
-   document.dispatchEvent(new Event('glt:protocol-query'));
+   window.GLTProtocolChannel?.query();
    if(++readyTries>READY_LIMIT){readyTries=0;setState('ERROR','sin contexto de ronda (canal y turno) tras 10 s; se mantiene el lienzo original');setTimeout(schedule,2000);return;}
    setState('READY','superficie encontrada; esperando canal y turno de la ronda');setTimeout(schedule,250);return;}
   readyTries=0;

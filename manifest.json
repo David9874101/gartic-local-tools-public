@@ -15,6 +15,17 @@
         "https://garticphone.com/*"
       ],
       "js": [
+        "Modulos/Lienzo/protocol-contract.js",
+        "Modulos/Lienzo/protocol-channel.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://garticphone.com/*"
+      ],
+      "js": [
         "Modulos/Lienzo/snapshot.js",
         "Modulos/Lienzo/ws-protocol-main.js"
       ],

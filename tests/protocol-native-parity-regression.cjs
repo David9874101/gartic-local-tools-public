@@ -1,4 +1,5 @@
 'use strict';
+const { loadProtocolMain } = require('./lib/protocol-channel.cjs');
 // Regresión v4.6.24: paridad con el protocolo nativo observado (REA_FINDINGS, sesión real sin GLT).
 // 1) Rehacer = un solo d:1 idéntico al último d:3. 2) Sin d:3 final idéntico al anterior (nativo: 0 duplicados).
 // 3) Un trazo cancelado no deja un trazo parcial remoto: se retira con d:2 sobre su id.
@@ -9,10 +10,10 @@ class Socket extends Target { constructor(url) { super(); this.url = url; this.r
 const doc = new Target();
 const context = { window: { WebSocket: Socket }, document: doc, CustomEvent: Evt, Event: Evt, Date, Math, JSON, Promise, Uint8Array, Map, WeakSet, Set, Array, Number, String, Object, console, setTimeout };
 vm.createContext(context);
-vm.runInContext(fs.readFileSync(__dirname + '/../Modulos/Lienzo/ws-protocol-main.js', 'utf8'), context);
+const iso = loadProtocolMain(context);
 const ws = new context.window.WebSocket('wss://garticphone.com/socket');
 ws.send('42[2,7,{"t":0,"d":1,"v":[1,1,["#000000",5,10],30,40]}]');
-const cmd = x => doc.dispatchEvent(new Evt('glt:protocol-command', { detail: x }));
+const cmd = x => iso.command(x);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const frames = from => ws.sent.slice(from).map(x => JSON.parse(x.slice(2))[2]);
 const brush = (id, x, y) => cmd({ kind: 'start', strokeId: id, sourceStrokeId: id, tool: 'brush', color: '#171717', opacity: 1, size: 6, point: [x, y] });

@@ -1,0 +1,47 @@
+// GLT · Contrato v1 del canal del protocolo entre el mundo principal (ws-protocol-main.js) y el mundo aislado
+// (protocol-channel.js). Se carga en los dos mundos: cada uno guarda sus propias funciones al arrancar.
+// Sobre: {v:1, seq, kind, data}. seq es estrictamente creciente por sentido. Todo lo que llega del mundo principal se trata
+// como dato no confiable: se copia a objetos nuevos solo con datos planos, con límites de tamaño, y cada tipo de mensaje
+// tiene su validación. Ningún mensaje del mundo principal autoriza por sí solo una operación privilegiada.
+(()=>{'use strict';if(window.GLTProtocolContract)return;
+ const V=1,isInt=Number.isInteger,fin=Number.isFinite,isArr=Array.isArray,keys=Object.keys,protoOf=Object.getPrototypeOf,freeze=Object.freeze;
+ const optInt=x=>x===null||x===undefined||isInt(x);
+ // Copia profunda de datos planos con presupuesto. «Plano»: prototipo nulo o un Object.prototype de cualquier entorno
+ // (el clon entre mundos y los contextos vm de las pruebas tienen el suyo). Lanza si hay tipos no planos o se supera algún límite.
+ function plain(value,{nodes=20000,depth=8,str=1000,arr=2000}={}){let n=0;
+  const walk=(x,d)=>{if(++n>nodes)throw Error('demasiados nodos');if(d>depth)throw Error('demasiada profundidad');
+   if(x===null||x===undefined||typeof x==='boolean')return x??null;
+   if(typeof x==='number')return fin(x)?x:null;
+   if(typeof x==='string'){if(x.length>str)throw Error('texto demasiado largo');return x;}
+   if(isArr(x)){if(x.length>arr)throw Error('lista demasiado larga');const out=new Array(x.length);for(let i=0;i<x.length;i++)out[i]=walk(x[i],d+1);return out;}
+   if(typeof x==='object'){const p=protoOf(x);if(p!==null&&protoOf(p)!==null)throw Error('objeto no plano');const out={};for(const k of keys(x)){if(k.length>64)throw Error('clave demasiado larga');out[k]=walk(x[k],d+1);}return out;}
+   throw Error('tipo no admitido: '+typeof x);};
+  return walk(value,0);}
+ const STAGES=new Set(['scheduled','coalesced','written','cancelled','error']);
+ // Validación de lo que llega DEL MUNDO PRINCIPAL. Devuelve una copia nueva o lanza.
+ const fromMain={
+  status(d){const s=plain(d,{nodes:20000,depth:8,str:1000,arr:2000});if(!s||typeof s!=='object'||isArr(s))throw Error('estado no válido');
+   for(const k of ['observed','enabled','socketOpen'])if(typeof s[k]!=='boolean')throw Error('estado: '+k);
+   if(!optInt(s.turn)||!isInt(s.queued)||s.queued<0||!isInt(s.sent)||!isInt(s.captured))throw Error('estado: contadores');
+   if(typeof s.lastError!=='string')throw Error('estado: lastError');return s;},
+  result(d){if(!d||typeof d!=='object'||typeof d.requestId!=='string'||!/^[\w-]{1,64}$/.test(d.requestId)||typeof d.ok!=='boolean')throw Error('resultado no válido');return {requestId:d.requestId,ok:d.ok};},
+  dispatch(d){if(!d||typeof d!=='object'||!STAGES.has(d.stage)||!isInt(d.packetId)||!isInt(d.d)||!optInt(d.sourceStrokeId)||!optInt(d.actionId))throw Error('envío no válido');
+   return {stage:d.stage,d:d.d,tool:isInt(d.tool)?d.tool:null,packetId:d.packetId,sourceStrokeId:d.sourceStrokeId??null,actionId:d.actionId??null};},
+  history(d){if(!d||typeof d!=='object'||d.stage!=='written'||(d.kind!=='undo'&&d.kind!=='redo')||typeof d.key!=='string'||d.key.length>64||!isInt(d.packetId)||!optInt(d.actionId)||!optInt(d.sourceStrokeId))throw Error('historial no válido');
+   return {stage:'written',kind:d.kind,key:d.key,packetId:d.packetId,actionId:d.actionId??null,sourceStrokeId:d.sourceStrokeId??null};},
+ };
+ // Validación de cabecera de lo que llega DEL MUNDO AISLADO al principal. Los campos de cada orden los valida además
+ // command() en ws-protocol-main.js (rangos de coordenadas, tamaños, colores, límites de puntos y tramos).
+ const COMMANDS=new Set(['start','move','end','lasso','fill','shape','bootstrap','enable','ready','space','scheduler','snapshot','remote-undo','remote-redo','cancel-pending','mode']);
+ function toMain(op){if(!op||typeof op!=='object'||isArr(op)||!COMMANDS.has(op.kind))throw Error('orden no válida');
+  for(const k of ['strokeId','sourceStrokeId','actionId','expectedWritten'])if(k in op&&!optInt(op[k]))throw Error('orden: '+k);
+  if('requestId' in op&&(typeof op.requestId!=='string'||!/^[\w-]{1,64}$/.test(op.requestId)))throw Error('orden: requestId');
+  for(const k of ['points','runs'])if(k in op&&op[k]!=null&&!isArr(op[k]))throw Error('orden: '+k);
+  return op;}
+ // Sobre: versión, secuencia estrictamente creciente y tipo conocido.
+ function envelope(m,lastSeq,kinds){if(!m||typeof m!=='object'||m.v!==V||!isInt(m.seq)||m.seq<=lastSeq||!kinds.has(m.kind))throw Error('sobre no válido');return m;}
+ const contract=freeze({V,plain,fromMain:freeze(fromMain),toMain,envelope,
+  EVENTS:freeze({offer:'glt-protocol:offer',hello:'glt-protocol:hello',toMain:'glt-protocol:to-main',toIso:'glt-protocol:to-iso'}),
+  FROM_MAIN:freeze(new Set(['status','result','dispatch','history'])),TO_MAIN:freeze(new Set(['command','query']))});
+ Object.defineProperty(window,'GLTProtocolContract',{value:contract,configurable:false,writable:false,enumerable:false});
+})();

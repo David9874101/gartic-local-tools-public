@@ -1,4 +1,5 @@
 'use strict';
+const { loadProtocolMain } = require('./lib/protocol-channel.cjs');
 // Regresión v4.6.24: lazo y cubeta (Tool 8).
 // 1) El lazo usa la regla nonzero como ctx.fill(): el centro de una estrella autocruzada se rellena.
 // 2) Una cubeta del lienzo completo se transmite (antes se bloqueaba al superar el 80 %) y se puede deshacer.
@@ -9,10 +10,10 @@ class Socket extends Target { constructor(url) { super(); this.url = url; this.r
 const doc = new Target();
 const context = { window: { WebSocket: Socket }, document: doc, CustomEvent: Evt, Event: Evt, Date, Math, JSON, Promise, Uint8Array, Map, WeakSet, Set, Array, Number, String, Object, console, setTimeout };
 vm.createContext(context);
-vm.runInContext(fs.readFileSync(__dirname + '/../Modulos/Lienzo/ws-protocol-main.js', 'utf8'), context);
+const iso = loadProtocolMain(context);
 const ws = new context.window.WebSocket('wss://garticphone.com/socket');
 ws.send('42[2,7,{"t":0,"d":1,"v":[1,1,["#000000",12,10],30,40]}]');
-const cmd = x => doc.dispatchEvent(new Evt('glt:protocol-command', { detail: x }));
+const cmd = x => iso.command(x);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const frames = from => ws.sent.slice(from).map(x => JSON.parse(x.slice(2))[2]);
 const rects = v => { const out = []; for (let i = 3; i + 3 < v.length; i += 5) out.push(v.slice(i, i + 4)); return out; };

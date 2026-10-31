@@ -3,8 +3,8 @@
 const entries=[],subscribers=new Set(),statusSubscribers=new Set();const encoderStats={analyzed:0,warnings:0,errors:0,last:null};let sequence=0,strokeSequence=0,enabled=false,armed=false;const pendingOps=[];let pendingDropped=0,pendingInvalidated=false,activating=false;const MAX_PENDING=12000;let remoteDirty=false,remoteDirtyReason="";const liveStats={mirrored:0,cancelled:0,remoteUndoPending:0};const SAFETY_FILL_RATIO=.80;const safety={blockedHugeFills:0,blockedHugePixels:0,lastBlocked:null};
 const now=()=>Math.round(performance.now()*1000)/1000;
 const documentLedger=window.GLTDocument?.create?.()||null;
-document.addEventListener('glt:protocol-dispatch',e=>{documentLedger?.remote?.(e.detail);});
-document.addEventListener('glt:protocol-history',e=>{documentLedger?.historyAck?.(e.detail);});
+window.GLTProtocolChannel?.on('dispatch',d=>{documentLedger?.remote?.(d);});
+window.GLTProtocolChannel?.on('history',d=>{documentLedger?.historyAck?.(d);});
 function status(){const protocol=window.GLTStrokeProtocol?.status?.()||{};return {phase:enabled?'ready':armed?'pending':'idle',message:enabled?(remoteDirty?'En vivo · historial nativo experimental: '+remoteDirtyReason:'Proxy EN VIVO · Ctrl+Z remoto sólo cancela paquetes pendientes'):armed?`Esperando evento nativo de Gartic · ${pendingOps.length} eventos locales pendientes${pendingInvalidated?' (historial modificado: no se reproducirán)':''}`:'Proxy desactivado',enabled,connected:enabled&&!!protocol.observed,protocol,lastError:protocol.lastError||''};}
 function publish(){const s=status();for(const fn of statusSubscribers){try{fn(s)}catch{}}}
 function record(op){if(!op||typeof op.type!=='string')return false;const item={...op,sequence:++sequence,timeMs:now()};entries.push(item);if(item.type==='lasso'||item.type==='fill'){try{item.encoder=window.GLTEncoder?.analyze?.(item)||null;encoderStats.analyzed++;encoderStats.last=item.encoder;if(!item.encoder?.valid)encoderStats.errors++;else if(item.encoder.warning)encoderStats.warnings++;}catch(error){encoderStats.errors++;encoderStats.last={valid:false,reason:String(error)};}}documentLedger?.observe(item);

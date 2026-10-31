@@ -1,4 +1,5 @@
 'use strict';
+const { loadProtocolMain } = require('./lib/protocol-channel.cjs');
 // Regresión v4.6.24 (P0-A): GLT debía poder transmitir desde la primera interacción de una ronda sin un punto nativo.
 // Fallo real: el estado de la ronda puede no llegar como "42[2,…{turnNum}]" (p. ej. evento binario 451-[…]) y GLT se
 // quedaba esperando una trama nativa. Fuentes legítimas: eventos Socket.IO 42/45n- con turnNum y la ruta /draw?N que
@@ -11,9 +12,9 @@ function world(path, search) {
   const doc = new Target();
   const ctx = { window: { WebSocket: Socket }, document: doc, location: { pathname: path, search }, CustomEvent: Evt, Event: Evt, Date, Math, JSON, Promise, Uint8Array, Map, WeakSet, Set, Array, Number, String, Object, console, setTimeout };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(__dirname + '/../Modulos/Lienzo/ws-protocol-main.js', 'utf8'), ctx);
-  let status = null; doc.addEventListener('glt:protocol-status', e => status = e.detail);
-  const cmd = x => { let ok = null; const id = Math.random(); doc.addEventListener('glt:protocol-result', e => { if (e.detail?.requestId === id) ok = e.detail.ok; }); doc.dispatchEvent(new Evt('glt:protocol-command', { detail: { ...x, requestId: id } })); return ok; };
+  const iso = loadProtocolMain(ctx);
+  let status = null; iso.on('status', s => status = s);
+  const cmd = x => iso.request(x);
   const ws = new ctx.window.WebSocket('wss://garticphone.com/socket.io/?EIO=4&transport=websocket');
   return { ctx, ws, cmd, get status() { return status; }, incoming: raw => ws.dispatchEvent(new Evt('message', { data: raw })) };
 }
