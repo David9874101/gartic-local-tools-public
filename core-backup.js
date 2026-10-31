@@ -20,7 +20,9 @@
   {id:'temas',label:'Temas y paletas de la interfaz',keys:{gltTheme:v=>isStr(v,80)&&/^[\w:. -]+$/u.test(v),gltCustomPalette:palette,gltSavedPalettes:v=>objOf(v,palette,100)}},
   {id:'atajos',label:'Atajos de teclado',keys:{gltCanvasHotkeys:v=>objOf(v,x=>x===''||isStr(x,60)&&CHORD.test(x),80),gltCanvasShortcutsEnabled:isBool,gltShortcuts:v=>objOf(v,x=>isStr(x,60),80)}},
   {id:'lienzo',label:'Lienzo (preferencias, extras, historial de colores)',keys:{gltNativeCanvas:isBool,gltNativeExtras:v=>isObj(v)&&(v.recent===undefined||hexList(v.recent,12))&&Object.values(v).every(x=>x==null||isBool(x)||isNum(x)||isStr(x,40)||Array.isArray(x)||isObj(x)),
-   gltCanvasPickerMode:v=>isStr(v,40),gltCanvasPaletteLocked:isBool,gltCanvasToolboxLocked:isBool}},
+   gltCanvasPickerMode:v=>isStr(v,40),gltCanvasPaletteLocked:isBool,gltCanvasToolboxLocked:isBool,
+   // Estilo del cursor del Lienzo (canvas-cursor.js, 4.7.0): solo los estilos conocidos.
+   gltCanvasCursor:v=>isObj(v)&&Object.keys(v).length===1&&['classic','ring','layer','system','predictive'].includes(v.style)}},
   {id:'colores',label:'Conjuntos de colores y favoritos',keys:{gltColorSets:colorSets}},
   {id:'paneles',label:'Distribución de paneles y ventanas',keys:{gltGlobalPositions:v=>objOf(v,pos,100),gltCanvasCleanPositions:v=>objOf(v,pos,100)}},
   {id:'modulos',label:'Módulos activados',prefix:'glt:module:',value:v=>isObj(v)&&Object.values(v).every(x=>x==null||isBool(x)||isNum(x)||isStr(x,80)||isObj(x))},
