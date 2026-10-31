@@ -103,7 +103,7 @@ class Painter {
   c.moveTo(points[0].x,points[0].y);for(let i=1;i<points.length;i++)c.lineTo(points[i].x,points[i].y);
   c.closePath();c.fill();c.restore();if(this.commitChange())this.px()?.record({type:'lasso',tool:'lasso',color:this.color,opacity:this.opacity,points:points.map(p=>[p.x,p.y])});return true;
  }
- pick(p){const d=this.ctx.getImageData(Math.floor(p.x),Math.floor(p.y),1,1).data;this.setColor('#'+Array.from(d).slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join(''));return this.color;}
+ pick(p){const d=this.ctx.getImageData(Math.floor(p.x),Math.floor(p.y),1,1).data;this.setColor('#'+Array.from(d).slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase());this.onPick?.(this.color);return this.color;}
  // Relleno tolerante a antialias: trabaja sobre una máscara separada del dibujo original.
  // Evita los huecos causados por comparar componentes RGB con igualdad exacta.
  fill(p){

@@ -3,15 +3,15 @@
 (()=>{'use strict';
  const NC=window.GLTNativeCanvas;if(!NC?.registerFeature)return;
  const STORE='gltNativeExtras';
- const DEFAULTS={grid:false,gridSize:50,sketch:false,recent:[],palette:'native',toolsOffset:null,toolsOrder:'original'};
+ const DEFAULTS={grid:false,gridSize:50,sketch:false,recent:[],palette:'native',toolsOffset:null,toolsOrder:'original',brushCursor:true};
  // Estilos propios con alcance a los nodos GLT; el anillo nativo solo se oculta con un color personalizado activo.
- const CSS='.glt-colors-extra{margin:0 0 4px;padding:3px 0 0;border-radius:6px;background:rgba(255,255,255,.07)}'+
-  '.glt-colors-head{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 3px 2px;font:11px/1.2 inherit;color:rgba(255,255,255,.75);min-height:16px}'+
-  '.glt-palette-mode{width:18px;height:18px;padding:0;border:2px solid rgba(255,255,255,.85);border-radius:50%;cursor:pointer;flex:none;background:linear-gradient(135deg,#000 0 50%,#fff 50% 100%)}'+
+ const CSS='.glt-colors-extra{margin:0 0 4px;padding:3px 0 0;border-radius:6px;background:color-mix(in srgb,var(--glt-surface,#47376f) 45%,transparent)}'+
+  '.glt-colors-head{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 3px 2px;font:11px/1.2 inherit;color:var(--glt-muted,#e1d5f5);min-height:16px}'+
+  '.glt-palette-mode{width:18px;height:18px;padding:0;border:2px solid var(--glt-edge,#9b83cc);border-radius:50%;cursor:pointer;flex:none;background:linear-gradient(135deg,#000 0 50%,#fff 50% 100%)}'+
   '.glt-palette-mode[data-mode=wheel]{background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red)}'+
+  '.glt-colors-head>span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.glt-palette-sets{width:18px;height:18px;padding:0;border:0;border-radius:4px;cursor:pointer;flex:none;font:13px/18px sans-serif;color:var(--glt-text,#fff9ed);background:var(--glt-surface,#47376f)}'+
   '.glt-colors-extra .glt-colors-sep{margin:3px 0}'+
-  '.glt-wheel{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;box-sizing:border-box;padding:2px 0}.glt-wheel-canvas{cursor:crosshair;touch-action:none;border-radius:50%}'+
-  '.glt-wheel-value{width:100%;box-sizing:border-box;margin:0;accent-color:#fff}.glt-wheel-out{display:flex;align-items:center;gap:6px;color:#fff;font:12px monospace}.glt-wheel-chip{width:18px;height:18px;border-radius:4px;box-shadow:0 0 0 2px #fff}'+
+  '.glt-wheel{display:flex;flex-direction:column;align-items:center;width:100%;box-sizing:border-box;padding:2px 0}'+
   'html[data-glt-custom-color] .colors .colorslist:not([data-glt-recent]) .color.sel{box-shadow:none!important}';
  function ensureStyle(on){let s=document.getElementById('glt-native-extras-style');if(on&&!s){s=document.createElement('style');s.id='glt-native-extras-style';s.textContent=CSS;document.head.append(s);}else if(!on)s?.remove();}
  let settings={...DEFAULTS};
@@ -56,10 +56,11 @@
  const toHex=c=>{const m=String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);return m?'#'+[m[1],m[2],m[3]].map(v=>Number(v).toString(16).padStart(2,'0')).join('').toUpperCase():null;};
  function pushRecent(c){if(!/^#[0-9A-F]{6}$/i.test(c||''))return;c=c.toUpperCase();const list=[c,...(settings.recent||[]).filter(x=>x!==c)].slice(0,MAX_RECENT);
   if(JSON.stringify(list)===JSON.stringify(settings.recent))return;settings={...settings,recent:list};save();window.GLTCore?.events.dispatchEvent(new CustomEvent('glt:native-recent'));}
- const hsv=(h,s,v)=>{const f=n=>{const k=(n+h/60)%6;return v-v*s*Math.max(0,Math.min(k,4-k,1));};return '#'+[f(5),f(3),f(1)].map(x=>Math.round(x*255).toString(16).padStart(2,'0')).join('').toUpperCase();};
  // Elegir un color: si existe en la paleta nativa se pulsa esa muestra (Gartic actualiza su indicador); si no, el motor
  // GLT toma el color y el indicador nativo se oculta (data-glt-custom-color) para que solo haya uno visible.
- function chooseColor(api,c){const n=nativeSwatches().find(s=>toHex(getComputedStyle(s).backgroundColor)===c);if(n){n.click();setTimeout(api.applySync,30);return;}api.setColor(c);}
+ // Si esa muestra nativa ya estaba seleccionada (con un color personalizado activo encima), pulsarla no cambia nada en
+ // Gartic: el motor toma el color directamente y se vuelve a mostrar el indicador nativo.
+ function chooseColor(api,c){const n=nativeSwatches().find(s=>toHex(getComputedStyle(s).backgroundColor)===c);if(n){if(n.classList.contains('sel')){api.setColor(c);delete document.documentElement.dataset.gltCustomColor;return;}n.click();setTimeout(api.applySync,30);return;}api.setColor(c);}
  NC.registerFeature({id:'colors',mount(api){
   const list=nativeList();if(!list)return null;const box=list.parentElement,ref=list.querySelector('.color');if(!ref)return null;
   const unsub=window.GLTCanvasProxy?.subscribe?.((n,item)=>{if(item&&['stroke:start','lasso','fill','shape'].includes(item.type)&&item.tool!=='eraser')pushRecent(item.color);});
@@ -69,7 +70,9 @@
   mode.title=settings.palette==='wheel'?'Rueda cromática activa · pulsa para la paleta de Gartic':'Paleta de Gartic activa · pulsa para la rueda cromática';
   mode.dataset.mode=settings.palette==='wheel'?'wheel':'native';
   mode.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();update({palette:settings.palette==='wheel'?'native':'wheel'});},{signal:api.signal});
-  head.append(title,mode);
+  const sets=document.createElement('button');sets.type='button';sets.className='glt-palette-sets';sets.title='Conjuntos de colores (importar, exportar, favoritos)';sets.textContent='▦';
+  sets.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();window.GLTColorManager?.openPanel();},{signal:api.signal});
+  head.append(title,...(window.GLTColorManager?[sets]:[]),mode);
   const grid=list.cloneNode(false);grid.dataset.gltRecent='1';grid.removeAttribute('style');
   // Misma disposición que la lista nativa (rejilla flex-wrap), sin depender solo de su clase jsx.
   {const cs=getComputedStyle(list);for(const p of ['display','flexWrap','flexDirection','gap','justifyContent','alignContent','width'])grid.style[p]=cs[p];}
@@ -83,26 +86,14 @@
   // Rueda cromática (tono/saturación + valor) en el lugar de la lista nativa, al ancho del panel.
   // Listas nativas ocultadas por la rueda: se marcan y se restauran todas (React puede sustituir la lista entre medias).
   let wheelEl=null;const prevDisplay=list.dataset.gltHidden?'':list.style.display;const hide=l=>{l.style.display='none';l.dataset.gltHidden='1';};
-  if(settings.palette==='wheel'){
+  // Rueda HSV de GLTColorUI (anillo de tono + cuadrado de saturación/valor) en el lugar de la lista nativa. Conserva los
+  // ajustes guardados de la rueda anterior (wheelH, wheelS y wheelV en 0–100).
+  if(settings.palette==='wheel'&&window.GLTColorUI){
    wheelEl=document.createElement('div');wheelEl.className='glt-wheel';const W=Math.max(80,Math.floor(box.clientWidth||list.clientWidth||100));
-   const cv=document.createElement('canvas');cv.width=cv.height=W*2;cv.className='glt-wheel-canvas';cv.style.width=cv.style.height=W+'px';
-   const range=document.createElement('input');range.type='range';range.min='0';range.max='100';range.step='1';range.value=String(settings.wheelV??100);range.className='glt-wheel-value';range.title='Luminosidad';
-   const out=document.createElement('div');out.className='glt-wheel-out';const chip=document.createElement('span');chip.className='glt-wheel-chip';const label=document.createElement('code');label.className='glt-wheel-label';out.append(chip,label);
-   wheelEl.append(cv,range,out);hide(list);box.insertBefore(wheelEl,list);
-   let h=settings.wheelH??0,sat=settings.wheelS??0;const size=cv.width;
-   const draw=()=>{const g=cv.getContext('2d'),r=size/2,v=Number(range.value)/100,img=g.createImageData(size,size);
-    for(let y=0;y<size;y++)for(let x=0;x<size;x++){const dx=x-r+.5,dy=y-r+.5,d=Math.hypot(dx,dy),i=(y*size+x)*4;if(d>r)continue;
-     const c=hsv((Math.atan2(dy,dx)*180/Math.PI+360)%360,d/r,v);img.data[i]=parseInt(c.slice(1,3),16);img.data[i+1]=parseInt(c.slice(3,5),16);img.data[i+2]=parseInt(c.slice(5,7),16);img.data[i+3]=255;}
-    g.putImageData(img,0,0);const mx=r+Math.cos(h*Math.PI/180)*sat*r,my=r+Math.sin(h*Math.PI/180)*sat*r;g.lineWidth=3;g.strokeStyle='#fff';g.beginPath();g.arc(mx,my,7,0,7);g.stroke();g.strokeStyle='#000';g.lineWidth=1;g.beginPath();g.arc(mx,my,9,0,7);g.stroke();};
-   const current=()=>hsv(h,sat,Number(range.value)/100);
-   const apply=()=>{const c=current();api.setColor(c);label.textContent=c;chip.style.background=c;settings={...settings,wheelH:h,wheelS:sat,wheelV:Number(range.value)};save();draw();};
-   const pickAt=e=>{const q=cv.getBoundingClientRect(),x=(e.clientX-q.left)/q.width*2-1,y=(e.clientY-q.top)/q.height*2-1;h=(Math.atan2(y,x)*180/Math.PI+360)%360;sat=Math.min(1,Math.hypot(x,y));apply();};
-   let dragging=false;
-   cv.addEventListener('pointerdown',e=>{dragging=true;try{cv.setPointerCapture(e.pointerId);}catch{}pickAt(e);e.preventDefault();e.stopPropagation();},{signal:api.signal});
-   cv.addEventListener('pointermove',e=>{if(dragging)pickAt(e);},{signal:api.signal});
-   cv.addEventListener('pointerup',e=>{if(!dragging)return;dragging=false;pickAt(e);pushRecent(current());},{signal:api.signal});
-   range.addEventListener('input',apply,{signal:api.signal});range.addEventListener('change',()=>pushRecent(current()),{signal:api.signal});
-   draw();label.textContent=current();chip.style.background=current();
+   const keep=(hex,q)=>{settings={...settings,wheelH:q.h,wheelS:q.s,wheelV:Math.round(q.v*100)};save();};
+   const wheel=window.GLTColorUI.createWheel({size:W,hsv:{h:settings.wheelH??0,s:settings.wheelS??1,v:(settings.wheelV??100)/100},signal:api.signal,
+    onInput:hex=>api.setColor(hex),onCommit:(hex,q)=>{api.setColor(hex);keep(hex,q);pushRecent(hex);}});
+   wheelEl.append(wheel.el);hide(list);box.insertBefore(wheelEl,list);
   }
   const insert=()=>{const l=nativeList();if(!l)return;if(!wrap.isConnected)l.parentElement.insertBefore(wrap,wheelEl&&wheelEl.parentElement===l.parentElement?wheelEl:l);if(wheelEl&&!wheelEl.isConnected){hide(l);l.parentElement.insertBefore(wheelEl,l);}};
   insert();
@@ -111,6 +102,28 @@
   // React puede volver a montar la paleta: se reinserta sin duplicar (los nodos son siempre los mismos).
   const timer=setInterval(()=>{insert();mark();},300);
   return()=>{clearInterval(timer);try{unsub?.();}catch{}wrap.remove();wheelEl?.remove();for(const l of document.querySelectorAll('.colors .colorslist[data-glt-hidden]')){l.style.display=prevDisplay==='none'?'':prevDisplay;delete l.dataset.gltHidden;}};}});
+
+ // 6. Contorno del pincel y del borrador: círculo con el diámetro real que pintará la herramienta activa. Diámetro en pantalla =
+ // grosor del pintor activo (el borrador ya usa el doble del grosor nativo, como el cliente de Gartic) × zoom de la vista; el
+ // giro no cambia el tamaño. La presión no cambia el grosor en GLT, así que el contorno no la simula. Contorno blanco y
+ // negro (visible sobre cualquier fondo; no es un color de interfaz). Sin eventos (pointer-events:none) y una sola
+ // escritura de estilo por fotograma.
+ NC.registerFeature({id:'brushCursor',mount(api){
+  if(!settings.brushCursor)return null;
+  const ring=document.createElement('div');ring.className='glt-brush-cursor';ring.setAttribute('aria-hidden','true');
+  ring.style.cssText='position:fixed;left:0;top:0;pointer-events:none;z-index:2147483645;border-radius:50%;box-sizing:border-box;border:1px solid #fff;box-shadow:0 0 0 1px #000,inset 0 0 0 1px #000;display:none;will-change:transform';
+  document.body.append(ring);let x=0,y=0,over=false,raf=0,last='';
+  const frame=()=>{raf=0;const p=api.activePainter||api.painter,tool=p?.tool,show=over&&(tool==='brush'||tool==='eraser');
+   const d=show?Math.max(1,(p.size||1)*(api.viewport?.zoom||1)):0,key=show?`${x.toFixed(1)},${y.toFixed(1)},${d.toFixed(2)}`:'off';if(key===last)return;last=key;
+   if(!show){ring.style.display='none';return;}ring.style.display='block';ring.style.width=ring.style.height=d+'px';ring.style.transform=`translate(${x-d/2}px,${y-d/2}px)`;};
+  const req=()=>{if(!raf)raf=requestAnimationFrame(frame);};
+  const move=e=>{x=e.clientX;y=e.clientY;over=api.stage.contains(e.target)&&!e.target.closest?.('.glt-native-bar');req();};
+  const opt={capture:true,passive:true,signal:api.signal};
+  document.addEventListener('pointermove',move,opt);document.addEventListener('pointerdown',move,opt);document.addEventListener('pointerout',e=>{if(!e.relatedTarget||!api.stage.contains(e.relatedTarget)){over=false;req();}},opt);
+  // Cambios de grosor, herramienta o zoom sin mover el puntero (atajos, TourBox, rueda): se revisan en cada fotograma solo
+  // mientras el puntero está sobre el lienzo.
+  let tick=0;const poll=()=>{tick=requestAnimationFrame(poll);if(over)frame();};poll();
+  return()=>{cancelAnimationFrame(raf);cancelAnimationFrame(tick);ring.remove();};}});
 
  // 5. Posición de las herramientas: mover la barra (asa con estilo nativo) e invertir su orden, con persistencia.
  // Solo estilos en línea reversibles sobre .tools (no se mueven nodos gestionados por React); doble clic o el ajuste
@@ -132,13 +145,15 @@
 
  // Ajustes en la sección del lienzo del Core (no es un panel flotante).
  let box=null;
- function renderSettings(){if(!box)return;box.querySelector('[name=grid]').checked=settings.grid;box.querySelector('[name=gridSize]').value=settings.gridSize;box.querySelector('[name=sketch]').checked=settings.sketch;box.querySelector('[name=toolsOrder]').value=settings.toolsOrder;}
+ function renderSettings(){if(!box)return;box.querySelector('[name=grid]').checked=settings.grid;box.querySelector('[name=gridSize]').value=settings.gridSize;box.querySelector('[name=sketch]').checked=settings.sketch;box.querySelector('[name=brushCursor]').checked=settings.brushCursor!==false;box.querySelector('[name=toolsOrder]').value=settings.toolsOrder;}
  function mountSettings(){const h=document.getElementById('glt-canvas-module-settings');if(!h||h.querySelector('#glt-native-extras'))return;
   box=document.createElement('fieldset');box.id='glt-native-extras';box.innerHTML='<legend>GLT Native Canvas · extras</legend>'+
+   '<label><input type="checkbox" name="brushCursor"> Contorno del pincel y del borrador</label> '+
    '<label><input type="checkbox" name="grid"> Cuadrícula de referencia</label> <label>celda <input type="number" name="gridSize" min="4" max="400" step="1" style="width:5em"> px</label>'+
    '<label>Orden de herramientas <select name="toolsOrder"><option value="original">original</option><option value="reverse">invertido</option></select></label> <button type="button" name="toolsReset">Restaurar posición original</button>'+
    '<details><summary>Avanzado</summary><label><input type="checkbox" name="sketch"> Capa de boceto (experimental, local)</label></details>';
   box.querySelector('[name=grid]').addEventListener('change',e=>update({grid:e.target.checked}));
+  box.querySelector('[name=brushCursor]').addEventListener('change',e=>update({brushCursor:e.target.checked}));
   box.querySelector('[name=toolsOrder]').addEventListener('change',e=>update({toolsOrder:e.target.value==='reverse'?'reverse':'original'}));
   box.querySelector('[name=toolsReset]').addEventListener('click',()=>update({toolsOffset:null,toolsOrder:'original'}));
   box.querySelector('[name=sketch]').addEventListener('change',e=>update({sketch:e.target.checked}));
@@ -149,5 +164,5 @@
  window.GLTCore?.events.addEventListener('glt:module-visibility',e=>{if(e.detail?.name==='Lienzo')setModule(e.detail.enabled!==false);});
  try{chrome.storage.local.get([STORE,'glt:module:Lienzo:config'],d=>{settings={...DEFAULTS,...(d?.[STORE]||{})};if(d?.['glt:module:Lienzo:config']?.enabled===false)setModule(false);renderSettings();NC.remountFeatures();});}catch{}
  setModule(true);
- window.GLTNativeExtras=Object.freeze({get settings(){return {...settings}},update});
+ window.GLTNativeExtras=Object.freeze({get settings(){return {...settings}},update,choose:(api,c)=>{c=String(c||'').toUpperCase();if(/^#[0-9A-F]{6}$/.test(c))chooseColor(api,c);}});
 })();
