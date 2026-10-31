@@ -55,7 +55,7 @@
  const nativeSwatches=()=>[...(nativeList()?.querySelectorAll('.color')||[])];
  const toHex=c=>{const m=String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);return m?'#'+[m[1],m[2],m[3]].map(v=>Number(v).toString(16).padStart(2,'0')).join('').toUpperCase():null;};
  function pushRecent(c){if(!/^#[0-9A-F]{6}$/i.test(c||''))return;c=c.toUpperCase();const list=[c,...(settings.recent||[]).filter(x=>x!==c)].slice(0,MAX_RECENT);
-  if(JSON.stringify(list)===JSON.stringify(settings.recent))return;settings={...settings,recent:list};save();window.dispatchEvent(new CustomEvent('glt:native-recent'));}
+  if(JSON.stringify(list)===JSON.stringify(settings.recent))return;settings={...settings,recent:list};save();window.GLTCore?.events.dispatchEvent(new CustomEvent('glt:native-recent'));}
  const hsv=(h,s,v)=>{const f=n=>{const k=(n+h/60)%6;return v-v*s*Math.max(0,Math.min(k,4-k,1));};return '#'+[f(5),f(3),f(1)].map(x=>Math.round(x*255).toString(16).padStart(2,'0')).join('').toUpperCase();};
  // Elegir un color: si existe en la paleta nativa se pulsa esa muestra (Gartic actualiza su indicador); si no, el motor
  // GLT toma el color y el indicador nativo se oculta (data-glt-custom-color) para que solo haya uno visible.
@@ -79,7 +79,7 @@
     const s=document.createElement(ref.tagName);s.className=ref.className;s.classList.remove('sel');s.dataset.gltSwatch=c;s.style.backgroundColor=c;s.title=c;
     s.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();chooseColor(api,c);},{signal:api.signal});grid.append(s);}
    grid.hidden=!grid.children.length;title.textContent=grid.children.length?'Recientes':'';};
-  renderRecent();window.addEventListener('glt:native-recent',renderRecent,{signal:api.signal});
+  renderRecent();window.GLTCore?.events.addEventListener('glt:native-recent',renderRecent,{signal:api.signal});
   // Rueda cromática (tono/saturación + valor) en el lugar de la lista nativa, al ancho del panel.
   // Listas nativas ocultadas por la rueda: se marcan y se restauran todas (React puede sustituir la lista entre medias).
   let wheelEl=null;const prevDisplay=list.dataset.gltHidden?'':list.style.display;const hide=l=>{l.style.display='none';l.dataset.gltHidden='1';};
@@ -146,7 +146,7 @@
   h.append(box);renderSettings();}
  const settingsObserver=new MutationObserver(mountSettings);
  function setModule(on){ensureStyle(on);if(on){settingsObserver.observe(document.documentElement,{childList:true,subtree:true});mountSettings();}else{settingsObserver.disconnect();box?.remove();box=null;}}
- window.addEventListener('glt:module-visibility',e=>{if(e.detail?.name==='Lienzo')setModule(e.detail.enabled!==false);});
+ window.GLTCore?.events.addEventListener('glt:module-visibility',e=>{if(e.detail?.name==='Lienzo')setModule(e.detail.enabled!==false);});
  try{chrome.storage.local.get([STORE,'glt:module:Lienzo:config'],d=>{settings={...DEFAULTS,...(d?.[STORE]||{})};if(d?.['glt:module:Lienzo:config']?.enabled===false)setModule(false);renderSettings();NC.remountFeatures();});}catch{}
  setModule(true);
  window.GLTNativeExtras=Object.freeze({get settings(){return {...settings}},update});

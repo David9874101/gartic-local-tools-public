@@ -1,6 +1,21 @@
 // GLT protocol bridge. Runs in MAIN at document_start to observe the page WebSocket.
 // No external connections, no message forwarding except opt-in draw TOOL commands.
 (()=>{'use strict';if(window.__gltProtocolMain)return;window.__gltProtocolMain=true;
+ // Canal privado con el mundo aislado (S4 b, contrato v1). Las funciones nativas que usa el canal se guardan aquí, antes de
+ // que se ejecute ningún script de la página, y se invocan con Reflect.apply. Chrome no inyecta dos veces el mismo archivo en
+ // un marco aunque sea en otro mundo, así que este lado lleva su propia copia mínima del contrato (protocol-contract.js es
+ // del mundo aislado); tests/protocol-channel-regression.cjs comprueba que las dos coinciden.
+ const CONTRACT={V:1,EVENTS:{offer:'glt-protocol:offer',hello:'glt-protocol:hello',toMain:'glt-protocol:to-main',toIso:'glt-protocol:to-iso'},
+  COMMANDS:new Set(['start','move','end','lasso','fill','shape','bootstrap','enable','ready','space','scheduler','snapshot','remote-undo','remote-redo','cancel-pending','mode'])};
+ const isIntC=Number.isInteger,isArrC=Array.isArray,optIntC=x=>x===null||x===undefined||isIntC(x),reqIdC=/^[\w-]{1,64}$/;
+ // Sobre (versión, secuencia creciente y tipo) y cabecera de la orden; los campos de cada orden los valida command().
+ const envelopeIn=m=>!!m&&typeof m==='object'&&m.v===CONTRACT.V&&isIntC(m.seq)&&m.seq>inSeq&&(m.kind==='command'||m.kind==='query');
+ const headerOk=op=>!!op&&typeof op==='object'&&!isArrC(op)&&CONTRACT.COMMANDS.has(op.kind)&&['strokeId','sourceStrokeId','actionId','expectedWritten'].every(k=>!(k in op)||optIntC(op[k]))
+  &&(!('requestId' in op)||(typeof op.requestId==='string'&&reqIdC.test(op.requestId)))&&['points','runs'].every(k=>!(k in op)||op[k]==null||isArrC(op[k]));
+ const R=Reflect.apply,ETP=EventTarget.prototype,addL=ETP.addEventListener,remL=ETP.removeEventListener,dispE=ETP.dispatchEvent,CEv=CustomEvent;
+ const getDetail=Object.getOwnPropertyDescriptor(CEv.prototype,'detail')?.get,getRelated=typeof MouseEvent==='function'?Object.getOwnPropertyDescriptor(MouseEvent.prototype,'relatedTarget')?.get:null,later=setTimeout;
+ let channel=null,outSeq=0,inSeq=0;
+ const toIso=(kind,data)=>{if(channel)R(dispE,channel,[new CEv(CONTRACT.EVENTS.toIso,{detail:{v:CONTRACT.V,seq:++outSeq,kind,data}})]);};
  const Native=window.WebSocket, sockets=new Set();let selected=null, observed=null, nextId=100000+Math.floor(Math.random()*100000), live=new Map(), enabled=false;
  let lastError='', sent=0, captured=0, experiment='drawbot-live', samples=[], attempts=[], invalidFrames=0;let reverseCount=0,reverseSamples=[];let fillCapture=[];let bootstrap={attempted:0,sent:0,lastError:'',method:'native-event-required',assumedTurn:null};let bootstrappedSockets=new WeakSet();let tool8Audit={scheduled:0,written:0,cancelled:0,errors:0,samples:[]};let strokeIntegrity={rejectedSegments:0,splitStrokes:0,completed:0,nonFinite:0,maxAcceptedJump:0,recent:[]};
  function parseFrame(raw){if(typeof raw!=='string')return null;
@@ -47,7 +62,7 @@
      }entry.undone=undo;
      if(undo)historyAudit.undoWritten++;else historyAudit.redoWritten++;
      if(historyAudit.samples.length<16)historyAudit.samples.push({kind:undo?'undo':'redo',tool:entry.tool,strokeId:entry.id,d:undo?2:1,fieldType:undo?'number':'object'});
-     document.dispatchEvent(new CustomEvent('glt:protocol-history',{detail:{stage:'written',kind:undo?'undo':'redo',key,packetId:entry.id,actionId:op.actionId??null,sourceStrokeId:op.sourceStrokeId??null}}));
+     toIso('history',{stage:'written',kind:undo?'undo':'redo',key,packetId:entry.id,actionId:op.actionId??null,sourceStrokeId:op.sourceStrokeId??null});
     }catch(err){ok=false;historyAudit.failures++;historyAudit.lastError=String(err?.message||err);break;}
    }
    if(ok){current.undone=undo;if(!undo){cancelledActions.delete(op.actionId);cancelledStrokes.delete(op.sourceStrokeId);}}
@@ -56,7 +71,7 @@
  }
 
  function status(){checkRoute();ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,roundSource,roundsEnded,staleRouteIgnored,route:lastRoute,ready:{...readyState,queued},scheduler:{...sched,...schedStats,queued,pendingEstimateMs:queued*sched.spacingMs},resync:{...resync,intended:intended.size},openSockets:[...sockets].filter(s=>s.readyState===1).length,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
- function publish(){document.dispatchEvent(new CustomEvent('glt:protocol-status',{detail:status()}));}
+ function publish(){toIso('status',status());}
  function onOutbound(ws,raw){const parsed=parseFrame(raw);if(!parsed){if(typeof raw==='string'&&raw.includes('['))invalidFrames++;return;}
   if(!/^wss?:/.test(ws.url))return;
   if(snapshotTransfer?.state==='sending'){snapshotTransfer.state='failed';snapshotTransfer.error='Operación nativa durante el envío';sendEpoch++;}
@@ -172,7 +187,7 @@
   if(!enabled||!observed||!selected||selected.readyState!==1)return false;
   const socket=selected, turn=observed.turn,prefix=observed.prefix,epoch=sendEpoch;
   const payload={t:turn,d,v:Array.isArray(v)?v.slice():v};
-  const publishPacket=stage=>{if(meta?.snapshot&&snapshotTransfer?.state==='sending'){if(stage==='written'){snapshotTransfer.written++;if(snapshotTransfer.written===snapshotTransfer.total)snapshotTransfer.state='complete';}else if(stage==='cancelled'||stage==='error'){snapshotTransfer.state='failed';snapshotTransfer.error=stage==='error'?'Error de escritura WebSocket':'Cambio de turno, conexión o cancelación';sendEpoch++;}}if(!meta)return;document.dispatchEvent(new CustomEvent('glt:protocol-dispatch',{detail:{stage,d,tool:v[0],packetId:v[1],sourceStrokeId:meta.sourceStrokeId??null,actionId:meta.actionId??null}}));};
+  const publishPacket=stage=>{if(meta?.snapshot&&snapshotTransfer?.state==='sending'){if(stage==='written'){snapshotTransfer.written++;if(snapshotTransfer.written===snapshotTransfer.total)snapshotTransfer.state='complete';}else if(stage==='cancelled'||stage==='error'){snapshotTransfer.state='failed';snapshotTransfer.error=stage==='error'?'Error de escritura WebSocket':'Cambio de turno, conexión o cancelación';sendEpoch++;}}if(!meta)return;toIso('dispatch',{stage,d,tool:v[0],packetId:v[1],sourceStrokeId:meta.sourceStrokeId??null,actionId:meta.actionId??null});};
   publishPacket('scheduled');
   // Serial dispatch of independent protocol operations. Never mutate a queued packet.
   queued++;schedStats.scheduled++;schedStats.maxQueued=Math.max(schedStats.maxQueued,queued);
@@ -387,7 +402,12 @@
   }
   return false;
  }
- document.addEventListener('glt:protocol-command',e=>{let ok=false;try{ok=command(e.detail)===true;}catch(err){fail(String(err.message||err));}if(e.detail?.requestId)document.dispatchEvent(new CustomEvent('glt:protocol-result',{detail:{requestId:e.detail.requestId,ok}}));});
- document.addEventListener('glt:protocol-query',publish);
- publish();
+ // Órdenes del mundo aislado: sobre y cabecera según el contrato; los campos los valida command(). Sin canal no hay órdenes.
+ function onInbound(e){const m=R(getDetail,e,[]);if(!envelopeIn(m))return;inSeq=m.seq;
+  if(m.kind==='query'){publish();return;}
+  const op=m.data;if(!headerOk(op))return;let ok=false;try{ok=command(op)===true;}catch(err){fail(String(err.message||err));}
+  if(typeof op.requestId==='string')toIso('result',{requestId:op.requestId,ok});}
+ function onOffer(e){const t=getRelated?R(getRelated,e,[]):null;if(!t||channel)return;channel=t;R(remL,document,[CONTRACT.EVENTS.offer,onOffer,true]);R(addL,channel,[CONTRACT.EVENTS.toMain,onInbound]);publish();}
+ if(getDetail&&getRelated){R(addL,document,[CONTRACT.EVENTS.offer,onOffer,true]);R(dispE,document,[new CEv(CONTRACT.EVENTS.hello)]);
+  later(()=>{if(!channel)R(remL,document,[CONTRACT.EVENTS.offer,onOffer,true]);},0);}
 })();

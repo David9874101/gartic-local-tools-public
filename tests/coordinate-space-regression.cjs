@@ -1,4 +1,5 @@
 'use strict';
+const { loadProtocolMain } = require('./lib/protocol-channel.cjs');
 // Regresión v4.6.24: proyección local → canvas de juego (1516×848, medido en el álbum).
 // La escala debe ser UNIFORME (misma en x e y) y aplicarse también al grosor; antes x×1.895, y×1.767 y grosor ×1.
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
@@ -8,11 +9,11 @@ class Socket extends Target { constructor(url) { super(); this.url = url; this.r
 const doc = new Target();
 const context = { window: { WebSocket: Socket }, document: doc, CustomEvent: Evt, Event: Evt, Date, Math, JSON, Promise, Uint8Array, Map, WeakSet, Set, Array, Number, String, Object, console, setTimeout };
 vm.createContext(context);
-vm.runInContext(fs.readFileSync(__dirname + '/../Modulos/Lienzo/ws-protocol-main.js', 'utf8'), context);
+const iso = loadProtocolMain(context);
 const ws = new context.window.WebSocket('wss://garticphone.com/socket');
 ws.send('42[2,7,{"t":0,"d":1,"v":[1,1,["#000000",12,10],30,40]}]');
-let status = null; doc.addEventListener('glt:protocol-status', e => status = e.detail);
-const cmd = x => { let ok = null; const id = Math.random(); doc.addEventListener('glt:protocol-result', e => { if (e.detail?.requestId === id) ok = e.detail.ok; }); doc.dispatchEvent(new Evt('glt:protocol-command', { detail: { ...x, requestId: id } })); return ok; };
+let status = null; iso.on('status', s => status = s);
+const cmd = x => iso.request(x);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const frames = from => ws.sent.slice(from).map(x => JSON.parse(x.slice(2))[2]);
 const abs = v => { let x = v[3], y = v[4]; const p = [[x, y]]; for (let i = 5; i + 1 < v.length; i += 2) { x += v[i]; y += v[i + 1]; p.push([x, y]); } return p; };

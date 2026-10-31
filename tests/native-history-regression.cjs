@@ -1,13 +1,14 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const { loadProtocolMain } = require('./lib/protocol-channel.cjs');
 class Evt {constructor(type,opts={}){this.type=type;this.detail=opts.detail;this.data=opts.data;}}
 class Target {constructor(){this.l={}}addEventListener(t,f){(this.l[t]??=[]).push(f)}dispatchEvent(e){for(const f of this.l[e.type]||[])f(e);return true}}
 class Socket extends Target {constructor(url){super();this.url=url;this.readyState=1;this.sent=[]}send(data){this.sent.push(data)}}
 const doc=new Target();const context={window:{WebSocket:Socket},document:doc,CustomEvent:Evt,Event:Evt,Date,Math,JSON,Promise,Uint8Array,Map,WeakSet,Set,Array,Number,String,Object,console,setTimeout};vm.createContext(context);
-vm.runInContext(fs.readFileSync(__dirname+'/../Modulos/Lienzo/ws-protocol-main.js','utf8'),context);
+const iso=loadProtocolMain(context);
 const ws=new context.window.WebSocket('wss://garticphone.com/socket');
 ws.send('42[2,7,{"t":0,"d":1,"v":[1,1,["#000000",5,10],30,40]}]');
-let last=null;doc.addEventListener('glt:protocol-status',e=>last=e.detail);
-function cmd(x){doc.dispatchEvent(new Evt('glt:protocol-command',{detail:x}))}
+let last=null;iso.on('status',s=>last=s);
+function cmd(x){iso.command(x)}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
  cmd({kind:'enable',value:true});
@@ -37,6 +38,6 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
  // v4.6.24: rehacer nativo observado = UN d:1 con el trazo acumulado completo (REA_FINDINGS).
  assert.equal(replay.length,1,'rehacer de pincel = un solo paquete');
  assert.equal(replay[0].d,1);assert.equal(replay[0].v[0],1);
- const last=replay.at(-1);assert(last.v.length>5,'el d:1 de rehacer incluye todas las coordenadas');assert.equal(JSON.parse(JSON.stringify((()=>{let state;doc.addEventListener('glt:protocol-status',e=>state=e.detail);doc.dispatchEvent(new Evt('glt:protocol-query'));return state.nativeHistory})())).failures,0);
- console.log('PASS: Tool8 undo reverse, redo original; Tool1 undo once, redo full coords. History stats:',last===null?'':JSON.stringify((()=>{let state;doc.addEventListener('glt:protocol-status',e=>state=e.detail);doc.dispatchEvent(new Evt('glt:protocol-query'));return state.nativeHistory})()));
+ const last=replay.at(-1);assert(last.v.length>5,'el d:1 de rehacer incluye todas las coordenadas');assert.equal(JSON.parse(JSON.stringify(iso.status().nativeHistory)).failures,0);
+ console.log('PASS: Tool8 undo reverse, redo original; Tool1 undo once, redo full coords. History stats:',last===null?'':JSON.stringify(iso.status().nativeHistory));
 })().catch(e=>{console.error(e);process.exitCode=1})

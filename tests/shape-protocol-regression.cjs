@@ -1,4 +1,5 @@
 'use strict';
+const { loadProtocolMain } = require('./lib/protocol-channel.cjs');
 // Regresión v4.6.24: formas nativas (bundle de Gartic: 3 línea, 4 rectángulo, 5 elipse, 6 rectángulo relleno, 7 elipse rellena).
 // Formato del cliente: un único d:1 [tool,id,[color,grosor,alpha],x1,y1,x2,y2] al soltar.
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
@@ -8,10 +9,10 @@ class Socket extends Target { constructor(url) { super(); this.url = url; this.r
 const doc = new Target();
 const context = { window: { WebSocket: Socket }, document: doc, CustomEvent: Evt, Event: Evt, Date, Math, JSON, Promise, Uint8Array, Map, WeakSet, Set, Array, Number, String, Object, console, setTimeout };
 vm.createContext(context);
-vm.runInContext(fs.readFileSync(__dirname + '/../Modulos/Lienzo/ws-protocol-main.js', 'utf8'), context);
+const iso = loadProtocolMain(context);
 const ws = new context.window.WebSocket('wss://garticphone.com/socket');
 ws.send('42[2,7,{"t":0,"d":1,"v":[1,1,["#000000",12,10],30,40]}]');
-const cmd = x => { let ok = null; const id = Math.random(); doc.addEventListener('glt:protocol-result', e => { if (e.detail?.requestId === id) ok = e.detail.ok; }); doc.dispatchEvent(new Evt('glt:protocol-command', { detail: { ...x, requestId: id } })); return ok; };
+const cmd = x => iso.request(x);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
   cmd({ kind: 'enable', value: true });

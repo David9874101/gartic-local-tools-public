@@ -45,7 +45,7 @@ function mount(){
   const clear=document.createElement('button');clear.type='button';clear.textContent='Quitar todas las asignaciones';clear.addEventListener('click',()=>{bindings=Object.fromEntries(Object.keys(defaults).map(k=>[k,'']));persist();refresh();say('Asignaciones eliminadas.');});
   actions.append(reset,clear);inner.append(actions,status);details.append(inner);host.append(details);container=details;refresh();
 }
-function openCanvas(){window.dispatchEvent(new CustomEvent('glt:open-canvas-settings'));mount();}
+function openCanvas(){window.GLTCore?.events.dispatchEvent(new CustomEvent('glt:open-canvas-settings'));mount();}
 // Keep existing top-corner button, but route it to the single Core settings section.
 const gear=document.createElement('button');gear.type='button';gear.id='glt-canvas-settings-gear';gear.title='Configuración del lienzo';gear.textContent='⚙';gear.hidden=true;gear.addEventListener('click',openCanvas);document.documentElement.append(gear);
 let scheduled=false;function place(){scheduled=false;mount();const d=drawing();gear.hidden=!moduleEnabled||!d?.isConnected||!d.getClientRects().length;if(gear.hidden)return;const r=d.getBoundingClientRect();gear.style.left=Math.max(8,Math.min(innerWidth-43,r.right-40))+'px';gear.style.top=Math.max(8,r.top-43)+'px';}
@@ -55,7 +55,7 @@ let lifecycle=null,observer=null;
 function attach(){if(lifecycle)return;lifecycle=new AbortController();const o={signal:lifecycle.signal};document.documentElement.dataset.gltLienzo='on';window.addEventListener('resize',schedule,o);window.addEventListener('scroll',schedule,{capture:true,signal:lifecycle.signal});observer=new MutationObserver(schedule);observer.observe(document.body,{childList:true,subtree:true});installKeys(o);schedule();}
 function detach(){if(!lifecycle)return;lifecycle.abort();lifecycle=null;observer?.disconnect();observer=null;pressedPhysical.clear();gear.hidden=true;delete document.documentElement.dataset.gltLienzo;}
 chrome.storage.local.get([storageKey,'gltCanvasShortcutsEnabled','glt:module:Lienzo:config'],data=>{moduleEnabled=data['glt:module:Lienzo:config']?.enabled!==false;moduleEnabled?attach():detach();if(typeof data.gltCanvasShortcutsEnabled==='boolean')enabled=data.gltCanvasShortcutsEnabled;if(enableBox)enableBox.checked=enabled;const saved=data[storageKey];if(saved&&typeof saved==='object'){for(const key of Object.keys(defaults)){if(typeof saved[key]==='string'){const value=canonical(saved[key]);if(!saved[key]||value)bindings[key]=value;}}}refresh();});
-window.addEventListener('glt:module-visibility',e=>{if(e.detail?.name==='Lienzo'){moduleEnabled=e.detail.enabled;moduleEnabled?attach():detach();}});
+window.GLTCore?.events.addEventListener('glt:module-visibility',e=>{if(e.detail?.name==='Lienzo'){moduleEnabled=e.detail.enabled;moduleEnabled?attach():detach();}});
 const pressedPhysical=new Set();function installKeys(o){const co={capture:true,signal:o.signal};window.addEventListener('blur',()=>pressedPhysical.clear(),o);document.addEventListener('keyup',e=>{pressedPhysical.delete(e.code);},co);document.addEventListener('keydown',e=>{pressedPhysical.add(e.code);
  // Único despachador: con GLT Native Canvas activo, las teclas nativas de historial (Z/X) y vista (+/-/0) van al motor GLT
  // aunque los atajos personalizados estén desactivados (si llegasen a Gartic, desharían en remoto sin que GLT lo sepa).

@@ -5,11 +5,21 @@
   "version": "4.6.24",
   "permissions": [
     "storage",
-    "tabs",
     "declarativeNetRequestWithHostAccess",
     "identity"
   ],
   "content_scripts": [
+    {
+      "matches": [
+        "https://garticphone.com/*"
+      ],
+      "js": [
+        "Modulos/Lienzo/protocol-contract.js",
+        "Modulos/Lienzo/protocol-channel.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
     {
       "matches": [
         "https://garticphone.com/*"

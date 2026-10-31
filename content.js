@@ -27,13 +27,45 @@
   const coreOptions=document.createElement('details');coreOptions.className=NS+'core-options';
   const coreSummary=document.createElement('summary');coreSummary.textContent='⚙ Configuración global';
   coreOptions.append(coreSummary);panel.append(coreOptions);
-  const dbPromise=new Promise((resolve,reject)=>{const r=indexedDB.open('glt_ref_library',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('images'))r.result.createObjectStore('images',{keyPath:'id'})};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
-  async function storeRef(entry){const db=await dbPromise;return new Promise((resolve,reject)=>{const tx=db.transaction('images','readwrite');tx.objectStore('images').put(entry);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)})}
-  async function getAll(){const db=await dbPromise;return new Promise((resolve,reject)=>{const r=db.transaction('images').objectStore('images').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
-  async function deleteRef(id){const db=await dbPromise;await new Promise((resolve,reject)=>{const tx=db.transaction('images','readwrite');tx.objectStore('images').delete(id);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});const old=urls.get(id);if(old){URL.revokeObjectURL(old);urls.delete(id)}await refreshLocal()}
+  // Biblioteca local: vive en el almacén privado del service worker (Modulos/REF/library-store.js), no en el origen de la
+  // página. Aquí solo se piden imágenes por mensaje para mostrarlas.
+  const lib=msg=>chrome.runtime.sendMessage(msg).then(r=>{if(!r?.ok)throw Error(r?.error||'sin respuesta');return r;});
+  const toDataURL=blob=>new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>rej(fr.error);fr.readAsDataURL(blob);});
+  const fromDataURL=u=>{const i=u.indexOf(','),type=u.slice(5,u.indexOf(';')),bin=atob(u.slice(i+1)),b=new Uint8Array(bin.length);for(let k=0;k<bin.length;k++)b[k]=bin.charCodeAt(k);return new Blob([b],{type});};
+  const sha256Hex=async blob=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  async function storeRef(entry){const r=await lib({type:'gltLibPut',id:entry.id,name:entry.name,type_:entry.blob.type,created:entry.created,size:entry.blob.size,dataUrl:await toDataURL(entry.blob)});return r.item;}
+  async function getAll(){const {items}=await lib({type:'gltLibList'});const out=[];for(const m of items){try{const r=await lib({type:'gltLibGet',id:m.id});out.push({...m,blob:fromDataURL(r.dataUrl)});}catch{}}return out;}
+  async function deleteRef(id){await lib({type:'gltLibDelete',id});const old=urls.get(id);if(old){URL.revokeObjectURL(old);urls.delete(id)}await refreshLocal()}
+  // Migración desde la base antigua del origen de la página ('glt_ref_library'). La base antigua se conserva hasta que
+  // TODAS sus imágenes constan como migradas en el almacén privado con el mismo SHA-256; si se interrumpe, se reanuda en la
+  // siguiente carga. El service worker anota cada id migrado: no se reimporta lo que el usuario borró después ni se pisa
+  // nada. Las pestañas de Gartic migran de una en una (Web Locks, mismo origen); solo entonces se borra la base antigua.
+  async function migrateLegacyLibrary(){
+    let names=[];try{names=(await indexedDB.databases()).map(d=>d.name);}catch{return {state:'sin-api'};}
+    if(!names.includes('glt_ref_library'))return {state:'nada'};
+    return navigator.locks?navigator.locks.request('glt-ref-library-migration',migrateLocked):migrateLocked();
+  }
+  async function migrateLocked(){
+    // Abrir sin crear: si otra pestaña acaba de borrarla, se aborta la creación en lugar de dejar una base vacía.
+    const old=await new Promise(res=>{const r=indexedDB.open('glt_ref_library');r.onupgradeneeded=()=>r.transaction.abort();r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);});
+    if(!old)return {state:'nada'};
+    try{
+      const entries=(old.objectStoreNames.contains('images')?await new Promise((res,rej)=>{const r=old.transaction('images').objectStore('images').getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>rej(r.error);}):[]).filter(e=>e?.blob instanceof Blob);
+      const ids=entries.map(e=>String(e.id)),hashes=new Map();let {known}=await lib({type:'gltLibLegacyKnown',ids});let lastError='';
+      for(const e of entries){const sha=await sha256Hex(e.blob);hashes.set(String(e.id),sha);if(known[e.id]===sha)continue;
+        try{await lib({type:'gltLibMigrateItem',id:e.id,name:e.name,type_:e.blob.type,created:e.created,size:e.blob.size,sha256:sha,dataUrl:await toDataURL(e.blob)});}
+        catch(err){lastError=String(err.message||err).slice(0,120);}}
+      ({known}=await lib({type:'gltLibLegacyKnown',ids}));
+      const bad=ids.filter(id=>known[id]!==hashes.get(id)).length;
+      if(bad){await chrome.storage.local.set({gltRefLibraryMigration:{state:'pendiente',failed:bad,...(lastError?{error:lastError}:{}),at:Date.now()}});return {state:'pendiente',failed:bad};}
+      old.close();await new Promise(res=>{const d=indexedDB.deleteDatabase('glt_ref_library');d.onsuccess=d.onerror=d.onblocked=()=>res();});
+      await chrome.storage.local.set({gltRefLibraryMigration:{state:'completada',migrated:ids.length,at:Date.now()}});return {state:'completada',migrated:ids.length};
+    }catch(e){try{old.close();}catch{}await chrome.storage.local.set({gltRefLibraryMigration:{state:'pendiente',error:String(e.message||e).slice(0,120),at:Date.now()}}).catch(()=>{});return {state:'pendiente'};}
+  }
+  const libraryReady=migrateLegacyLibrary().catch(()=>({state:'pendiente'}));
   const urls=new Map();const localEntries=[];let pinEntries=[];let source='local',index=0,zoom=1,panX=0,panY=0,drag=null;
   function localURL(e){if(!urls.has(e.id))urls.set(e.id,URL.createObjectURL(e.blob));return urls.get(e.id)}
-  async function refreshLocal(){const list=(await getAll()).sort((a,b)=>b.created-a.created);localEntries.splice(0,localEntries.length,...list.map(e=>({id:e.id,name:e.name,src:localURL(e)})));if(source==='local')renderViewer()}
+  async function refreshLocal(){await libraryReady;const list=(await getAll()).sort((a,b)=>b.created-a.created);localEntries.splice(0,localEntries.length,...list.map(e=>({id:e.id,name:e.name,src:localURL(e)})));if(source==='local')renderViewer()}
   async function addImages(files){let count=0;for(const f of files){if(!/^image\/(png|jpeg|webp|gif)$/.test(f.type)||f.size>15*1024*1024)continue;await storeRef({id:crypto.randomUUID(),name:f.name||'Referencia',blob:f,created:Date.now()});count++}await refreshLocal();source='local';index=0;showViewer();status(`${count} referencia(s) local(es) agregada(s).`)}
   file.addEventListener('change',()=>{const chosen=[...file.files];file.value='';addImages(chosen).catch(e=>status('No se pudo guardar: '+e.message))});
   const viewer=document.createElement('section');viewer.id=NS+'viewer';viewer.hidden=true;viewer.setAttribute('aria-label','Visor de referencias');
@@ -53,9 +85,13 @@
   const apiRefSettings=document.createElement('div');settingsBox.append(apiRefSettings);
   const pxbSettings=document.createElement('div');const pxbHelp=document.createElement('small');pxbHelp.textContent='Pixabay: clave personal gratuita desde pixabay.com/api/docs/';
   const pxbKey=document.createElement('input');pxbKey.type='password';pxbKey.placeholder='API key de Pixabay';pxbKey.autocomplete='off';
-  const savePxb=button('Guardar API key de Pixabay',async()=>{await chrome.storage.local.set({gltRefPixabayKey:pxbKey.value.trim()});status('API key de Pixabay guardada en este navegador.');});
-  pxbSettings.append(pxbHelp,pxbKey,savePxb);apiRefSettings.append(pxbSettings);
-  chrome.storage.local.get('gltRefPixabayKey').then(v=>pxbKey.value=v.gltRefPixabayKey||'').catch(()=>{});
+  // La clave se guarda en el almacén privado del service worker; aquí nunca se vuelve a mostrar ni a leer.
+  const pxbState=document.createElement('small');pxbState.className=NS+'cred-state';
+  const showPxb=r=>{pxbState.textContent=r?.ok?(r.pixabay?'Clave de Pixabay: configurada':'Clave de Pixabay: no configurada'):'Clave de Pixabay: estado desconocido';};
+  const savePxb=button('Guardar API key de Pixabay',async()=>{const key=pxbKey.value.trim();pxbKey.value='';if(!key){status('Escribe la clave antes de guardarla.');return;}const r=await chrome.runtime.sendMessage({type:'gltPixabayKeySet',key}).catch(e=>({ok:false,error:e.message}));showPxb(r.ok?r:null);status(r.ok?'API key de Pixabay guardada en el almacén privado de la extensión.':'No se guardó: '+r.error);});
+  const clearPxb=button('Borrar clave',async()=>{const r=await chrome.runtime.sendMessage({type:'gltPixabayKeyClear'}).catch(e=>({ok:false,error:e.message}));showPxb(r);status(r.ok?'Clave de Pixabay borrada.':'Error: '+r.error);});
+  pxbSettings.append(pxbHelp,pxbState,pxbKey,savePxb,clearPxb);apiRefSettings.append(pxbSettings);
+  chrome.runtime.sendMessage({type:'gltRefCredStatus'}).then(showPxb).catch(()=>showPxb(null));
   const devSettings=document.createElement('div');const devHelp=document.createElement('small');devHelp.textContent='DeviantArt: registra una aplicación tipo Public (PKCE), copia su Client ID y autoriza tu cuenta. Sin client secret.';
   const devClient=document.createElement('input');devClient.type='text';devClient.inputMode='numeric';devClient.placeholder='Client ID público de DeviantArt';
   const devRedirect=document.createElement('input');devRedirect.type='text';devRedirect.readOnly=true;devRedirect.title='Añade esta URI exacta a tu aplicación DeviantArt';
@@ -125,7 +161,7 @@
   const builtInThemes=[['gartic','Gartic Phone · Clásico'],['night','Noche · Violeta'],['ocean','Océano · Azul'],['light','Claro · Crema']];
   const paletteDefaults={bg:'#272044',surface:'#45346d',bar:'#513a7d',accent:'#f2bd48',edge:'#8771b4',text:'#ffffff',muted:'#d3c5e9'};
   const paletteNames={bg:'Fondo',surface:'Paneles',bar:'Cabeceras',accent:'Acento / botones',edge:'Bordes',text:'Texto',muted:'Texto secundario'};
-  const paletteFields={};let customPalette={...paletteDefaults}, savedPalettes={}, currentTheme='gartic';
+  const paletteFields={};let customPalette={...paletteDefaults}, savedPalettes=Object.create(null), currentTheme='gartic';
   const customId='custom';
   const themeHint=document.createElement('small');themeHint.textContent='El tema se aplica a todos los módulos, sin modificar el juego.';
   themeLabel.append(themeSelect);
@@ -154,7 +190,7 @@
   function syncPaletteFields(){for(const [key,o] of Object.entries(paletteFields)){o.picker.value=customPalette[key];o.code.textContent=customPalette[key].toUpperCase()}}
   function setTheme(theme,save=true){
     currentTheme=theme;
-    const stored=theme.startsWith('saved:')?savedPalettes[theme.slice(6)]:null;
+    const stored=theme.startsWith('saved:')&&Object.hasOwn(savedPalettes,theme.slice(6))?savedPalettes[theme.slice(6)]:null;
     if(stored){customPalette={...paletteDefaults,...stored};syncPaletteFields();paletteName.value=theme.slice(6);}
     root.dataset.gltTheme=builtInThemes.some(([id])=>id===theme)?theme:'custom';
     if(root.dataset.gltTheme==='custom')applyCustomPalette();
@@ -172,19 +208,20 @@
   const saveNamedPalette=button('Guardar con nombre',()=>{
     const name=paletteName.value.trim().replace(/\s+/g,' ');
     if(!name){paletteName.focus();paletteName.setCustomValidity('Escribe un nombre para guardar.');paletteName.reportValidity();return}
-    paletteName.setCustomValidity('');savedPalettes[name]={...customPalette};chrome.storage.local.set({gltSavedPalettes:savedPalettes,gltCustomPalette:{...customPalette}});
+    if(!window.GLTCore?.safeKey(name,48)){paletteName.setCustomValidity('Ese nombre no está permitido.');paletteName.reportValidity();return}
+    paletteName.setCustomValidity('');savedPalettes[name]={...customPalette};chrome.storage.local.set({gltSavedPalettes:{...savedPalettes},gltCustomPalette:{...customPalette}});
     setTheme('saved:'+name);paletteDetails.open=false;
   });
   paletteName.addEventListener('input',()=>paletteName.setCustomValidity(''));
   const deleteNamedPalette=button('Eliminar tema guardado',()=>{
-    if(!currentTheme.startsWith('saved:'))return;const name=currentTheme.slice(6);delete savedPalettes[name];chrome.storage.local.set({gltSavedPalettes:savedPalettes});
+    if(!currentTheme.startsWith('saved:'))return;const name=currentTheme.slice(6);if(!Object.hasOwn(savedPalettes,name))return;delete savedPalettes[name];chrome.storage.local.set({gltSavedPalettes:{...savedPalettes}});
     setTheme('custom');paletteName.value='';
   });
   const resetPalette=button('Restablecer colores',()=>{customPalette={...paletteDefaults};syncPaletteFields();setTheme('custom');chrome.storage.local.set({gltCustomPalette:{...customPalette}})});
   paletteButtons.append(saveNamedPalette,deleteNamedPalette,resetPalette);paletteBox.append(paletteButtons);paletteDetails.append(paletteBox);themeSection.append(paletteDetails);
   chrome.storage.local.get(['gltTheme','gltCustomPalette','gltSavedPalettes'],data=>{
     const stored=data.gltCustomPalette||{};for(const key of Object.keys(paletteDefaults))if(/^#[0-9a-f]{6}$/i.test(stored[key]||''))customPalette[key]=stored[key];
-    for(const [name,colors] of Object.entries(data.gltSavedPalettes||{}))if(name&&colors&&typeof colors==='object'){
+    for(const [name,colors] of Object.entries(data.gltSavedPalettes||{}))if(window.GLTCore?.safeKey(name,48)&&colors&&typeof colors==='object'&&!Array.isArray(colors)){
       const valid={...paletteDefaults};for(const key of Object.keys(valid))if(/^#[0-9a-f]{6}$/i.test(colors[key]||''))valid[key]=colors[key];savedPalettes[name]=valid;
     }
     syncPaletteFields();refreshThemeOptions();setTheme(data.gltTheme||'gartic',false);
@@ -545,7 +582,7 @@
   stage.addEventListener('pointerup',e=>{if(boardMode)return;if(swipeStart&&zoom<=1&&Math.abs(e.clientX-swipeStart.x)>85){const direction=e.clientX<swipeStart.x?1:-1;step(direction)}drag=null;swipeStart=null});stage.addEventListener('pointercancel',()=>{drag=null;swipeStart=null});
   let touchDistance=0;stage.addEventListener('touchstart',e=>{if(e.touches.length===2)touchDistance=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY)},{passive:true});
   stage.addEventListener('touchmove',e=>{if(e.touches.length!==2||!touchDistance)return;e.preventDefault();const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);setZoom(zoom*d/touchDistance);touchDistance=d},{passive:false});
-  dbPromise.then(refreshLocal).catch(()=>status('No se pudo abrir la biblioteca offline.'));
+  refreshLocal().catch(()=>status('No se pudo abrir la biblioteca offline.'));
   heading('Fondo local');const brow=block();const bgfile=document.createElement('input');bgfile.type='file';bgfile.accept='image/png,image/jpeg,image/webp';brow.append(bgfile);
   const reset=button('Quitar fondo',()=>{if(bgUrl)URL.revokeObjectURL(bgUrl);bgUrl=null;bgLayer.style.backgroundImage='none';bgfile.value='';status('Fondo quitado')});brow.append(reset);
   const bgLayer=document.createElement('div');bgLayer.id=NS+'background';let bgUrl=null;
@@ -582,7 +619,7 @@
         if(name==='VisorDeReferencias'&&!wanted)closeReferenceViewer();
         if(name==='Cronometro'&&!wanted){clearInterval(interval);interval=null;since=null;elapsed=0;tick();start.textContent='Iniciar';}
         if(name==='Fondo'&&!wanted){bgLayer.style.backgroundImage='none';}
-        if(name==='Lienzo')window.dispatchEvent(new CustomEvent('glt:module-visibility',{detail:{name,enabled:wanted}}));
+        if(name==='Lienzo')window.GLTCore?.events.dispatchEvent(new CustomEvent('glt:module-visibility',{detail:{name,enabled:wanted}}));
         applyState(name);
         window.GLTCore?.log('info',name,wanted?'Activado':'Desactivado');
       }catch(error){toggle.checked=!wanted;window.GLTCore?.log('error',name,error.message)}
@@ -607,7 +644,7 @@
   addonGroups.get('Cronometro').body.append(timerRow);
   const canvasBody=addonGroups.get('Lienzo').body;canvasBody.id='glt-canvas-module-settings';
   const canvasHelp=document.createElement('small');canvasHelp.textContent='Configura los atajos de dibujo aquí. El engranaje superior del lienzo abre este mismo apartado.';canvasBody.append(canvasHelp);
-  window.addEventListener('glt:open-canvas-settings',()=>{panel.hidden=false;coreOptions.open=true;const target=addonGroups.get('Lienzo');target.details.open=true;target.details.scrollIntoView({block:'nearest',behavior:'smooth'});});
+  window.GLTCore?.events.addEventListener('glt:open-canvas-settings',()=>{panel.hidden=false;coreOptions.open=true;const target=addonGroups.get('Lienzo');target.details.open=true;target.details.scrollIntoView({block:'nearest',behavior:'smooth'});});
   chrome.storage.local.get(moduleSpecs.map(([name])=>moduleKey(name)),data=>{
     for(const [name] of moduleSpecs){const saved=data[moduleKey(name)];moduleEnabled[name]=saved?.enabled!==false;applyState(name);}
     if(!moduleEnabled.VisorDeReferencias)closeReferenceViewer();

@@ -1,4 +1,5 @@
 'use strict';
+const { loadProtocolMain } = require('./lib/protocol-channel.cjs');
 // Regresión v4.6.24: activación sin punto nativo de calibración.
 // El cliente de Gartic emite 42[2,7,{t:turnNum,d,v}] solo si r.current==turnNum, y turnNum llega del servidor por el
 // mismo evento (42[2,<código>,{…turnNum…}]). GLT aprende canal y turno de esos mensajes entrantes; no fabrica nada.
@@ -9,9 +10,9 @@ class Socket extends Target { constructor(url) { super(); this.url = url; this.r
 const doc = new Target();
 const context = { window: { WebSocket: Socket }, document: doc, CustomEvent: Evt, Event: Evt, Date, Math, JSON, Promise, Uint8Array, Map, WeakSet, Set, Array, Number, String, Object, console, setTimeout };
 vm.createContext(context);
-vm.runInContext(fs.readFileSync(__dirname + '/../Modulos/Lienzo/ws-protocol-main.js', 'utf8'), context);
-let status = null; doc.addEventListener('glt:protocol-status', e => status = e.detail);
-const cmd = x => { let ok = null; const id = Math.random(); doc.addEventListener('glt:protocol-result', e => { if (e.detail?.requestId === id) ok = e.detail.ok; }); doc.dispatchEvent(new Evt('glt:protocol-command', { detail: { ...x, requestId: id } })); return ok; };
+const iso = loadProtocolMain(context);
+let status = null; iso.on('status', s => status = s);
+const cmd = x => iso.request(x);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const ws = new context.window.WebSocket('wss://garticphone.com/socket.io/?EIO=4&transport=websocket');
 const incoming = raw => ws.dispatchEvent(new Evt('message', { data: raw }));
