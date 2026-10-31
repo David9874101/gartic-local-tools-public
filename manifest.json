@@ -42,6 +42,7 @@
         "Modulos/REF/Buscadores/ai-filter.js",
         "Modulos/REF/source-icons.js",
         "content.js",
+        "core-backup.js",
         "Modulos/Lienzo/pointer.js",
         "Modulos/Lienzo/zoomer.js",
         "Modulos/Lienzo/native-dom.js",
