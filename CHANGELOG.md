@@ -1,6 +1,29 @@
 # Cambios
 
-Formato: una sección por versión publicada. Las versiones de prueba anteriores a 4.6.24 se documentan en [docs/historial/](docs/changelog/README.md) (`CAMBIOS_*`, `NOVEDADES_*`, `NOTAS_*`, …).
+Formato: una sección por versión publicada. Las versiones de prueba anteriores a 4.6.24 se documentan en [docs/changelog/](docs/changelog/README.md) (`CAMBIOS_*`, `NOVEDADES_*`, `NOTAS_*`, …).
+
+## 4.7.0 Beta (local, sin publicar)
+Integración en `integration/glt-4.7.0-beta` sobre la estable `a88380c`. Detalle y pruebas en `ESTADO_ACTUAL.md` del espacio de trabajo y en el informe de la beta.
+
+**Privacidad y seguridad**
+- Credenciales del visor (Pixabay, DeviantArt) en un almacén privado del service worker; la página solo ve «configurada / no configurada» (S5).
+- Biblioteca de referencias en IndexedDB de la extensión, con migración verificada por SHA-256, idempotente, que respeta borrados y serializa pestañas (S3).
+- Eventos internos de GLT en un bus privado del mundo aislado (`GLTCore.events`) (S4 a).
+- Canal privado entre el mundo principal y el aislado con contrato v1: secuencia, tamaño y forma validados; los datos del mundo principal se tratan como no confiables (S4 b).
+- Sin el permiso `tabs` (S6). Nombres de paletas a salvo de claves reservadas (`__proto__`…). Scripts sin uso retirados.
+
+**Lienzo**
+- Administrador de colores: rueda HSV, conjuntos nativos, favoritos y personalizados, importación y exportación (`.cls`, `.gpl`, JSON…), selector flotante `V`.
+- Cursores personalizables («Cursor y visualización»): cinco estilos (Clásico GLT, Anillo, Anillo en capa, Cursor del sistema —predeterminado— y Anticipado), anillo del diámetro real, iconos propios de cuentagotas, relleno y lazo con el acento del tema, mano al desplazar con Espacio. Sin bucles en reposo.
+- Las funciones del Lienzo ya no acumulan listeners al cambiar ajustes (señal propia por montaje).
+- T1: el dibujo se pausa mientras Gartic se reconecta (como el cliente nativo), sin reenvíos.
+- T2: rehacer un trazo deshecho antes de enviarse vuelve a transmitirlo.
+
+**Core**
+- Copias de seguridad de la configuración: exportar, importar con vista previa y validación de esquema, aplicar con punto de restauración; nunca incluyen credenciales ni la biblioteca privada.
+
+**Repositorio**
+- Documentación organizada en `docs/architecture`, `docs/audits`, `docs/research`, `docs/changelog` y `docs/baselines`.
 
 ## 4.6.24 (estable, `a88380c`)
 **Lienzo · GLT Native Canvas**
