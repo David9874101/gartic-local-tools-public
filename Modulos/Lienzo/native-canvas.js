@@ -6,11 +6,12 @@
 (()=>{'use strict';
  const STORE='gltNativeCanvas';
  const THICKNESS=[4,12,20,28,36];
- // Grosores finos de GLT (px del lienzo de juego), no lineales: pasos de 0,5 px abajo y de 4 px arriba; incluyen los
- // cinco nativos. Mínimo 1: por debajo el trazo sale discontinuo y semitransparente (results/brush-sizes/thin-strokes.json:
- // a 0,2–0,5 px cubre 794 de 1187 columnas), un trazo que los demás no verían. Máximo 36, el nativo. El borrador, como en
- // Gartic, usa el doble del grosor elegido.
- const SIZES=[1,1.5,2,2.5,3,4,5,6,7,8,10,12,14,16,18,20,24,28,32,36],SIZE_MIN=1,SIZE_MAX=36;
+ // Grosores de GLT (px del lienzo de juego), no lineales: pasos de 0,5 px abajo y cada vez mayores arriba; incluyen los cinco
+ // nativos. Mínimo 1: por debajo el trazo sale discontinuo y semitransparente (results/brush-sizes/thin-strokes.json).
+ // Máximo 200: el tope que GLT ya aplicaba al enviar (ws-protocol-main.js, clamp .2–200); el renderizador de Gartic no
+ // limita el grosor (lineWidth = grosor × densidad). El borrador usa el doble, como en Gartic, con el mismo tope de 200:
+ // así lo que se dibuja en local es siempre lo que se envía. Por encima de 36 (el máximo nativo) falta validarlo en Gartic real.
+ const SIZES=[1,1.5,2,2.5,3,4,5,6,7,8,10,12,14,16,18,20,24,28,32,36,42,48,56,64,72,80,96,112,128,144,160,180,200],SIZE_MIN=1,SIZE_MAX=200,WIRE_MAX=200;
  const GAME_SIZES=['1516x848','848x848','1272x848'];
  const ICONS={pen:'brush',ers:'eraser',fil:'fill',dropper:'picker',lin:3,reb:4,ellb:5,rec:6,ell:7};
  const UNSUPPORTED={note:'Notas'};
@@ -225,7 +226,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    const base=sync.size??thickness;
    if(base&&(base!==sync.applied||cur()._syncedTool!==cur().tool)){sync.applied=base;cur()._syncedTool=cur().tool;
     // El cliente nativo envía el borrador con el doble del grosor seleccionado (bundle: case c50: l=2*i).
-    cur().setSize(cur().tool==='eraser'?base*2:base);}
+    cur().setSize(cur().tool==='eraser'?Math.min(WIRE_MAX,base*2):base);}
    const range=document.querySelector('.bxopacity input[type=range]');const op=range?Number(range.value):NaN;
    if(Number.isFinite(op)&&op!==sync.opacity){sync.opacity=op;cur().setOpacity(Math.max(1,Math.min(10,op))/10);}
    // Solo la paleta nativa (no las muestras propias del historial). Un cambio nativo anula el color personalizado.

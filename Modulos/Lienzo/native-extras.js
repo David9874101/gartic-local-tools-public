@@ -3,7 +3,7 @@
 (()=>{'use strict';
  const NC=window.GLTNativeCanvas;if(!NC?.registerFeature)return;
  const STORE='gltNativeExtras';
- const DEFAULTS={grid:false,gridSize:50,sketch:false,recent:[],palette:'native',toolsOffset:null,toolsOrder:'original',brushCursor:true};
+ const DEFAULTS={grid:false,gridSize:50,sketch:false,recent:[],palette:'native',toolsOffset:null,toolsOrder:'original',brushCursor:true,labels:true};
  // Estilos propios con alcance a los nodos GLT; el anillo nativo solo se oculta con un color personalizado activo.
  const CSS='.glt-colors-extra{margin:0 0 4px;padding:3px 0 0;border-radius:6px;background:color-mix(in srgb,var(--glt-surface,#47376f) 45%,transparent)}'+
   '.glt-colors-head{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 3px 2px;font:11px/1.2 inherit;color:var(--glt-muted,#e1d5f5);min-height:16px}'+
@@ -13,13 +13,19 @@
   '.glt-colors-extra .glt-colors-sep{margin:3px 0}'+
   '.glt-wheel{display:flex;flex-direction:column;align-items:center;width:100%;box-sizing:border-box;padding:2px 0}'+
   'html[data-glt-custom-color] .colors .colorslist:not([data-glt-recent]) .color.sel{box-shadow:none!important}'+
-  '.glt-size{display:inline-flex;align-items:center;gap:6px;margin:0 6px;padding:3px 6px;border-radius:8px;vertical-align:middle;box-sizing:border-box;height:44px;max-width:150px;background:var(--glt-surface,#47306b);color:var(--glt-text,#fff9ed);font:11px/1 sans-serif;user-select:none}'+
-  '.glt-size-dot{flex:none;width:36px;height:36px;box-sizing:border-box;border-radius:6px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}'+
-  '.glt-size-dot>i{display:block;border-radius:50%;background:#171717;max-width:32px;max-height:32px}'+
-  '.glt-size-col{display:flex;flex-direction:column;align-items:stretch;gap:3px;min-width:0;width:88px}'+
-  '.glt-size input[type=range]{width:100%;margin:0;height:14px;accent-color:var(--glt-accent,#f2b84b);cursor:pointer}'+
-  '.glt-size output{text-align:center;white-space:nowrap}'+
-  'html[data-glt-custom-size] .thickness.sel{filter:grayscale(1) opacity(.45)}';
+  // Control de grosor en el hueco de los cinco botones nativos (ocultos mientras está montado): círculo con el punto del
+  // grosor, deslizador y valor. Se adapta al ancho de su mitad de la barra (min-width:0), así que nunca la ensancha.
+  'html[data-glt-sizes] .thickness:not(.glt-size *){display:none!important}'+
+  '.glt-size{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;height:100%;box-sizing:border-box;user-select:none;color:var(--glt-text,#fff)}'+
+  '.glt-size-dot{flex:none;width:28px;height:28px;box-sizing:content-box;border:2px solid var(--glt-edge,rgba(255,141,174,.6));border-radius:50%;display:flex;align-items:center;justify-content:center;overflow:hidden}'+
+  '.glt-size-dot>i{display:block;flex:none;border-radius:50%;background:var(--glt-text,#fff)}'+
+  '.glt-size input[type=range]{flex:1 1 auto;min-width:36px;width:auto;margin:0;height:20px;background:none;-webkit-appearance:none;appearance:none;cursor:pointer}'+
+  '.glt-size input[type=range]:focus{outline:none}'+
+  '.glt-size input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:5px;background:var(--glt-bar,#4e163a)}'+
+  '.glt-size input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-6.5px;border:none;border-radius:50%;background:var(--glt-accent,#e16d8f)}'+
+  '.glt-size output{flex:none;min-width:46px;text-align:right;font:700 12px/1 sans-serif;white-space:nowrap}'+
+  // Etiquetas: sobre el borde superior de cada bloque, fuera del flujo (no desplazan nada) y sin recibir el puntero.
+  '.glt-label{position:absolute;top:-7px;left:10px;z-index:1;padding:0 5px;border-radius:4px;font:600 9px/12px sans-serif;letter-spacing:.03em;white-space:nowrap;pointer-events:none;color:var(--glt-text,#fff);background:var(--glt-bar,#5e1833)}';
  function ensureStyle(on){let s=document.getElementById('glt-native-extras-style');if(on&&!s){s=document.createElement('style');s.id='glt-native-extras-style';s.textContent=CSS;document.head.append(s);}else if(!on)s?.remove();}
  let settings={...DEFAULTS};
  const save=()=>{try{chrome.storage.local.set({[STORE]:settings});}catch{}};
@@ -66,36 +72,48 @@
  // Elegir un color: pasa a ser el color activo del motor y se refleja en el selector nativo (api.setColor). Si además
  // existe en la paleta nativa, se pulsa esa muestra para que Gartic la marque como seleccionada: un solo indicador.
  function chooseColor(api,c){api.setColor(c);const n=nativeSwatches().find(s=>toHex(getComputedStyle(s).backgroundColor)===c);if(n&&!n.classList.contains('sel'))n.click();}
- // Grosor fino junto a los grosores nativos, al estilo de Gartic: un punto negro sobre fondo claro del tamaño del grosor,
- // con un deslizador que recorre la escala (api.sizes) y el valor debajo. El punto se escala a su caja (36 px = máximo de
- // la herramienta; el borrador llega al doble) y nunca se sale de ella. La rueda del ratón encima y [ / ] también lo
- // cambian. El valor mostrado es el diámetro que se dibuja. React puede volver a montar la barra: se reinserta sin duplicar.
+ // Grosor: ocupa el hueco de los cinco botones nativos de grosor (ocultos mientras está montado; siguen en el DOM para la
+ // sincronización y los atajos Grosor 1–5) con el lenguaje visual de la barra de Gartic: un círculo con el punto del grosor,
+ // un deslizador como el de la opacidad y el valor. El punto crece en escala logarítmica (1 px → 2 px, 200 px → 26 px) y
+ // nunca se sale del círculo. Cabe en el ancho de su mitad: la barra no se ensancha ni empuja la opacidad. La rueda del
+ // ratón encima y [ / ] también lo cambian; el valor es el diámetro que se dibuja (el borrador, el doble).
  NC.registerFeature({id:'sizes',mount(api){
   if(!api.stepBrushSize||!Array.isArray(api.sizes))return null;
   const S=api.sizes,MAX=S[S.length-1];
-  const box=document.createElement('span');box.className='glt-size';box.title='Grosor (GLT): 1–'+MAX+' px · [ y ] lo cambian · rueda del ratón encima';
+  const box=document.createElement('div');box.className='glt-size';box.title='Grosor (GLT): 1–'+MAX+' px · [ y ] lo cambian · rueda del ratón encima';
   const dot=document.createElement('span');dot.className='glt-size-dot';const pip=document.createElement('i');dot.append(pip);
-  const col=document.createElement('span');col.className='glt-size-col';
   const range=document.createElement('input');range.type='range';range.min='0';range.max=String(S.length-1);range.step='1';range.setAttribute('aria-label','Grosor');
-  const out=document.createElement('output');col.append(range,out);box.append(dot,col);
-  // Índice del paso más cercano al grosor base (el borrador dibuja el doble, pero el deslizador sigue la base).
+  const out=document.createElement('output');box.append(dot,range,out);
   const near=v=>{let k=0;for(let i=1;i<S.length;i++)if(Math.abs(S[i]-v)<Math.abs(S[k]-v))k=i;return k;};
   let shown='';const show=()=>{const p=api.activePainter,real=p?.size,base=api.getBrushSize?.();if(!Number.isFinite(real)||!Number.isFinite(base))return;
    const key=real+'|'+base;if(key===shown)return;shown=key;const k=near(base);if(range.value!==String(k))range.value=String(k);
-   out.textContent=String(real).replace('.',',')+' px';out.value=out.textContent;
-   // Escala visual: base/MAX de la caja interior (32 px), mínimo 2 px para que el punto de 1 px se vea.
-   const d=Math.max(2,Math.min(32,base/MAX*32));pip.style.width=pip.style.height=d.toFixed(1)+'px';};
+   out.textContent=String(real).replace('.',',')+' px';
+   const d=2+24*Math.log(Math.max(1,Math.min(MAX,real)))/Math.log(MAX);pip.style.width=pip.style.height=d.toFixed(1)+'px';};
   range.addEventListener('input',()=>{api.setBrushSize(S[Number(range.value)]);show();},{signal:api.signal});
-  // El deslizador no debe robar las teclas de Gartic ni de GLT: se devuelve el foco al soltar.
+  // El deslizador no se queda con el foco: las teclas siguen siendo de Gartic y de GLT.
   range.addEventListener('change',()=>range.blur(),{signal:api.signal});
   box.addEventListener('wheel',e=>{e.preventDefault();api.stepBrushSize(e.deltaY>0?-1:1);show();},{passive:false,signal:api.signal});
-  const place=()=>{const th=[...document.querySelectorAll('.thickness')].filter(e=>!e.closest('#glt-native-canvas'));const last=th.at(-1);
-   if(last&&(box.previousElementSibling!==last||!box.isConnected))last.after(box);show();};
-  // Sin bucle por fotograma: se actualiza tras cada tecla o clic (atajos, herramienta, grosor nativo) y cada 300 ms se
-  // comprueba la posición en la barra.
+  const root=document.documentElement;
+  const place=()=>{const th=[...document.querySelectorAll('.thickness')].filter(e=>!e.closest('#glt-native-canvas')&&!box.contains(e));const host=th.at(-1)?.parentElement;
+   if(!host){if(box.isConnected)box.remove();delete root.dataset.gltSizes;return;}
+   if(box.parentElement!==host)host.append(box);root.dataset.gltSizes='1';show();};
   const soon=()=>{for(const ms of [40,160,360])setTimeout(show,ms);};for(const t of ['keydown','click'])document.addEventListener(t,soon,{capture:true,signal:api.signal});
   place();const timer=setInterval(place,300);
-  return()=>{clearInterval(timer);box.remove();};}});
+  return()=>{clearInterval(timer);box.remove();delete root.dataset.gltSizes;};}});
+
+ // Etiquetas «Grosor», «Opacidad» y «Color» en los bloques de la interfaz de Gartic, para que no se confundan los controles.
+ // Posición absoluta sobre el borde superior del bloque: no cambian su tamaño ni mueven sus controles. Si el bloque no tenía
+ // posición, se le da relative mientras la etiqueta está montada y se restaura al desmontarla.
+ NC.registerFeature({id:'labels',mount(api){
+  if(settings.labels===false)return null;
+  const labels=new Map(),moved=new Set();
+  const hosts=()=>{const th=[...document.querySelectorAll('.thickness')].filter(e=>!e.closest('#glt-native-canvas'));
+   return [['Grosor',th.at(-1)?.parentElement],['Opacidad',document.querySelector('.bxopacity')],['Color',document.querySelector('.colors .content')||document.querySelector('.colors')]];};
+  const place=()=>{for(const [text,host] of hosts()){let el=labels.get(text);if(!host){el?.remove();continue;}
+   if(!el){el=document.createElement('span');el.className='glt-label';el.textContent=text;el.setAttribute('aria-hidden','true');labels.set(text,el);}
+   if(el.parentElement===host)continue;if(getComputedStyle(host).position==='static'){host.style.position='relative';moved.add(host);}host.append(el);}};
+  place();const timer=setInterval(place,500);
+  return()=>{clearInterval(timer);for(const el of labels.values())el.remove();for(const h of moved)h.style.position='';};}});
 
  NC.registerFeature({id:'colors',mount(api){
   const list=nativeList();if(!list)return null;const box=list.parentElement,ref=list.querySelector('.color');if(!ref)return null;
@@ -162,16 +180,18 @@
 
  // Ajustes en la sección del lienzo del Core (no es un panel flotante).
  let box=null;
- function renderSettings(){if(!box)return;box.querySelector('[name=grid]').checked=settings.grid;box.querySelector('[name=gridSize]').value=settings.gridSize;box.querySelector('[name=sketch]').checked=settings.sketch;box.querySelector('[name=toolsOrder]').value=settings.toolsOrder;}
+ function renderSettings(){if(!box)return;box.querySelector('[name=grid]').checked=settings.grid;box.querySelector('[name=gridSize]').value=settings.gridSize;box.querySelector('[name=sketch]').checked=settings.sketch;box.querySelector('[name=labels]').checked=settings.labels!==false;box.querySelector('[name=toolsOrder]').value=settings.toolsOrder;}
  function mountSettings(){const h=document.getElementById('glt-canvas-module-settings');if(!h||h.querySelector('#glt-native-extras'))return;
   box=document.createElement('fieldset');box.id='glt-native-extras';box.innerHTML='<legend>GLT Native Canvas · extras</legend>'+
    '<label><input type="checkbox" name="grid"> Cuadrícula de referencia</label> <label>celda <input type="number" name="gridSize" min="4" max="400" step="1" style="width:5em"> px</label>'+
    '<label>Orden de herramientas <select name="toolsOrder"><option value="original">original</option><option value="reverse">invertido</option></select></label> <button type="button" name="toolsReset">Restaurar posición original</button>'+
+   '<label><input type="checkbox" name="labels"> Etiquetas Grosor / Opacidad / Color</label>'+
    '<details><summary>Avanzado</summary><label><input type="checkbox" name="sketch"> Capa de boceto (experimental, local)</label></details>';
   box.querySelector('[name=grid]').addEventListener('change',e=>update({grid:e.target.checked}));
   box.querySelector('[name=toolsOrder]').addEventListener('change',e=>update({toolsOrder:e.target.value==='reverse'?'reverse':'original'}));
   box.querySelector('[name=toolsReset]').addEventListener('click',()=>update({toolsOffset:null,toolsOrder:'original'}));
   box.querySelector('[name=sketch]').addEventListener('change',e=>update({sketch:e.target.checked}));
+  box.querySelector('[name=labels]').addEventListener('change',e=>update({labels:e.target.checked}));
   box.querySelector('[name=gridSize]').addEventListener('change',e=>update({gridSize:Math.max(4,Math.min(400,Number(e.target.value)||50))}));
   h.append(box);renderSettings();}
  const settingsObserver=new MutationObserver(mountSettings);
