@@ -166,7 +166,7 @@
  function closePopup(){const S=current;if(!S?.pop)return;S.pop.ac.abort();S.pop.wheel.destroy();S.pop.el.remove();S.pop=null;}
  function openPopup(){const S=current;if(!S)return false;if(S.pop){closePopup();return true;}const api=S.api,ac=new AbortController(),sig=ac.signal;
   const box=el('div',{class:'glt-cm-pop',role:'dialog','aria-label':'Selector de color'}),now=activeHex(api);
-  const wheel=createWheel({size:168,hsv:F.hexToHsv(now),signal:sig,onInput:hex=>api.setColor(hex),onCommit:hex=>choose(api,hex)});
+  const wheel=createWheel({size:168,hsv:F.hexToHsv(now),signal:sig,onInput:hex=>(api.previewColor||api.setColor)(hex),onCommit:hex=>choose(api,hex)});
   const setSel=el('select',{class:'glt-cm-sets','aria-label':'Conjunto'}),scroll=el('div',{class:'glt-cm-scroll'}),grid=virtualGrid(scroll,{signal:sig});
   const fill=()=>{const sets=allSets().filter(s=>s.colors.length);setSel.replaceChildren(...sets.map(s=>el('option',{value:s.id,text:s.name})));setSel.value=sets.some(s=>s.id===data.active)?data.active:(data.favorites.length?'fav':'gartic');
    grid.set(findSet(setSel.value).colors,{selHex:activeHex(api),onPick:hex=>{choose(api,hex);wheel.set(hex);},resetScroll:true});};

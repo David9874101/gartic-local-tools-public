@@ -154,14 +154,32 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // Se desvían al historial único de GLT (una operación por clic).
   on(document,'click',e=>{const b=e.target?.closest?.('.tools .tool.undo,.tools .tool.redo');if(!b||own(b)||state!=='ACTIVE')return;e.preventDefault();e.stopImmediatePropagation();if(ready.mine||ready.pending){say('Estás listo: pulsa «Editar (GLT)» para seguir dibujando',2500);return;}b.classList.contains('undo')?cur().undo():cur().redo();},{capture:true});
   // Sincronización desde la interfaz nativa (fuente de verdad). Solo se aplica lo que cambia.
-  const sync={tool:null,thickness:null,opacity:null,color:null,forceTool:null,blocked:false};
-  // Cuentagotas: el color muestreado es un color propio del motor (como la rueda o el historial): se marca como personalizado
-  // para que el indicador nativo no siga señalando el color anterior y para que volver a esa muestra nativa la aplique.
-  painter.onPick=c=>{document.documentElement.dataset.gltCustomColor=String(c).toUpperCase();};
+  const sync={tool:null,thickness:null,opacity:null,color:null,forceTool:null,blocked:false,touched:-1e9,reflected:false};
+  // Estado canónico del color activo: el color del motor GLT, reflejado en el selector nativo. El input type=color de Gartic
+  // guarda siempre su color activo (bundle: value=t); un color elegido en GLT (rueda, conjuntos, recientes, cuentagotas) se
+  // escribe en él igual que si el usuario lo eligiera allí, y Gartic muestra ese mismo color: un solo indicador.
+  // sync.color se fija antes de escribir, así applySync no lo devuelve al motor (sin ciclos). Solo cambia el color.
+  const VALUE=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+  const nativeInput=()=>[...document.querySelectorAll('.colors input[type=color]')].find(x=>!own(x)&&!x.disabled)||null;
+  const colorSync={reflected:0,unchanged:0,noInput:0,reverted:0,fromNative:0,last:null};
+  // Una interacción con los colores nativos anterior a este reflejo ya no justifica un cambio nativo posterior.
+  const reflectColor=c=>{sync.color=c;sync.touched=-1e9;const ci=nativeInput();
+   if(!ci){document.documentElement.dataset.gltCustomColor=c;colorSync.noInput++;colorSync.last='sin-selector';return false;}
+   sync.reflected=true;delete document.documentElement.dataset.gltCustomColor;
+   if(ci.value.toUpperCase()===c){colorSync.unchanged++;colorSync.last='igual';return true;}
+   VALUE.call(ci,c.toLowerCase());ci.dispatchEvent(new Event('input',{bubbles:true}));ci.dispatchEvent(new Event('change',{bubbles:true}));
+   colorSync.reflected++;colorSync.last='reflejado';return true;};
+  // Interacción real del usuario con los colores nativos (no con los controles GLT insertados en ese panel). Distingue
+  // un cambio elegido en Gartic de uno que el juego hace por su cuenta (p. ej. React restaurando un valor no aceptado).
+  // Vale para el siguiente cambio nativo: applySync la consume y reflectColor la anula.
+  const touch=e=>{if(e.isTrusted&&e.target?.closest?.('.colors')&&!e.target.closest('.glt-colors-extra,.glt-wheel')&&!own(e.target))sync.touched=performance.now();};
+  for(const t of ['pointerdown','input','change','keydown'])on(document,t,touch,{capture:true});
+  // Cuentagotas: el color muestreado pasa a ser el color activo y se refleja en el selector nativo como cualquier otro.
+  painter.onPick=c=>reflectColor(String(c).toUpperCase());
   // Muestra nativa que ya estaba seleccionada: pulsarla no cambia nada en Gartic (ni su input ni su clase), así que el motor
   // conservaría el color personalizado. Se aplica aquí, antes de que Gartic procese el clic.
   on(document,'click',e=>{const sw=e.target?.closest?.('.colors .colorslist:not([data-glt-recent]) .color');if(!sw||own(sw)||state!=='ACTIVE'||!sw.classList.contains('sel')||!document.documentElement.dataset.gltCustomColor)return;
-   const c=hex(getComputedStyle(sw).backgroundColor);if(c){cur().setColor(c);delete document.documentElement.dataset.gltCustomColor;}},{capture:true});
+   const c=hex(getComputedStyle(sw).backgroundColor);if(c){cur().setColor(c);reflectColor(c);}},{capture:true});
   // Herramienta nativa sin equivalente GLT: no se dibuja nada (ni GLT ni Gartic) y se informa; nunca se finge soporte.
   on(host,'pointerdown',e=>{if(!sync.blocked||e.target.closest?.('.glt-native-bar'))return;e.preventDefault();e.stopImmediatePropagation();say('Herramienta nativa no compatible con GLT Native Canvas',2500);},{capture:true});
   const nativeTool=()=>{const sel=document.querySelector('.tools .tool.sel');if(!sel||own(sel))return null;for(const k of [...Object.keys(ICONS),...Object.keys(UNSUPPORTED)])if(sel.classList.contains(k))return k;return null;};
@@ -182,7 +200,11 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    const ci=[...document.querySelectorAll('.colors input[type=color]')].find(x=>!own(x)&&!x.disabled);
    const c=document.querySelector('.colors .colorslist:not([data-glt-recent]) .color.sel');
    const col=ci&&/^#[0-9a-f]{6}$/i.test(ci.value)?ci.value.toUpperCase():c&&!own(c)?hex(getComputedStyle(c).backgroundColor):null;
-   if(col&&col!==sync.color){const first=sync.color===null;sync.color=col;if(!first||!document.documentElement.dataset.gltCustomColor){cur().setColor(col);delete document.documentElement.dataset.gltCustomColor;}}
+   // Tras reflejar un color GLT, un cambio nativo solo manda si el usuario tocó los colores de Gartic; si no, el juego no
+   // aceptó el valor y lo restauró: GLT conserva su color y vuelve a su propio indicador (nunca un salto de color).
+   if(col&&col!==sync.color){const first=sync.color===null,user=performance.now()-sync.touched<1500;sync.color=col;sync.touched=-1e9;
+    if(sync.reflected&&!first&&!user&&cur().color!==col){colorSync.reverted++;colorSync.last='restaurado-por-gartic';document.documentElement.dataset.gltCustomColor=cur().color;}
+    else if(!first||!document.documentElement.dataset.gltCustomColor){cur().setColor(col);delete document.documentElement.dataset.gltCustomColor;colorSync.fromNative++;}}
   }
   // Alineación por frame: sigue resize, scroll, zoom del navegador, DevTools y pantalla completa sin depender de eventos.
   let controlsCheck=null,last='',raf=0,frame=0,mountTurn=null,resyncSeen=proto()?.status?.()?.resync?.checks??0;
@@ -206,15 +228,17 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   const ro=new ResizeObserver(()=>{last='';align.step?.();});ro.observe(main);ro.observe(container);on(window,'resize',()=>{last='';align.step?.();});
   align.step=step;align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
-  const s={host,surface,painter,viewport,sync,applySync,say,features:[],active:cur,imports,importNative,ready,syncReady,
+  const s={host,surface,painter,viewport,sync,colorSync,nativeInput,applySync,say,features:[],active:cur,imports,importNative,ready,syncReady,
    dispose(){unmountControls();ctl.abort();cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(false);}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
   s.api={host,stage,surface,preview,painter,viewport,say,get signal(){return ctl.signal;},W,H,own,applySync,addToolButton,
-   // Color elegido fuera de la paleta nativa (historial, rueda): se aplica al motor; la paleta nativa vuelve a mandar en su próximo cambio.
-   setColor(c){if(!/^#[0-9a-f]{6}$/i.test(c))return;cur().setColor(c.toUpperCase());document.documentElement.dataset.gltCustomColor=c.toUpperCase();},
+   // Color elegido en GLT (historial, rueda, conjuntos): pasa a ser el color activo y se refleja en el selector nativo.
+   setColor(c){if(!/^#[0-9a-f]{6}$/i.test(c))return;c=c.toUpperCase();cur().setColor(c);reflectColor(c);},
+   // Vista previa mientras se arrastra la rueda: solo el motor (el selector nativo se actualiza al soltar, no a cada paso).
+   previewColor(c){if(!/^#[0-9a-f]{6}$/i.test(c))return;c=c.toUpperCase();cur().setColor(c);document.documentElement.dataset.gltCustomColor=c;},
    getColor(){return cur().color;},
    get activePainter(){return cur();},
-   setInputTarget(c){inputTarget=c||surface;},setActivePainter(p){activeP=p||painter;Object.assign(sync,{tool:null,thickness:null,opacity:null,color:null});applySync();const cc=document.documentElement.dataset.gltCustomColor;if(cc)activeP.setColor(cc);}};
+   setInputTarget(c){inputTarget=c||surface;},setActivePainter(p){activeP=p||painter;if(activeP!==painter){activeP.onPick=painter.onPick;activeP.under=painter;}Object.assign(sync,{tool:null,thickness:null,opacity:null,color:null});applySync();const cc=document.documentElement.dataset.gltCustomColor;if(cc)activeP.setColor(cc);}};
   const anchorNodes=()=>({tools:[...document.querySelectorAll('.tools')].find(e=>!own(e)&&e.querySelector('.tool:not(.glt-extra)'))||null,
    list:document.querySelector('.colors .colorslist:not([data-glt-recent])'),bottom:nativeReadyBtn()?.closest('.content-button')||null});
   const mountControls=()=>{mountCore();for(const f of features)mountFeature(s,f);anchors=anchorNodes();};
@@ -307,6 +331,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   registerAction(name,fn){if(typeof fn!=='function')return ()=>{};actions.set(name,fn);return ()=>{if(actions.get(name)===fn)actions.delete(name);};},
   remountFeatures(){if(!session)return;for(const off of session.features.splice(0))try{off();}catch{}for(const f of features)mountFeature(session,f);},
   diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {state,reason,wanted,moduleOn,errors,trace:trace.slice(),imports:session?{...session.imports}:null,controlsRemounts:session?.controlsRemounts??0,
+   colorSync:session?{...session.colorSync,native:session.nativeInput()?.value?.toUpperCase()??null,custom:document.documentElement.dataset.gltCustomColor||null}:null,
    surface:session?[session.surface.width,session.surface.height]:null,tool:p?.tool??null,shape:p?.tool==='shape'?p.shapeKind:null,brushSize:p?.size??null,opacity:p?.opacity??null,color:p?.color??null,
    view:session?{zoom:session.viewport.percent,rotation:session.viewport.rotation}:null,
    rects:{drawing:rect(document.querySelector('.drawing')),container:rect(t?.container),canvas:rect(t?.main),host:rect(session?.host),stage:rect(session?.host?.firstElementChild),surface:rect(session?.surface)},
