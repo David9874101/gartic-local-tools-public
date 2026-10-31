@@ -158,8 +158,8 @@
   painter?.dispose?.();viewportController?.dispose?.();window.GLTCanvasProxy?.setMirrorEnabled?.(false);panel.remove();panel=null;painter=null;viewportController=null;}
  const mountObserver=new MutationObserver(mount);
  function watch(on){moduleOn=on;if(on){mountObserver.observe(document.documentElement,{childList:true,subtree:true});mount();}else{mountObserver.disconnect();teardown();document.getElementById('glt-open-painter-lab')?.remove();}}
- window.addEventListener('glt:open-canvas-settings',()=>{if(moduleOn)mount();});
- window.addEventListener('glt:module-visibility',e=>{if(e.detail?.name==='Lienzo')watch(e.detail.enabled!==false);});
+ window.GLTCore?.events.addEventListener('glt:open-canvas-settings',()=>{if(moduleOn)mount();});
+ window.GLTCore?.events.addEventListener('glt:module-visibility',e=>{if(e.detail?.name==='Lienzo')watch(e.detail.enabled!==false);});
  watch(true);
  try{chrome.storage?.local?.get('glt:module:Lienzo:config',d=>{if(d?.['glt:module:Lienzo:config']?.enabled===false)watch(false);});}catch{}
 })();

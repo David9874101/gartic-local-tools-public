@@ -3,13 +3,16 @@
 'use strict';
 if (window.GLTCore) return;
 const registry=new Map(),memoryLogs=[];
+// Bus privado de los eventos internos de GLT. Vive en el mundo aislado: los scripts de la página no pueden escucharlo
+// ni emitir en él, a diferencia de window/document, que se comparten con la página.
+const events=new EventTarget();
 const safeName=n=>/^[A-Za-z][A-Za-z0-9]{0,63}$/.test(n);
 const copy=v=>structuredClone(v);
 function log(level,module,message){
  const event={time:new Date().toLocaleTimeString(),level,module,message:String(message)};
  memoryLogs.push(event);if(memoryLogs.length>300)memoryLogs.shift();
  if(logView){const line=document.createElement('div');line.className='glt-core-log-'+level;line.textContent=`${event.time} [${module}] ${event.message}`;logView.append(line);while(logView.children.length>150)logView.firstElementChild.remove();logView.scrollTop=logView.scrollHeight;}
- window.dispatchEvent(new CustomEvent('glt:log',{detail:event}));return event;
+ events.dispatchEvent(new CustomEvent('glt:log',{detail:event}));return event;
 }
 let logView=null;
 // El Core publica los mismos tokens visuales para ventanas fuera de #glt-root.
@@ -23,7 +26,7 @@ function syncTheme(){
  }
  document.documentElement.dataset.gltTheme=source.dataset.gltTheme||'gartic';
 }
-window.addEventListener('glt:theme-change',syncTheme);
+events.addEventListener('glt:theme-change',syncTheme);
 function createWindow({id,title,parent=document.documentElement,tag='section',className='',hidden=true}={}){
  if(!id||!/^glt-[a-z0-9-]+$/.test(id))throw Error('ID de ventana inválido');
  let el=document.getElementById(id);if(el)return el;
@@ -88,7 +91,7 @@ const pointer={get:(zone,rect,fallback)=>pointFor(zone,rect,fallback),
  resetZone(zone){for(const kind of ['pen','mouse','touch'])if(pointerState[kind]?.zone===zone)pointerState[kind]=null;
   if(pointerState.zone===zone){pointerState.zone=null;pointerState.active=null;}}
 };
-const Core={registerModule,modules:registry,pointer,log,ui:{createWindow,syncTheme},
+const Core={registerModule,modules:registry,pointer,log,events,ui:{createWindow,syncTheme},
  config:{get:async(name)=>{const m=registry.get(name);if(!m)throw Error('Módulo no registrado');return m.load()},set:async(name,patch)=>{const m=registry.get(name);if(!m)throw Error('Módulo no registrado');return m.update(patch)}},
  console:{events:()=>copy(memoryLogs),attach(element){logView=element;for(const e of memoryLogs){const row=document.createElement('div');row.textContent=`${e.time} [${e.module}] ${e.message}`;logView.append(row);}},clear(){memoryLogs.length=0;if(logView)logView.replaceChildren();}}
 };Object.defineProperty(window,'GLTCore',{value:Core,configurable:false,writable:false});

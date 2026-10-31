@@ -618,7 +618,7 @@
         if(name==='VisorDeReferencias'&&!wanted)closeReferenceViewer();
         if(name==='Cronometro'&&!wanted){clearInterval(interval);interval=null;since=null;elapsed=0;tick();start.textContent='Iniciar';}
         if(name==='Fondo'&&!wanted){bgLayer.style.backgroundImage='none';}
-        if(name==='Lienzo')window.dispatchEvent(new CustomEvent('glt:module-visibility',{detail:{name,enabled:wanted}}));
+        if(name==='Lienzo')window.GLTCore?.events.dispatchEvent(new CustomEvent('glt:module-visibility',{detail:{name,enabled:wanted}}));
         applyState(name);
         window.GLTCore?.log('info',name,wanted?'Activado':'Desactivado');
       }catch(error){toggle.checked=!wanted;window.GLTCore?.log('error',name,error.message)}
@@ -643,7 +643,7 @@
   addonGroups.get('Cronometro').body.append(timerRow);
   const canvasBody=addonGroups.get('Lienzo').body;canvasBody.id='glt-canvas-module-settings';
   const canvasHelp=document.createElement('small');canvasHelp.textContent='Configura los atajos de dibujo aquí. El engranaje superior del lienzo abre este mismo apartado.';canvasBody.append(canvasHelp);
-  window.addEventListener('glt:open-canvas-settings',()=>{panel.hidden=false;coreOptions.open=true;const target=addonGroups.get('Lienzo');target.details.open=true;target.details.scrollIntoView({block:'nearest',behavior:'smooth'});});
+  window.GLTCore?.events.addEventListener('glt:open-canvas-settings',()=>{panel.hidden=false;coreOptions.open=true;const target=addonGroups.get('Lienzo');target.details.open=true;target.details.scrollIntoView({block:'nearest',behavior:'smooth'});});
   chrome.storage.local.get(moduleSpecs.map(([name])=>moduleKey(name)),data=>{
     for(const [name] of moduleSpecs){const saved=data[moduleKey(name)];moduleEnabled[name]=saved?.enabled!==false;applyState(name);}
     if(!moduleEnabled.VisorDeReferencias)closeReferenceViewer();

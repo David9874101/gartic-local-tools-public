@@ -32,7 +32,7 @@
  const own=el=>!!el?.closest?.('#glt-native-canvas,#glt-painter-lab,#glt-root');
  // Registro local y acotado de transiciones (solo memoria; nunca se envía): ruta, estado y contexto de ronda de MAIN.
  const trace=[];const traceAdd=(s,why)=>{const p=proto()?.status?.()||{};trace.push({at:Math.round(performance.now()),route:location.pathname+location.search,state:s,why,observed:!!p.observed,socketOpen:!!p.socketOpen,enabled:!!p.enabled,turn:p.turn??null,serverTurn:p.serverTurn??null,urlTurn:p.urlTurn??null,source:p.roundSource??null,openSockets:p.openSockets??null,proxy:proxy()?.enabled??null});if(trace.length>60)trace.shift();};
- const setState=(s,why='')=>{if(!STATES.includes(s))return;if(s!==state||why!==reason){traceAdd(s,why);state=s;reason=why;showState();window.dispatchEvent(new CustomEvent('glt:native-canvas',{detail:{state,reason}}));}};
+ const setState=(s,why='')=>{if(!STATES.includes(s))return;if(s!==state||why!==reason){traceAdd(s,why);state=s;reason=why;showState();window.GLTCore?.events.dispatchEvent(new CustomEvent('glt:native-canvas',{detail:{state,reason}}));}};
  const hex=c=>{const m=String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);if(!m||(m[4]!==undefined&&Number(m[4])<.9))return null;return '#'+[m[1],m[2],m[3]].map(v=>Number(v).toString(16).padStart(2,'0')).join('').toUpperCase();};
 
  // Superficie de dibujo activa: .drawingContainer sin .ready (Gartic la marca .ready al terminar o desactivarse).
@@ -276,7 +276,7 @@
  const settingsObserver=new MutationObserver(mountToggle);
  function setModule(on){moduleOn=on;if(on){settingsObserver.observe(document.documentElement,{childList:true,subtree:true});mountToggle();setWatching(wanted);}
   else{settingsObserver.disconnect();setWatching(false);document.getElementById('glt-native-canvas-toggle-row')?.remove();toggle=null;}}
- window.addEventListener('glt:module-visibility',e=>{if(e.detail?.name==='Lienzo')setModule(e.detail.enabled!==false);});
+ window.GLTCore?.events.addEventListener('glt:module-visibility',e=>{if(e.detail?.name==='Lienzo')setModule(e.detail.enabled!==false);});
  try{chrome.storage.local.get([STORE,'glt:module:Lienzo:config'],d=>{if(d?.['glt:module:Lienzo:config']?.enabled===false)setModule(false);setWanted(d?.[STORE]===true,false);});}catch{}
  setModule(true);
  const rect=el=>{if(!el)return null;const r=el.getBoundingClientRect();return {x:+r.left.toFixed(1),y:+r.top.toFixed(1),w:+r.width.toFixed(1),h:+r.height.toFixed(1)};};
