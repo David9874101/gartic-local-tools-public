@@ -4,7 +4,7 @@ Extensión de Chrome (Manifest V3) para Gartic Phone. Incluye el lienzo nativo d
 
 - **Instalación y uso:** [LEEME.md](LEEME.md)
 - **Documentación vigente:** [docs/](docs/README.md)
-- **Historial técnico** (cambios, auditorías y etapas de versiones anteriores): [docs/historial/](docs/historial/README.md)
+- **Historial técnico:** arquitectura, auditorías, investigación, cambios por versión y líneas base en [docs/](docs/README.md) ([historial de cambios](docs/changelog/README.md))
 - **Cambios por versión:** [CHANGELOG.md](CHANGELOG.md)
 
 ## Estructura
@@ -15,6 +15,6 @@ Extensión de Chrome (Manifest V3) para Gartic Phone. Incluye el lienzo nativo d
 | `Core/Configuraciones/` | Valores de referencia de cada módulo (los valores efectivos están en el código). |
 | `oauth-local/` | Servicio local opcional para la API oficial de Pinterest. No forma parte de la extensión. |
 | `tests/` | Pruebas de regresión en Node (`node tests/<prueba>`); `tests/baselines/` guarda sus datos de referencia. |
-| `docs/` | Documentación. |
+| `docs/` | Documentación por categorías: `architecture/`, `audits/`, `research/`, `changelog/` y `baselines/`. |
 
 Privacidad: sin telemetría, sin JavaScript remoto y sin credenciales en el repositorio. Los secretos de OAuth se leen de variables de entorno (`.env` está excluido).

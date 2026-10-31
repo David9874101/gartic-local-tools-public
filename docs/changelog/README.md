@@ -1,6 +1,6 @@
 # Historial técnico
 
-Documentos de versiones anteriores, conservados para reconstruir decisiones técnicas. Se movieron aquí con `git mv` (su historial sigue disponible con `git log --follow`). Los datos de referencia antiguos están en [baselines/](baselines/).
+Documentos de versiones anteriores, conservados para reconstruir decisiones técnicas. Se movieron aquí con `git mv` (su historial sigue disponible con `git log --follow`). Los datos de referencia antiguos están en [baselines/](../baselines/).
 
 ## Cambios por versión de prueba
 
@@ -84,24 +84,24 @@ Documentos de versiones anteriores, conservados para reconstruir decisiones téc
 
 ## Auditorías
 
-- [AUDITORIA_24_SNAPSHOT.md](AUDITORIA_24_SNAPSHOT.md) — GLT 4.6.4 — Envío del estado visible
-- [AUDITORIA_29_FIX_4610.md](AUDITORIA_29_FIX_4610.md) — GLT 4.6.10 - corrección dirigida del historial nativo
-- [AUDITORIA_32.md](AUDITORIA_32.md) — Auditoría diagnóstico #32 — GLT 4.6.12
-- [AUDITORIA_DIAGNOSTICO_23_V463.md](AUDITORIA_DIAGNOSTICO_23_V463.md) — GLT v4.6.3 — Diagnóstico 23 y corrección conservadora
-- [AUDITORIA_Y_CORRECCIONES_v462.md](AUDITORIA_Y_CORRECCIONES_v462.md) — GLT v4.6.2 — diagnóstico #22 y trazos (10)
+- [AUDITORIA_24_SNAPSHOT.md](../audits/AUDITORIA_24_SNAPSHOT.md) — GLT 4.6.4 — Envío del estado visible
+- [AUDITORIA_29_FIX_4610.md](../audits/AUDITORIA_29_FIX_4610.md) — GLT 4.6.10 - corrección dirigida del historial nativo
+- [AUDITORIA_32.md](../audits/AUDITORIA_32.md) — Auditoría diagnóstico #32 — GLT 4.6.12
+- [AUDITORIA_DIAGNOSTICO_23_V463.md](../audits/AUDITORIA_DIAGNOSTICO_23_V463.md) — GLT v4.6.3 — Diagnóstico 23 y corrección conservadora
+- [AUDITORIA_Y_CORRECCIONES_v462.md](../audits/AUDITORIA_Y_CORRECCIONES_v462.md) — GLT v4.6.2 — diagnóstico #22 y trazos (10)
 
 ## Etapas del lienzo
 
-- [ETAPA3_COMPOSITOR.md](ETAPA3_COMPOSITOR.md) — Etapa 3 — GLTCompositor v4.1.2
-- [ETAPA4_CODIFICADOR.md](ETAPA4_CODIFICADOR.md) — Etapa 4 — GLTEncoder, v4.2.0
+- [ETAPA3_COMPOSITOR.md](../architecture/ETAPA3_COMPOSITOR.md) — Etapa 3 — GLTCompositor v4.1.2
+- [ETAPA4_CODIFICADOR.md](../architecture/ETAPA4_CODIFICADOR.md) — Etapa 4 — GLTEncoder, v4.2.0
 - [ETAPA5_NOTAS.md](ETAPA5_NOTAS.md) — Etapa 5 — v4.3.0, sincronización segura (fase observación)
-- [ETAPA6_DEGRADADOS.md](ETAPA6_DEGRADADOS.md) — Etapa 6 — Gradientes y complejidad (primera entrega)
+- [ETAPA6_DEGRADADOS.md](../architecture/ETAPA6_DEGRADADOS.md) — Etapa 6 — Gradientes y complejidad (primera entrega)
 - [ETAPA7_V450.md](ETAPA7_V450.md) — Etapa 7 — v4.5.0 (implementación parcial segura)
 - [ETAPA8_ESTADO_Y_ENTREGA.md](ETAPA8_ESTADO_Y_ENTREGA.md) — GLT — Etapa 8: consolidación y candidato de integración v4.6.0
 
 ## Planificación
 
-- [PLAN_ETAPAS_V41.md](PLAN_ETAPAS_V41.md) — GLT v4.1 — Etapas 1 y 2 (cimientos)
+- [PLAN_ETAPAS_V41.md](../architecture/PLAN_ETAPAS_V41.md) — GLT v4.1 — Etapas 1 y 2 (cimientos)
 
 ## Correcciones
 
@@ -110,22 +110,22 @@ Documentos de versiones anteriores, conservados para reconstruir decisiones téc
 
 ## Pruebas
 
-- [PRUEBA_GPMod_UNDO_REDO_V469.md](PRUEBA_GPMod_UNDO_REDO_V469.md) — Gartic Local Tools 4.6.9 — Prueba experimental de historial nativo
-- [PRUEBA_PIXIV.md](PRUEBA_PIXIV.md) — v1.8 — Pixiv
-- [PRUEBA_PIXIV_V19.md](PRUEBA_PIXIV_V19.md) — v1.9 Pixiv — corrección de imágenes invisibles
-- [PRUEBA_V16.md](PRUEBA_V16.md) — Prueba de Pinterest con sesión iniciada — v1.6
-- [PRUEBA_V17.md](PRUEBA_V17.md) — v1.7 — diagnóstico visible
+- [PRUEBA_GPMod_UNDO_REDO_V469.md](../research/PRUEBA_GPMod_UNDO_REDO_V469.md) — Gartic Local Tools 4.6.9 — Prueba experimental de historial nativo
+- [PRUEBA_PIXIV.md](../research/PRUEBA_PIXIV.md) — v1.8 — Pixiv
+- [PRUEBA_PIXIV_V19.md](../research/PRUEBA_PIXIV_V19.md) — v1.9 Pixiv — corrección de imágenes invisibles
+- [PRUEBA_V16.md](../research/PRUEBA_V16.md) — Prueba de Pinterest con sesión iniciada — v1.6
+- [PRUEBA_V17.md](../research/PRUEBA_V17.md) — v1.7 — diagnóstico visible
 
 ## Visor de referencias (REF) y OAuth
 
 - [REF_FIX_DEVIANT_SCOPE_4619.md](REF_FIX_DEVIANT_SCOPE_4619.md) — GLT 4.6.19 — DeviantArt 403 insufficient_scope
-- [REF_OAUTH_DIAGNOSTICO_V4620.md](REF_OAUTH_DIAGNOSTICO_V4620.md) — GLT v4.6.20 — OAuth DeviantArt diagnóstico
+- [REF_OAUTH_DIAGNOSTICO_V4620.md](../research/REF_OAUTH_DIAGNOSTICO_V4620.md) — GLT v4.6.20 — OAuth DeviantArt diagnóstico
 - [REF_OAUTH_V4618.md](REF_OAUTH_V4618.md) — GLT 4.6.18 — REF: configuración separada y conexión OAuth de DeviantArt
 - [REF_V4621_NOTAS.md](REF_V4621_NOTAS.md) — GLT v4.6.21 — Favicons REF y diagnóstico del 404
 
 ## Otros
 
 - [ESTADO_V468.md](ESTADO_V468.md) — v4.6.8 — Vista previa: transmisión en vivo
-- [EXPERIMENTO_HIBRIDO_V466.md](EXPERIMENTO_HIBRIDO_V466.md) — GLT v4.6.6 — Primera ruta híbrida vectorial (experimental)
+- [EXPERIMENTO_HIBRIDO_V466.md](../research/EXPERIMENTO_HIBRIDO_V466.md) — GLT v4.6.6 — Primera ruta híbrida vectorial (experimental)
 - [INTEGRACION_V4615.md](INTEGRACION_V4615.md) — GLT 4.6.15 — base auténtica 4.6.14
 - [LEEME_V465.md](LEEME_V465.md) — Gartic Local Tools 4.6.5

@@ -1,6 +1,6 @@
 # Cambios
 
-Formato: una sección por versión publicada. Las versiones de prueba anteriores a 4.6.24 se documentan en [docs/historial/](docs/historial/README.md) (`CAMBIOS_*`, `NOVEDADES_*`, `NOTAS_*`, …).
+Formato: una sección por versión publicada. Las versiones de prueba anteriores a 4.6.24 se documentan en [docs/historial/](docs/changelog/README.md) (`CAMBIOS_*`, `NOVEDADES_*`, `NOTAS_*`, …).
 
 ## 4.6.24 (estable, `a88380c`)
 **Lienzo · GLT Native Canvas**
