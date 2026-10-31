@@ -159,7 +159,10 @@
   if(ws===awaitingResync&&ws===selected&&observed?.turn===turn){awaitingResync=null;const list=findDraw(data,0);if(!Array.isArray(list)){resync.state='skipped';resync.lastReason='reconexión sin lista de trazos del servidor';}else if(enabled)resyncWith(list);else{pendingResync=list;resync.state='pending';}}
   publish();}
  class TrackedWebSocket extends Native{
-  constructor(...args){super(...args);sockets.add(this);this.addEventListener('message',e=>{if(typeof e.data!=='string')return;learnServerState(this,e.data);const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
+  constructor(...args){super(...args);sockets.add(this);
+   // El estado (socketOpen) se publica al cerrarse o abrirse el socket, no solo con la cola: el mundo aislado pausa el dibujo
+   // mientras Gartic se reconecta (T1).
+   this.addEventListener('close',()=>publish());this.addEventListener('open',()=>publish());this.addEventListener('message',e=>{if(typeof e.data!=='string')return;learnServerState(this,e.data);const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
   send(data){onOutbound(this,data);return super.send(data)}
  }
  Object.setPrototypeOf(TrackedWebSocket,Native);window.WebSocket=TrackedWebSocket;
