@@ -103,27 +103,8 @@
   const timer=setInterval(()=>{insert();mark();},300);
   return()=>{clearInterval(timer);try{unsub?.();}catch{}wrap.remove();wheelEl?.remove();for(const l of document.querySelectorAll('.colors .colorslist[data-glt-hidden]')){l.style.display=prevDisplay==='none'?'':prevDisplay;delete l.dataset.gltHidden;}};}});
 
- // 6. Contorno del pincel y del borrador: círculo con el diámetro real que pintará la herramienta activa. Diámetro en pantalla =
- // grosor del pintor activo (el borrador ya usa el doble del grosor nativo, como el cliente de Gartic) × zoom de la vista; el
- // giro no cambia el tamaño. La presión no cambia el grosor en GLT, así que el contorno no la simula. Contorno blanco y
- // negro (visible sobre cualquier fondo; no es un color de interfaz). Sin eventos (pointer-events:none) y una sola
- // escritura de estilo por fotograma.
- NC.registerFeature({id:'brushCursor',mount(api){
-  if(!settings.brushCursor)return null;
-  const ring=document.createElement('div');ring.className='glt-brush-cursor';ring.setAttribute('aria-hidden','true');
-  ring.style.cssText='position:fixed;left:0;top:0;pointer-events:none;z-index:2147483645;border-radius:50%;box-sizing:border-box;border:1px solid #fff;box-shadow:0 0 0 1px #000,inset 0 0 0 1px #000;display:none;will-change:transform';
-  document.body.append(ring);let x=0,y=0,over=false,raf=0,last='';
-  const frame=()=>{raf=0;const p=api.activePainter||api.painter,tool=p?.tool,show=over&&(tool==='brush'||tool==='eraser');
-   const d=show?Math.max(1,(p.size||1)*(api.viewport?.zoom||1)):0,key=show?`${x.toFixed(1)},${y.toFixed(1)},${d.toFixed(2)}`:'off';if(key===last)return;last=key;
-   if(!show){ring.style.display='none';return;}ring.style.display='block';ring.style.width=ring.style.height=d+'px';ring.style.transform=`translate(${x-d/2}px,${y-d/2}px)`;};
-  const req=()=>{if(!raf)raf=requestAnimationFrame(frame);};
-  const move=e=>{x=e.clientX;y=e.clientY;over=api.stage.contains(e.target)&&!e.target.closest?.('.glt-native-bar');req();};
-  const opt={capture:true,passive:true,signal:api.signal};
-  document.addEventListener('pointermove',move,opt);document.addEventListener('pointerdown',move,opt);document.addEventListener('pointerout',e=>{if(!e.relatedTarget||!api.stage.contains(e.relatedTarget)){over=false;req();}},opt);
-  // Cambios de grosor, herramienta o zoom sin mover el puntero (atajos, TourBox, rueda): se revisan en cada fotograma solo
-  // mientras el puntero está sobre el lienzo.
-  let tick=0;const poll=()=>{tick=requestAnimationFrame(poll);if(over)frame();};poll();
-  return()=>{cancelAnimationFrame(raf);cancelAnimationFrame(tick);ring.remove();};}});
+ // 6. Contorno del pincel y cursores de herramienta: Modulos/Lienzo/canvas-cursor.js (sección «Cursor y visualización»).
+ //    La preferencia «brushCursor» se sigue guardando aquí para conservar la configuración de los usuarios.
 
  // 5. Posición de las herramientas: mover la barra (asa con estilo nativo) e invertir su orden, con persistencia.
  // Solo estilos en línea reversibles sobre .tools (no se mueven nodos gestionados por React); doble clic o el ajuste
@@ -145,15 +126,13 @@
 
  // Ajustes en la sección del lienzo del Core (no es un panel flotante).
  let box=null;
- function renderSettings(){if(!box)return;box.querySelector('[name=grid]').checked=settings.grid;box.querySelector('[name=gridSize]').value=settings.gridSize;box.querySelector('[name=sketch]').checked=settings.sketch;box.querySelector('[name=brushCursor]').checked=settings.brushCursor!==false;box.querySelector('[name=toolsOrder]').value=settings.toolsOrder;}
+ function renderSettings(){if(!box)return;box.querySelector('[name=grid]').checked=settings.grid;box.querySelector('[name=gridSize]').value=settings.gridSize;box.querySelector('[name=sketch]').checked=settings.sketch;box.querySelector('[name=toolsOrder]').value=settings.toolsOrder;}
  function mountSettings(){const h=document.getElementById('glt-canvas-module-settings');if(!h||h.querySelector('#glt-native-extras'))return;
   box=document.createElement('fieldset');box.id='glt-native-extras';box.innerHTML='<legend>GLT Native Canvas · extras</legend>'+
-   '<label><input type="checkbox" name="brushCursor"> Contorno del pincel y del borrador</label> '+
    '<label><input type="checkbox" name="grid"> Cuadrícula de referencia</label> <label>celda <input type="number" name="gridSize" min="4" max="400" step="1" style="width:5em"> px</label>'+
    '<label>Orden de herramientas <select name="toolsOrder"><option value="original">original</option><option value="reverse">invertido</option></select></label> <button type="button" name="toolsReset">Restaurar posición original</button>'+
    '<details><summary>Avanzado</summary><label><input type="checkbox" name="sketch"> Capa de boceto (experimental, local)</label></details>';
   box.querySelector('[name=grid]').addEventListener('change',e=>update({grid:e.target.checked}));
-  box.querySelector('[name=brushCursor]').addEventListener('change',e=>update({brushCursor:e.target.checked}));
   box.querySelector('[name=toolsOrder]').addEventListener('change',e=>update({toolsOrder:e.target.value==='reverse'?'reverse':'original'}));
   box.querySelector('[name=toolsReset]').addEventListener('click',()=>update({toolsOffset:null,toolsOrder:'original'}));
   box.querySelector('[name=sketch]').addEventListener('change',e=>update({sketch:e.target.checked}));
