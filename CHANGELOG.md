@@ -8,7 +8,7 @@ Primera ronda de correcciones tras las pruebas reales del usuario, en `integrati
 **Lienzo**
 - Un único color activo: los colores elegidos en GLT (rueda, conjuntos, recientes y cuentagotas) se reflejan en el selector original de Gartic, y los elegidos en Gartic pasan a GLT, sin ciclos. La rueda solo actualiza el selector al soltar. Si Gartic no acepta un color, GLT lo conserva y muestra su propio indicador.
 - Cuentagotas: el color muestreado se ve en el selector de Gartic; en la capa de boceto, un píxel vacío toma el color del dibujo de debajo (antes devolvía negro).
-- Grosores finos de pincel y borrador: 1 a 36 px en una escala no lineal (pasos de 0,5 px abajo y de 4 px arriba) que incluye los cinco nativos. Control «− valor +» junto a los grosores de Gartic, rueda del ratón encima y `[` / `]` (también para TourBox). Mínimo 1 px: por debajo el trazo sale discontinuo. El borrador usa el doble, como en Gartic.
+- Grosores finos de pincel y borrador: 1 a 36 px en una escala no lineal (pasos de 0,5 px abajo y de 4 px arriba) que incluye los cinco nativos. Control al estilo de Gartic junto a sus grosores: punto de vista previa del tamaño del grosor (siempre dentro de su caja) y deslizador por la escala, con el valor debajo; rueda del ratón encima y `[` / `]` (también para TourBox). Mínimo 1 px: por debajo el trazo sale discontinuo. El borrador usa el doble, como en Gartic.
 
 **Visor de referencias**
 - Pinterest: los tres métodos de búsqueda experimentales (pestaña abierta, py3-pinterest y API v5 con servidor local) dejan de mostrarse porque no funcionaron. Queda el enlace directo `i.pinimg.com` con HD. Historial y evaluación de la API en `docs/research/PINTEREST_HISTORIAL.md`.
