@@ -236,7 +236,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    previewColor(c){if(!/^#[0-9a-f]{6}$/i.test(c))return;c=c.toUpperCase();cur().setColor(c);document.documentElement.dataset.gltCustomColor=c;},
    getColor(){return cur().color;},
    get activePainter(){return cur();},
-   setInputTarget(c){inputTarget=c||surface;},setActivePainter(p){activeP=p||painter;Object.assign(sync,{tool:null,thickness:null,opacity:null,color:null});applySync();const cc=document.documentElement.dataset.gltCustomColor;if(cc)activeP.setColor(cc);}};
+   setInputTarget(c){inputTarget=c||surface;},setActivePainter(p){activeP=p||painter;if(activeP!==painter){activeP.onPick=painter.onPick;activeP.under=painter;}Object.assign(sync,{tool:null,thickness:null,opacity:null,color:null});applySync();const cc=document.documentElement.dataset.gltCustomColor;if(cc)activeP.setColor(cc);}};
   const anchorNodes=()=>({tools:[...document.querySelectorAll('.tools')].find(e=>!own(e)&&e.querySelector('.tool:not(.glt-extra)'))||null,
    list:document.querySelector('.colors .colorslist:not([data-glt-recent])'),bottom:nativeReadyBtn()?.closest('.content-button')||null});
   const mountControls=()=>{mountCore();for(const f of features)mountFeature(s,f);anchors=anchorNodes();};
