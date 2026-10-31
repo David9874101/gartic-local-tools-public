@@ -26,7 +26,11 @@
  const READY_LIMIT=40; // 40 × 250 ms: sin contexto de ronda en 10 s → ERROR y Gartic sigue con su lienzo original.
  // Funciones complementarias (native-extras.js): se montan con cada sesión y se liberan con ella.
  const features=[],actions=new Map();
- function mountFeature(s,f){try{const off=f.mount(s.api);if(typeof off==='function')s.features.push(off);}catch(err){console.warn('GLT Native Canvas: función '+(f.id||'?')+' no montada',err);}}
+ // Cada montaje de una función recibe su propia señal (ligada a la de la sesión): al volver a montarlas (cambio de ajustes)
+// o al cerrar la sesión se abortan sus listeners, en lugar de acumularse hasta el final de la ronda.
+function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s.api.signal.addEventListener('abort',end,{once:true});
+ const api=Object.create(s.api,{signal:{get:()=>ctl.signal}});
+ try{const off=f.mount(api);s.features.push(()=>{s.api.signal.removeEventListener('abort',end);ctl.abort();if(typeof off==='function')off();});}catch(err){ctl.abort();console.warn('GLT Native Canvas: función '+(f.id||'?')+' no montada',err);}}
  const proto=()=>window.GLTStrokeProtocol,proxy=()=>window.GLTCanvasProxy;
  const labOpen=()=>window.GLTCanvasLab?.isOpen?.()===true;
  const own=el=>!!el?.closest?.('#glt-native-canvas,#glt-painter-lab,#glt-root');
