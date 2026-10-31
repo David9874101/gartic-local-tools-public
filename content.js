@@ -37,23 +37,29 @@
   async function getAll(){const {items}=await lib({type:'gltLibList'});const out=[];for(const m of items){try{const r=await lib({type:'gltLibGet',id:m.id});out.push({...m,blob:fromDataURL(r.dataUrl)});}catch{}}return out;}
   async function deleteRef(id){await lib({type:'gltLibDelete',id});const old=urls.get(id);if(old){URL.revokeObjectURL(old);urls.delete(id)}await refreshLocal()}
   // Migración desde la base antigua del origen de la página ('glt_ref_library'). La base antigua se conserva hasta que
-  // TODAS sus imágenes están verificadas (id, nombre, tipo, tamaño, fecha y SHA-256); si se interrumpe, se reanuda en la
-  // siguiente carga (escribir con el mismo id es idempotente). Solo entonces se borra la base antigua.
+  // TODAS sus imágenes constan como migradas en el almacén privado con el mismo SHA-256; si se interrumpe, se reanuda en la
+  // siguiente carga. El service worker anota cada id migrado: no se reimporta lo que el usuario borró después ni se pisa
+  // nada. Las pestañas de Gartic migran de una en una (Web Locks, mismo origen); solo entonces se borra la base antigua.
   async function migrateLegacyLibrary(){
     let names=[];try{names=(await indexedDB.databases()).map(d=>d.name);}catch{return {state:'sin-api'};}
     if(!names.includes('glt_ref_library'))return {state:'nada'};
-    const old=await new Promise((res,rej)=>{const r=indexedDB.open('glt_ref_library');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
+    return navigator.locks?navigator.locks.request('glt-ref-library-migration',migrateLocked):migrateLocked();
+  }
+  async function migrateLocked(){
+    // Abrir sin crear: si otra pestaña acaba de borrarla, se aborta la creación en lugar de dejar una base vacía.
+    const old=await new Promise(res=>{const r=indexedDB.open('glt_ref_library');r.onupgradeneeded=()=>r.transaction.abort();r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);});
+    if(!old)return {state:'nada'};
     try{
-      const entries=old.objectStoreNames.contains('images')?await new Promise((res,rej)=>{const r=old.transaction('images').objectStore('images').getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>rej(r.error);}):[];
-      const expected=[];
-      for(const e of entries){if(!(e?.blob instanceof Blob))continue;const sha=await sha256Hex(e.blob);
-        await lib({type:'gltLibPut',id:e.id,name:e.name,type_:e.blob.type,created:e.created,size:e.blob.size,sha256:sha,dataUrl:await toDataURL(e.blob)});
-        expected.push({id:e.id,name:String(e.name||'Referencia').slice(0,200),size:e.blob.size,sha256:sha,created:e.created});}
-      const {items}=await lib({type:'gltLibList'}),byId=new Map(items.map(i=>[i.id,i]));
-      const bad=expected.filter(x=>{const i=byId.get(x.id);return !i||i.sha256!==x.sha256||i.size!==x.size||i.name!==x.name||Number(i.created)!==Number(x.created);});
-      if(bad.length){await chrome.storage.local.set({gltRefLibraryMigration:{state:'pendiente',failed:bad.length,at:Date.now()}});return {state:'pendiente',failed:bad.length};}
+      const entries=(old.objectStoreNames.contains('images')?await new Promise((res,rej)=>{const r=old.transaction('images').objectStore('images').getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>rej(r.error);}):[]).filter(e=>e?.blob instanceof Blob);
+      const ids=entries.map(e=>String(e.id)),hashes=new Map();let {known}=await lib({type:'gltLibLegacyKnown',ids});let lastError='';
+      for(const e of entries){const sha=await sha256Hex(e.blob);hashes.set(String(e.id),sha);if(known[e.id]===sha)continue;
+        try{await lib({type:'gltLibMigrateItem',id:e.id,name:e.name,type_:e.blob.type,created:e.created,size:e.blob.size,sha256:sha,dataUrl:await toDataURL(e.blob)});}
+        catch(err){lastError=String(err.message||err).slice(0,120);}}
+      ({known}=await lib({type:'gltLibLegacyKnown',ids}));
+      const bad=ids.filter(id=>known[id]!==hashes.get(id)).length;
+      if(bad){await chrome.storage.local.set({gltRefLibraryMigration:{state:'pendiente',failed:bad,...(lastError?{error:lastError}:{}),at:Date.now()}});return {state:'pendiente',failed:bad};}
       old.close();await new Promise(res=>{const d=indexedDB.deleteDatabase('glt_ref_library');d.onsuccess=d.onerror=d.onblocked=()=>res();});
-      await chrome.storage.local.set({gltRefLibraryMigration:{state:'completada',migrated:expected.length,at:Date.now()}});return {state:'completada',migrated:expected.length};
+      await chrome.storage.local.set({gltRefLibraryMigration:{state:'completada',migrated:ids.length,at:Date.now()}});return {state:'completada',migrated:ids.length};
     }catch(e){try{old.close();}catch{}await chrome.storage.local.set({gltRefLibraryMigration:{state:'pendiente',error:String(e.message||e).slice(0,120),at:Date.now()}}).catch(()=>{});return {state:'pendiente'};}
   }
   const libraryReady=migrateLegacyLibrary().catch(()=>({state:'pendiente'}));
