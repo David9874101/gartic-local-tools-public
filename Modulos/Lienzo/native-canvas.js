@@ -162,7 +162,8 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   const VALUE=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
   const nativeInput=()=>[...document.querySelectorAll('.colors input[type=color]')].find(x=>!own(x)&&!x.disabled)||null;
   const colorSync={reflected:0,unchanged:0,noInput:0,reverted:0,fromNative:0,last:null};
-  const reflectColor=c=>{sync.color=c;const ci=nativeInput();
+  // Una interacción con los colores nativos anterior a este reflejo ya no justifica un cambio nativo posterior.
+  const reflectColor=c=>{sync.color=c;sync.touched=-1e9;const ci=nativeInput();
    if(!ci){document.documentElement.dataset.gltCustomColor=c;colorSync.noInput++;colorSync.last='sin-selector';return false;}
    sync.reflected=true;delete document.documentElement.dataset.gltCustomColor;
    if(ci.value.toUpperCase()===c){colorSync.unchanged++;colorSync.last='igual';return true;}
@@ -170,6 +171,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    colorSync.reflected++;colorSync.last='reflejado';return true;};
   // Interacción real del usuario con los colores nativos (no con los controles GLT insertados en ese panel). Distingue
   // un cambio elegido en Gartic de uno que el juego hace por su cuenta (p. ej. React restaurando un valor no aceptado).
+  // Vale para el siguiente cambio nativo: applySync la consume y reflectColor la anula.
   const touch=e=>{if(e.isTrusted&&e.target?.closest?.('.colors')&&!e.target.closest('.glt-colors-extra,.glt-wheel')&&!own(e.target))sync.touched=performance.now();};
   for(const t of ['pointerdown','input','change','keydown'])on(document,t,touch,{capture:true});
   // Cuentagotas: el color muestreado pasa a ser el color activo y se refleja en el selector nativo como cualquier otro.
@@ -200,7 +202,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    const col=ci&&/^#[0-9a-f]{6}$/i.test(ci.value)?ci.value.toUpperCase():c&&!own(c)?hex(getComputedStyle(c).backgroundColor):null;
    // Tras reflejar un color GLT, un cambio nativo solo manda si el usuario tocó los colores de Gartic; si no, el juego no
    // aceptó el valor y lo restauró: GLT conserva su color y vuelve a su propio indicador (nunca un salto de color).
-   if(col&&col!==sync.color){const first=sync.color===null,user=performance.now()-sync.touched<1500;sync.color=col;
+   if(col&&col!==sync.color){const first=sync.color===null,user=performance.now()-sync.touched<1500;sync.color=col;sync.touched=-1e9;
     if(sync.reflected&&!first&&!user&&cur().color!==col){colorSync.reverted++;colorSync.last='restaurado-por-gartic';document.documentElement.dataset.gltCustomColor=cur().color;}
     else if(!first||!document.documentElement.dataset.gltCustomColor){cur().setColor(col);delete document.documentElement.dataset.gltCustomColor;colorSync.fromNative++;}}
   }
