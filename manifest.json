@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Gartic Local Tools v4.7.0 Beta",
+  "name": "Gartic Local Tools v4.7.0 Beta 2",
   "description": "GLT 4.7.0 Beta (local, no publicada): administrador de colores, cursores personalizables, copias de seguridad, privacidad y canal del protocolo.",
   "version": "4.7.0",
-  "version_name": "4.7.0 Beta",
+  "version_name": "4.7.0 Beta 2",
   "permissions": [
     "storage",
     "declarativeNetRequestWithHostAccess",
