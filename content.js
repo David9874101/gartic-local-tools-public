@@ -53,9 +53,13 @@
   const apiRefSettings=document.createElement('div');settingsBox.append(apiRefSettings);
   const pxbSettings=document.createElement('div');const pxbHelp=document.createElement('small');pxbHelp.textContent='Pixabay: clave personal gratuita desde pixabay.com/api/docs/';
   const pxbKey=document.createElement('input');pxbKey.type='password';pxbKey.placeholder='API key de Pixabay';pxbKey.autocomplete='off';
-  const savePxb=button('Guardar API key de Pixabay',async()=>{await chrome.storage.local.set({gltRefPixabayKey:pxbKey.value.trim()});status('API key de Pixabay guardada en este navegador.');});
-  pxbSettings.append(pxbHelp,pxbKey,savePxb);apiRefSettings.append(pxbSettings);
-  chrome.storage.local.get('gltRefPixabayKey').then(v=>pxbKey.value=v.gltRefPixabayKey||'').catch(()=>{});
+  // La clave se guarda en el almacén privado del service worker; aquí nunca se vuelve a mostrar ni a leer.
+  const pxbState=document.createElement('small');pxbState.className=NS+'cred-state';
+  const showPxb=r=>{pxbState.textContent=r?.ok?(r.pixabay?'Clave de Pixabay: configurada':'Clave de Pixabay: no configurada'):'Clave de Pixabay: estado desconocido';};
+  const savePxb=button('Guardar API key de Pixabay',async()=>{const key=pxbKey.value.trim();pxbKey.value='';if(!key){status('Escribe la clave antes de guardarla.');return;}const r=await chrome.runtime.sendMessage({type:'gltPixabayKeySet',key}).catch(e=>({ok:false,error:e.message}));showPxb(r.ok?r:null);status(r.ok?'API key de Pixabay guardada en el almacén privado de la extensión.':'No se guardó: '+r.error);});
+  const clearPxb=button('Borrar clave',async()=>{const r=await chrome.runtime.sendMessage({type:'gltPixabayKeyClear'}).catch(e=>({ok:false,error:e.message}));showPxb(r);status(r.ok?'Clave de Pixabay borrada.':'Error: '+r.error);});
+  pxbSettings.append(pxbHelp,pxbState,pxbKey,savePxb,clearPxb);apiRefSettings.append(pxbSettings);
+  chrome.runtime.sendMessage({type:'gltRefCredStatus'}).then(showPxb).catch(()=>showPxb(null));
   const devSettings=document.createElement('div');const devHelp=document.createElement('small');devHelp.textContent='DeviantArt: registra una aplicación tipo Public (PKCE), copia su Client ID y autoriza tu cuenta. Sin client secret.';
   const devClient=document.createElement('input');devClient.type='text';devClient.inputMode='numeric';devClient.placeholder='Client ID público de DeviantArt';
   const devRedirect=document.createElement('input');devRedirect.type='text';devRedirect.readOnly=true;devRedirect.title='Añade esta URI exacta a tu aplicación DeviantArt';

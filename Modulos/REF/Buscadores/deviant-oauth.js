@@ -1,6 +1,6 @@
 /* REF / DeviantArt only: OAuth 2.1 public client with PKCE, no client secret. */
 (()=>{
- const KEYS=['gltRefDeviantClientId','gltRefDeviantAuth'];
+ const KEYS=['gltRefDeviantClientId'];
  const authBase='https://www.deviantart.com/oauth2/';
  const REQUIRED_SCOPES=['basic','browse'];
  const DIAG_KEY='gltRefDeviantOAuthDiagnostic';
@@ -25,8 +25,8 @@
   await audit('intercambiando-codigo');
   const auth=await exchange({grant_type:'authorization_code',client_id:id,code,redirect_uri:redirect,code_verifier:verifier});
   if(!hasScopes(auth)){await audit('token-sin-browse',{grantedScopes:auth.scope});throw Error('DeviantArt no concedió browse; consulta permisos de la aplicación y reconecta.');}
-  await chrome.storage.local.set({gltRefDeviantClientId:String(id),gltRefDeviantAuth:auth});
-  await chrome.storage.local.remove('gltRefDeviantToken');await audit('autorizacion-completada',{grantedScopes:auth.scope});
+  await chrome.storage.local.set({gltRefDeviantClientId:String(id)});await self.GLTSecretStore.set('gltRefDeviantAuth',auth);
+  await self.GLTSecretStore.remove('gltRefDeviantToken');await audit('autorizacion-completada',{grantedScopes:auth.scope});
   return {connected:true,redirect};
  }
  async function exchange(params){
@@ -35,23 +35,23 @@
   return {access_token:data.access_token,refresh_token:data.refresh_token||'',scope:String(data.scope||''),expires_at:Date.now()+Math.max(60,Number(data.expires_in||3600)-90)*1000};
  }
  async function token(){
-  const obj=await chrome.storage.local.get([...KEYS,'gltRefDeviantToken']);let auth=obj.gltRefDeviantAuth;
+  const obj={...(await chrome.storage.local.get(['gltRefDeviantClientId'])),gltRefDeviantAuth:await self.GLTSecretStore.get('gltRefDeviantAuth'),gltRefDeviantToken:await self.GLTSecretStore.get('gltRefDeviantToken')};let auth=obj.gltRefDeviantAuth;
   if(auth?.access_token&&!hasScopes(auth))throw Error('Token OAuth antiguo sin permiso browse. Desconecta y vuelve a conectar DeviantArt.');
   if(auth?.access_token&&auth.expires_at>Date.now())return auth.access_token;
   if(auth?.refresh_token&&obj.gltRefDeviantClientId){
    const previousRefresh=auth.refresh_token;auth=await exchange({grant_type:'refresh_token',client_id:obj.gltRefDeviantClientId,refresh_token:previousRefresh});if(!auth.refresh_token)auth.refresh_token=previousRefresh;if(!auth.scope)auth.scope=String(obj.gltRefDeviantAuth.scope||'');if(!hasScopes(auth))throw Error('El token renovado no incluye browse: reconecta DeviantArt.');
-   await chrome.storage.local.set({gltRefDeviantAuth:auth});return auth.access_token;
+   await self.GLTSecretStore.set('gltRefDeviantAuth',auth);return auth.access_token;
   }
   // Legacy manual token remains accepted for users who already configured one.
   if(obj.gltRefDeviantToken)return obj.gltRefDeviantToken;
   throw Error('Conecta DeviantArt mediante OAuth en las opciones de REF.');
  }
  chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
-  if(!sender.tab?.url?.startsWith('https://garticphone.com/')||!['gltDeviantConnect','gltDeviantStatus','gltDeviantDisconnect'].includes(msg?.type))return;
+  if(!(sender?.id===chrome.runtime.id&&sender.tab&&String(sender.url||sender.tab.url||'').startsWith('https://garticphone.com/'))||!['gltDeviantConnect','gltDeviantStatus','gltDeviantDisconnect'].includes(msg?.type))return;
   (async()=>{
    if(msg.type==='gltDeviantConnect')return {ok:true,...await connect(String(msg.clientId||'').trim())};
-   if(msg.type==='gltDeviantDisconnect'){await chrome.storage.local.remove(['gltRefDeviantAuth','gltRefDeviantToken']);return {ok:true,connected:false};}
-   const data=await chrome.storage.local.get([...KEYS,DIAG_KEY]);return {ok:true,oauthDiagnostic:data[DIAG_KEY]||null,connected:!!data.gltRefDeviantAuth?.access_token,needsReconnect:!!data.gltRefDeviantAuth?.access_token&&!hasScopes(data.gltRefDeviantAuth),clientId:data.gltRefDeviantClientId||'',redirect:chrome.identity.getRedirectURL('deviantart')};
+   if(msg.type==='gltDeviantDisconnect'){await self.GLTSecretStore.remove('gltRefDeviantAuth');await self.GLTSecretStore.remove('gltRefDeviantToken');return {ok:true,connected:false};}
+   const data={...(await chrome.storage.local.get(['gltRefDeviantClientId',DIAG_KEY])),gltRefDeviantAuth:await self.GLTSecretStore.get('gltRefDeviantAuth')};return {ok:true,oauthDiagnostic:data[DIAG_KEY]||null,connected:!!data.gltRefDeviantAuth?.access_token,needsReconnect:!!data.gltRefDeviantAuth?.access_token&&!hasScopes(data.gltRefDeviantAuth),clientId:data.gltRefDeviantClientId||'',redirect:chrome.identity.getRedirectURL('deviantart')};
   })().then(reply).catch(e=>reply({ok:false,error:String(e.message||e)}));return true;
  });
  self.GLTDeviantOAuth=Object.freeze({token});

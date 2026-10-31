@@ -1,3 +1,4 @@
+importScripts('Modulos/REF/Buscadores/secret-store.js');
 importScripts('Modulos/REF/Buscadores/deviant-oauth.js');
 importScripts('Modulos/REF/Buscadores/official-apis.js');
 // All remote activity is explicit. No analytics, tokens, or background polling.
