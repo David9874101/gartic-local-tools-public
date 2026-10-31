@@ -161,7 +161,7 @@
   const builtInThemes=[['gartic','Gartic Phone · Clásico'],['night','Noche · Violeta'],['ocean','Océano · Azul'],['light','Claro · Crema']];
   const paletteDefaults={bg:'#272044',surface:'#45346d',bar:'#513a7d',accent:'#f2bd48',edge:'#8771b4',text:'#ffffff',muted:'#d3c5e9'};
   const paletteNames={bg:'Fondo',surface:'Paneles',bar:'Cabeceras',accent:'Acento / botones',edge:'Bordes',text:'Texto',muted:'Texto secundario'};
-  const paletteFields={};let customPalette={...paletteDefaults}, savedPalettes={}, currentTheme='gartic';
+  const paletteFields={};let customPalette={...paletteDefaults}, savedPalettes=Object.create(null), currentTheme='gartic';
   const customId='custom';
   const themeHint=document.createElement('small');themeHint.textContent='El tema se aplica a todos los módulos, sin modificar el juego.';
   themeLabel.append(themeSelect);
@@ -190,7 +190,7 @@
   function syncPaletteFields(){for(const [key,o] of Object.entries(paletteFields)){o.picker.value=customPalette[key];o.code.textContent=customPalette[key].toUpperCase()}}
   function setTheme(theme,save=true){
     currentTheme=theme;
-    const stored=theme.startsWith('saved:')?savedPalettes[theme.slice(6)]:null;
+    const stored=theme.startsWith('saved:')&&Object.hasOwn(savedPalettes,theme.slice(6))?savedPalettes[theme.slice(6)]:null;
     if(stored){customPalette={...paletteDefaults,...stored};syncPaletteFields();paletteName.value=theme.slice(6);}
     root.dataset.gltTheme=builtInThemes.some(([id])=>id===theme)?theme:'custom';
     if(root.dataset.gltTheme==='custom')applyCustomPalette();
@@ -208,19 +208,20 @@
   const saveNamedPalette=button('Guardar con nombre',()=>{
     const name=paletteName.value.trim().replace(/\s+/g,' ');
     if(!name){paletteName.focus();paletteName.setCustomValidity('Escribe un nombre para guardar.');paletteName.reportValidity();return}
-    paletteName.setCustomValidity('');savedPalettes[name]={...customPalette};chrome.storage.local.set({gltSavedPalettes:savedPalettes,gltCustomPalette:{...customPalette}});
+    if(!window.GLTCore?.safeKey(name,48)){paletteName.setCustomValidity('Ese nombre no está permitido.');paletteName.reportValidity();return}
+    paletteName.setCustomValidity('');savedPalettes[name]={...customPalette};chrome.storage.local.set({gltSavedPalettes:{...savedPalettes},gltCustomPalette:{...customPalette}});
     setTheme('saved:'+name);paletteDetails.open=false;
   });
   paletteName.addEventListener('input',()=>paletteName.setCustomValidity(''));
   const deleteNamedPalette=button('Eliminar tema guardado',()=>{
-    if(!currentTheme.startsWith('saved:'))return;const name=currentTheme.slice(6);delete savedPalettes[name];chrome.storage.local.set({gltSavedPalettes:savedPalettes});
+    if(!currentTheme.startsWith('saved:'))return;const name=currentTheme.slice(6);if(!Object.hasOwn(savedPalettes,name))return;delete savedPalettes[name];chrome.storage.local.set({gltSavedPalettes:{...savedPalettes}});
     setTheme('custom');paletteName.value='';
   });
   const resetPalette=button('Restablecer colores',()=>{customPalette={...paletteDefaults};syncPaletteFields();setTheme('custom');chrome.storage.local.set({gltCustomPalette:{...customPalette}})});
   paletteButtons.append(saveNamedPalette,deleteNamedPalette,resetPalette);paletteBox.append(paletteButtons);paletteDetails.append(paletteBox);themeSection.append(paletteDetails);
   chrome.storage.local.get(['gltTheme','gltCustomPalette','gltSavedPalettes'],data=>{
     const stored=data.gltCustomPalette||{};for(const key of Object.keys(paletteDefaults))if(/^#[0-9a-f]{6}$/i.test(stored[key]||''))customPalette[key]=stored[key];
-    for(const [name,colors] of Object.entries(data.gltSavedPalettes||{}))if(name&&colors&&typeof colors==='object'){
+    for(const [name,colors] of Object.entries(data.gltSavedPalettes||{}))if(window.GLTCore?.safeKey(name,48)&&colors&&typeof colors==='object'&&!Array.isArray(colors)){
       const valid={...paletteDefaults};for(const key of Object.keys(valid))if(/^#[0-9a-f]{6}$/i.test(colors[key]||''))valid[key]=colors[key];savedPalettes[name]=valid;
     }
     syncPaletteFields();refreshThemeOptions();setTheme(data.gltTheme||'gartic',false);
