@@ -7,7 +7,7 @@ Integración en `integration/glt-4.7.0-beta` sobre la estable `a88380c`. Detalle
 
 **Privacidad y seguridad**
 - Credenciales del visor (Pixabay, DeviantArt) en un almacén privado del service worker; la página solo ve «configurada / no configurada» (S5).
-- Biblioteca de referencias en IndexedDB de la extensión, con migración verificada por SHA-256, idempotente, que respeta borrados y serializa pestañas (S3).
+- Biblioteca de referencias en IndexedDB de la extensión (S3). La biblioteca de GLT 4.6.x se **copia** una sola vez y **nunca se borra**: la estable puede seguir usándola en el mismo perfil. La copia se verifica (id, cantidad, metadatos y SHA-256 recalculado) antes de darse por completada, no duplica contenidos idénticos, no resucita imágenes borradas, se reanuda si se interrumpe y serializa pestañas. Compatible con las bases de versiones de prueba anteriores.
 - Eventos internos de GLT en un bus privado del mundo aislado (`GLTCore.events`) (S4 a).
 - Canal privado entre el mundo principal y el aislado con contrato v1: secuencia, tamaño y forma validados; los datos del mundo principal se tratan como no confiables (S4 b).
 - Sin el permiso `tabs` (S6). Nombres de paletas a salvo de claves reservadas (`__proto__`…). Scripts sin uso retirados.
