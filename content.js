@@ -27,13 +27,39 @@
   const coreOptions=document.createElement('details');coreOptions.className=NS+'core-options';
   const coreSummary=document.createElement('summary');coreSummary.textContent='⚙ Configuración global';
   coreOptions.append(coreSummary);panel.append(coreOptions);
-  const dbPromise=new Promise((resolve,reject)=>{const r=indexedDB.open('glt_ref_library',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('images'))r.result.createObjectStore('images',{keyPath:'id'})};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
-  async function storeRef(entry){const db=await dbPromise;return new Promise((resolve,reject)=>{const tx=db.transaction('images','readwrite');tx.objectStore('images').put(entry);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)})}
-  async function getAll(){const db=await dbPromise;return new Promise((resolve,reject)=>{const r=db.transaction('images').objectStore('images').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
-  async function deleteRef(id){const db=await dbPromise;await new Promise((resolve,reject)=>{const tx=db.transaction('images','readwrite');tx.objectStore('images').delete(id);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error)});const old=urls.get(id);if(old){URL.revokeObjectURL(old);urls.delete(id)}await refreshLocal()}
+  // Biblioteca local: vive en el almacén privado del service worker (Modulos/REF/library-store.js), no en el origen de la
+  // página. Aquí solo se piden imágenes por mensaje para mostrarlas.
+  const lib=msg=>chrome.runtime.sendMessage(msg).then(r=>{if(!r?.ok)throw Error(r?.error||'sin respuesta');return r;});
+  const toDataURL=blob=>new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>rej(fr.error);fr.readAsDataURL(blob);});
+  const fromDataURL=u=>{const i=u.indexOf(','),type=u.slice(5,u.indexOf(';')),bin=atob(u.slice(i+1)),b=new Uint8Array(bin.length);for(let k=0;k<bin.length;k++)b[k]=bin.charCodeAt(k);return new Blob([b],{type});};
+  const sha256Hex=async blob=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  async function storeRef(entry){const r=await lib({type:'gltLibPut',id:entry.id,name:entry.name,type_:entry.blob.type,created:entry.created,size:entry.blob.size,dataUrl:await toDataURL(entry.blob)});return r.item;}
+  async function getAll(){const {items}=await lib({type:'gltLibList'});const out=[];for(const m of items){try{const r=await lib({type:'gltLibGet',id:m.id});out.push({...m,blob:fromDataURL(r.dataUrl)});}catch{}}return out;}
+  async function deleteRef(id){await lib({type:'gltLibDelete',id});const old=urls.get(id);if(old){URL.revokeObjectURL(old);urls.delete(id)}await refreshLocal()}
+  // Migración desde la base antigua del origen de la página ('glt_ref_library'). La base antigua se conserva hasta que
+  // TODAS sus imágenes están verificadas (id, nombre, tipo, tamaño, fecha y SHA-256); si se interrumpe, se reanuda en la
+  // siguiente carga (escribir con el mismo id es idempotente). Solo entonces se borra la base antigua.
+  async function migrateLegacyLibrary(){
+    let names=[];try{names=(await indexedDB.databases()).map(d=>d.name);}catch{return {state:'sin-api'};}
+    if(!names.includes('glt_ref_library'))return {state:'nada'};
+    const old=await new Promise((res,rej)=>{const r=indexedDB.open('glt_ref_library');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
+    try{
+      const entries=old.objectStoreNames.contains('images')?await new Promise((res,rej)=>{const r=old.transaction('images').objectStore('images').getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>rej(r.error);}):[];
+      const expected=[];
+      for(const e of entries){if(!(e?.blob instanceof Blob))continue;const sha=await sha256Hex(e.blob);
+        await lib({type:'gltLibPut',id:e.id,name:e.name,type_:e.blob.type,created:e.created,size:e.blob.size,sha256:sha,dataUrl:await toDataURL(e.blob)});
+        expected.push({id:e.id,name:String(e.name||'Referencia').slice(0,200),size:e.blob.size,sha256:sha,created:e.created});}
+      const {items}=await lib({type:'gltLibList'}),byId=new Map(items.map(i=>[i.id,i]));
+      const bad=expected.filter(x=>{const i=byId.get(x.id);return !i||i.sha256!==x.sha256||i.size!==x.size||i.name!==x.name||Number(i.created)!==Number(x.created);});
+      if(bad.length){await chrome.storage.local.set({gltRefLibraryMigration:{state:'pendiente',failed:bad.length,at:Date.now()}});return {state:'pendiente',failed:bad.length};}
+      old.close();await new Promise(res=>{const d=indexedDB.deleteDatabase('glt_ref_library');d.onsuccess=d.onerror=d.onblocked=()=>res();});
+      await chrome.storage.local.set({gltRefLibraryMigration:{state:'completada',migrated:expected.length,at:Date.now()}});return {state:'completada',migrated:expected.length};
+    }catch(e){try{old.close();}catch{}await chrome.storage.local.set({gltRefLibraryMigration:{state:'pendiente',error:String(e.message||e).slice(0,120),at:Date.now()}}).catch(()=>{});return {state:'pendiente'};}
+  }
+  const libraryReady=migrateLegacyLibrary().catch(()=>({state:'pendiente'}));
   const urls=new Map();const localEntries=[];let pinEntries=[];let source='local',index=0,zoom=1,panX=0,panY=0,drag=null;
   function localURL(e){if(!urls.has(e.id))urls.set(e.id,URL.createObjectURL(e.blob));return urls.get(e.id)}
-  async function refreshLocal(){const list=(await getAll()).sort((a,b)=>b.created-a.created);localEntries.splice(0,localEntries.length,...list.map(e=>({id:e.id,name:e.name,src:localURL(e)})));if(source==='local')renderViewer()}
+  async function refreshLocal(){await libraryReady;const list=(await getAll()).sort((a,b)=>b.created-a.created);localEntries.splice(0,localEntries.length,...list.map(e=>({id:e.id,name:e.name,src:localURL(e)})));if(source==='local')renderViewer()}
   async function addImages(files){let count=0;for(const f of files){if(!/^image\/(png|jpeg|webp|gif)$/.test(f.type)||f.size>15*1024*1024)continue;await storeRef({id:crypto.randomUUID(),name:f.name||'Referencia',blob:f,created:Date.now()});count++}await refreshLocal();source='local';index=0;showViewer();status(`${count} referencia(s) local(es) agregada(s).`)}
   file.addEventListener('change',()=>{const chosen=[...file.files];file.value='';addImages(chosen).catch(e=>status('No se pudo guardar: '+e.message))});
   const viewer=document.createElement('section');viewer.id=NS+'viewer';viewer.hidden=true;viewer.setAttribute('aria-label','Visor de referencias');
@@ -549,7 +575,7 @@
   stage.addEventListener('pointerup',e=>{if(boardMode)return;if(swipeStart&&zoom<=1&&Math.abs(e.clientX-swipeStart.x)>85){const direction=e.clientX<swipeStart.x?1:-1;step(direction)}drag=null;swipeStart=null});stage.addEventListener('pointercancel',()=>{drag=null;swipeStart=null});
   let touchDistance=0;stage.addEventListener('touchstart',e=>{if(e.touches.length===2)touchDistance=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY)},{passive:true});
   stage.addEventListener('touchmove',e=>{if(e.touches.length!==2||!touchDistance)return;e.preventDefault();const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);setZoom(zoom*d/touchDistance);touchDistance=d},{passive:false});
-  dbPromise.then(refreshLocal).catch(()=>status('No se pudo abrir la biblioteca offline.'));
+  refreshLocal().catch(()=>status('No se pudo abrir la biblioteca offline.'));
   heading('Fondo local');const brow=block();const bgfile=document.createElement('input');bgfile.type='file';bgfile.accept='image/png,image/jpeg,image/webp';brow.append(bgfile);
   const reset=button('Quitar fondo',()=>{if(bgUrl)URL.revokeObjectURL(bgUrl);bgUrl=null;bgLayer.style.backgroundImage='none';bgfile.value='';status('Fondo quitado')});brow.append(reset);
   const bgLayer=document.createElement('div');bgLayer.id=NS+'background';let bgUrl=null;
