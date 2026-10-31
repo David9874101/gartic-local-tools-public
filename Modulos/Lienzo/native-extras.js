@@ -13,9 +13,12 @@
   '.glt-colors-extra .glt-colors-sep{margin:3px 0}'+
   '.glt-wheel{display:flex;flex-direction:column;align-items:center;width:100%;box-sizing:border-box;padding:2px 0}'+
   'html[data-glt-custom-color] .colors .colorslist:not([data-glt-recent]) .color.sel{box-shadow:none!important}'+
-  '.glt-size{display:inline-flex;align-items:center;gap:2px;margin:0 6px;padding:2px;border-radius:8px;vertical-align:middle;background:var(--glt-surface,#47306b);color:var(--glt-text,#fff9ed);font:12px/1 sans-serif;user-select:none}'+
-  '.glt-size button{width:20px;height:20px;padding:0;border:0;border-radius:6px;cursor:pointer;font:15px/20px sans-serif;color:inherit;background:var(--glt-bar,rgba(255,255,255,.12))}'+
-  '.glt-size output{min-width:34px;text-align:center}'+
+  '.glt-size{display:inline-flex;align-items:center;gap:6px;margin:0 6px;padding:3px 6px;border-radius:8px;vertical-align:middle;box-sizing:border-box;height:44px;max-width:150px;background:var(--glt-surface,#47306b);color:var(--glt-text,#fff9ed);font:11px/1 sans-serif;user-select:none}'+
+  '.glt-size-dot{flex:none;width:36px;height:36px;box-sizing:border-box;border-radius:6px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}'+
+  '.glt-size-dot>i{display:block;border-radius:50%;background:#171717;max-width:32px;max-height:32px}'+
+  '.glt-size-col{display:flex;flex-direction:column;align-items:stretch;gap:3px;min-width:0;width:88px}'+
+  '.glt-size input[type=range]{width:100%;margin:0;height:14px;accent-color:var(--glt-accent,#f2b84b);cursor:pointer}'+
+  '.glt-size output{text-align:center;white-space:nowrap}'+
   'html[data-glt-custom-size] .thickness.sel{filter:grayscale(1) opacity(.45)}';
  function ensureStyle(on){let s=document.getElementById('glt-native-extras-style');if(on&&!s){s=document.createElement('style');s.id='glt-native-extras-style';s.textContent=CSS;document.head.append(s);}else if(!on)s?.remove();}
  let settings={...DEFAULTS};
@@ -63,20 +66,35 @@
  // Elegir un color: pasa a ser el color activo del motor y se refleja en el selector nativo (api.setColor). Si además
  // existe en la paleta nativa, se pulsa esa muestra para que Gartic la marque como seleccionada: un solo indicador.
  function chooseColor(api,c){api.setColor(c);const n=nativeSwatches().find(s=>toHex(getComputedStyle(s).backgroundColor)===c);if(n&&!n.classList.contains('sel'))n.click();}
- // Grosor fino junto a los grosores nativos: «− valor +» y rueda del ratón encima. El valor es el diámetro que se dibuja
- // (el borrador muestra el doble, como lo envía Gartic). React puede volver a montar la barra: se reinserta sin duplicar.
+ // Grosor fino junto a los grosores nativos, al estilo de Gartic: un punto negro sobre fondo claro del tamaño del grosor,
+ // con un deslizador que recorre la escala (api.sizes) y el valor debajo. El punto se escala a su caja (36 px = máximo de
+ // la herramienta; el borrador llega al doble) y nunca se sale de ella. La rueda del ratón encima y [ / ] también lo
+ // cambian. El valor mostrado es el diámetro que se dibuja. React puede volver a montar la barra: se reinserta sin duplicar.
  NC.registerFeature({id:'sizes',mount(api){
-  if(!api.stepBrushSize)return null;
-  const box=document.createElement('span');box.className='glt-size';box.title='Grosor fino (GLT): 1–36 px · [ y ] lo cambian · rueda del ratón encima';
-  const mk=(t,dir)=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.setAttribute('aria-label',dir<0?'Disminuir grosor':'Aumentar grosor');
-   b.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();api.stepBrushSize(dir);show();},{signal:api.signal});return b;};
-  const out=document.createElement('output');box.append(mk('−',-1),out,mk('+',1));
+  if(!api.stepBrushSize||!Array.isArray(api.sizes))return null;
+  const S=api.sizes,MAX=S[S.length-1];
+  const box=document.createElement('span');box.className='glt-size';box.title='Grosor (GLT): 1–'+MAX+' px · [ y ] lo cambian · rueda del ratón encima';
+  const dot=document.createElement('span');dot.className='glt-size-dot';const pip=document.createElement('i');dot.append(pip);
+  const col=document.createElement('span');col.className='glt-size-col';
+  const range=document.createElement('input');range.type='range';range.min='0';range.max=String(S.length-1);range.step='1';range.setAttribute('aria-label','Grosor');
+  const out=document.createElement('output');col.append(range,out);box.append(dot,col);
+  // Índice del paso más cercano al grosor base (el borrador dibuja el doble, pero el deslizador sigue la base).
+  const near=v=>{let k=0;for(let i=1;i<S.length;i++)if(Math.abs(S[i]-v)<Math.abs(S[k]-v))k=i;return k;};
+  let shown='';const show=()=>{const p=api.activePainter,real=p?.size,base=api.getBrushSize?.();if(!Number.isFinite(real)||!Number.isFinite(base))return;
+   const key=real+'|'+base;if(key===shown)return;shown=key;const k=near(base);if(range.value!==String(k))range.value=String(k);
+   out.textContent=String(real).replace('.',',')+' px';out.value=out.textContent;
+   // Escala visual: base/MAX de la caja interior (32 px), mínimo 2 px para que el punto de 1 px se vea.
+   const d=Math.max(2,Math.min(32,base/MAX*32));pip.style.width=pip.style.height=d.toFixed(1)+'px';};
+  range.addEventListener('input',()=>{api.setBrushSize(S[Number(range.value)]);show();},{signal:api.signal});
+  // El deslizador no debe robar las teclas de Gartic ni de GLT: se devuelve el foco al soltar.
+  range.addEventListener('change',()=>range.blur(),{signal:api.signal});
   box.addEventListener('wheel',e=>{e.preventDefault();api.stepBrushSize(e.deltaY>0?-1:1);show();},{passive:false,signal:api.signal});
-  const show=()=>{const p=api.activePainter;const v=p?.size;const t=Number.isFinite(v)?String(v).replace('.',',')+' px':'';if(out.textContent!==t)out.textContent=t;};
   const place=()=>{const th=[...document.querySelectorAll('.thickness')].filter(e=>!e.closest('#glt-native-canvas'));const last=th.at(-1);
    if(last&&(box.previousElementSibling!==last||!box.isConnected))last.after(box);show();};
-  // El valor se refresca cada 100 ms (atajos, herramienta, grosor nativo); la reinserción, cada 300 ms.
-  let tick=0;place();const timer=setInterval(()=>{if(++tick%3===0)place();else show();},100);
+  // Sin bucle por fotograma: se actualiza tras cada tecla o clic (atajos, herramienta, grosor nativo) y cada 300 ms se
+  // comprueba la posición en la barra.
+  const soon=()=>{for(const ms of [40,160,360])setTimeout(show,ms);};for(const t of ['keydown','click'])document.addEventListener(t,soon,{capture:true,signal:api.signal});
+  place();const timer=setInterval(place,300);
   return()=>{clearInterval(timer);box.remove();};}});
 
  NC.registerFeature({id:'colors',mount(api){
