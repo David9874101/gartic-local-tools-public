@@ -56,11 +56,9 @@
  const toHex=c=>{const m=String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);return m?'#'+[m[1],m[2],m[3]].map(v=>Number(v).toString(16).padStart(2,'0')).join('').toUpperCase():null;};
  function pushRecent(c){if(!/^#[0-9A-F]{6}$/i.test(c||''))return;c=c.toUpperCase();const list=[c,...(settings.recent||[]).filter(x=>x!==c)].slice(0,MAX_RECENT);
   if(JSON.stringify(list)===JSON.stringify(settings.recent))return;settings={...settings,recent:list};save();window.GLTCore?.events.dispatchEvent(new CustomEvent('glt:native-recent'));}
- // Elegir un color: si existe en la paleta nativa se pulsa esa muestra (Gartic actualiza su indicador); si no, el motor
- // GLT toma el color y el indicador nativo se oculta (data-glt-custom-color) para que solo haya uno visible.
- // Si esa muestra nativa ya estaba seleccionada (con un color personalizado activo encima), pulsarla no cambia nada en
- // Gartic: el motor toma el color directamente y se vuelve a mostrar el indicador nativo.
- function chooseColor(api,c){const n=nativeSwatches().find(s=>toHex(getComputedStyle(s).backgroundColor)===c);if(n){if(n.classList.contains('sel')){api.setColor(c);delete document.documentElement.dataset.gltCustomColor;return;}n.click();setTimeout(api.applySync,30);return;}api.setColor(c);}
+ // Elegir un color: pasa a ser el color activo del motor y se refleja en el selector nativo (api.setColor). Si además
+ // existe en la paleta nativa, se pulsa esa muestra para que Gartic la marque como seleccionada: un solo indicador.
+ function chooseColor(api,c){api.setColor(c);const n=nativeSwatches().find(s=>toHex(getComputedStyle(s).backgroundColor)===c);if(n&&!n.classList.contains('sel'))n.click();}
  NC.registerFeature({id:'colors',mount(api){
   const list=nativeList();if(!list)return null;const box=list.parentElement,ref=list.querySelector('.color');if(!ref)return null;
   const unsub=window.GLTCanvasProxy?.subscribe?.((n,item)=>{if(item&&['stroke:start','lasso','fill','shape'].includes(item.type)&&item.tool!=='eraser')pushRecent(item.color);});
@@ -92,7 +90,7 @@
    wheelEl=document.createElement('div');wheelEl.className='glt-wheel';const W=Math.max(80,Math.floor(box.clientWidth||list.clientWidth||100));
    const keep=(hex,q)=>{settings={...settings,wheelH:q.h,wheelS:q.s,wheelV:Math.round(q.v*100)};save();};
    const wheel=window.GLTColorUI.createWheel({size:W,hsv:{h:settings.wheelH??0,s:settings.wheelS??1,v:(settings.wheelV??100)/100},signal:api.signal,
-    onInput:hex=>api.setColor(hex),onCommit:(hex,q)=>{api.setColor(hex);keep(hex,q);pushRecent(hex);}});
+    onInput:hex=>(api.previewColor||api.setColor)(hex),onCommit:(hex,q)=>{api.setColor(hex);keep(hex,q);pushRecent(hex);}});
    wheelEl.append(wheel.el);hide(list);box.insertBefore(wheelEl,list);
   }
   const insert=()=>{const l=nativeList();if(!l)return;if(!wrap.isConnected)l.parentElement.insertBefore(wrap,wheelEl&&wheelEl.parentElement===l.parentElement?wheelEl:l);if(wheelEl&&!wheelEl.isConnected){hide(l);l.parentElement.insertBefore(wheelEl,l);}};
