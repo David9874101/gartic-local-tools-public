@@ -40,6 +40,15 @@ function createWindow({id,title,parent=document.documentElement,tag='section',cl
  const close=document.createElement('button');close.type='button';close.textContent='×';close.title='Cerrar';close.addEventListener('click',()=>el.hidden=true);
  header.append(heading,close);el.append(header);parent.append(el);return el;
 }
+// Aviso no bloqueante: una sola fila por clave, sin capturar la entrada salvo su botón de cerrar. Sin texto, se retira.
+function notice(key,text,{level='warn'}={}){
+ let box=document.getElementById('glt-notices'),row=box?[...box.children].find(x=>x.dataset.key===key):null;
+ if(!text){row?.remove();if(box&&!box.children.length)box.remove();return;}
+ if(!box){box=document.createElement('div');box.id='glt-notices';syncTheme();document.documentElement.append(box);}
+ if(!row){row=document.createElement('div');row.dataset.key=key;row.setAttribute('role','alert');
+  const body=document.createElement('span'),close=document.createElement('button');close.type='button';close.textContent='×';close.title='Cerrar aviso';close.setAttribute('aria-label','Cerrar aviso');close.addEventListener('click',()=>notice(key,null));row.append(body,close);box.append(row);}
+ row.className='glt-notice glt-notice-'+(level==='error'?'error':'warn');row.firstChild.textContent=text;
+}
 function registerModule(name,{defaults={},start=()=>{},stop=()=>{}}={}){
  if(!safeName(name))throw Error('Nombre de módulo inválido');if(registry.has(name))return registry.get(name);
  const key='glt:module:'+name+':config';let state=copy(defaults);
@@ -98,7 +107,7 @@ const pointer={get:(zone,rect,fallback)=>pointFor(zone,rect,fallback),
  resetZone(zone){for(const kind of ['pen','mouse','touch'])if(pointerState[kind]?.zone===zone)pointerState[kind]=null;
   if(pointerState.zone===zone){pointerState.zone=null;pointerState.active=null;}}
 };
-const Core={registerModule,modules:registry,pointer,log,events,safeKey,ui:{createWindow,syncTheme},get lifecycle(){return window.GLTLifecycle;},
+const Core={registerModule,modules:registry,pointer,log,events,safeKey,ui:{createWindow,syncTheme,notice},get lifecycle(){return window.GLTLifecycle;},
  config:{get:async(name)=>{const m=registry.get(name);if(!m)throw Error('Módulo no registrado');return m.load()},set:async(name,patch)=>{const m=registry.get(name);if(!m)throw Error('Módulo no registrado');return m.update(patch)}},
  console:{events:()=>copy(memoryLogs),attach(element){logView=element;for(const e of memoryLogs){const row=document.createElement('div');row.textContent=`${e.time} [${e.module}] ${e.message}`;logView.append(row);}},clear(){memoryLogs.length=0;if(logView)logView.replaceChildren();}}
 };Object.defineProperty(window,'GLTCore',{value:Core,configurable:false,writable:false});
