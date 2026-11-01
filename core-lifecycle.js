@@ -70,7 +70,7 @@
    return r.running;}
   const api={
    define(spec){if(!spec||typeof spec.id!=='string'||!spec.id)throw Error('Módulo inválido');if(mods.has(spec.id))return api.status(spec.id);
-    mods.set(spec.id,{id:spec.id,spec,state:'UNLOADED',desired:false,unload:false,restart:false,quiesced:false,saved:undefined,ticket:0,generation:0,loadScope:null,enableScope:null,error:null,cleanupFailures:[],last:null,history:[],running:null});return api.status(spec.id);},
+    mods.set(spec.id,{id:spec.id,spec,state:'UNLOADED',desired:false,unload:false,restart:false,quiesced:false,saved:undefined,saving:Promise.resolve(),ticket:0,generation:0,loadScope:null,enableScope:null,error:null,cleanupFailures:[],last:null,history:[],running:null});return api.status(spec.id);},
    // persist=true cuando lo pide el usuario; el arranque aplica lo guardado sin volver a escribirlo.
    async set(id,on,{persist:save=false}={}){const r=get(id);api.checkContext();if(invalidated)return api.status(id);on=!!on;
     const ticket=++r.ticket;let saveFailed=false;
@@ -80,8 +80,9 @@
      if(on&&r.quiesced&&r.state==='ACTIVE')r.restart=true;}
     if(!save)r.saved=on;
     // Si no se puede guardar, el módulo vuelve a lo guardado: interruptor, módulo y configuración deben decir lo mismo.
-    // Con varios cambios seguidos, revierte solo el último; el corte de quiesce() se deshace con un reinicio del módulo.
-    else try{await persist(id,on,r.spec.alsoSave?.(on));r.saved=on;}catch(e){saveFailed=true;log('warn',r.id,'No se pudo guardar el cambio: '+String(e?.message||e).slice(0,120));
+    // Los guardados van de uno en uno y en orden. Solo revierte la orden más reciente: cualquier petición posterior (set, restart
+    // o unload) deja obsoleta la reversión. El corte de quiesce() se deshace con un reinicio del módulo.
+    else try{const job=r.saving.then(()=>persist(id,on,r.spec.alsoSave?.(on)));r.saving=job.catch(()=>{});await job;r.saved=on;}catch(e){saveFailed=true;log('warn',r.id,'No se pudo guardar el cambio: '+String(e?.message||e).slice(0,120));
      // Si el contexto murió justo ahora, ya no se reactiva nada: lo cortado termina de desactivarse.
      if(api.checkContext()||invalidated){if(on)r.desired=false;}
      else if(ticket===r.ticket){r.desired=r.saved??!on;if(r.desired&&r.quiesced&&r.state==='ACTIVE')r.restart=true;}}
@@ -89,9 +90,9 @@
     if(save&&!saveFailed&&on&&r.state==='ERROR'){r.error=null;r.cleanupFailures=[];setState(r,r.loadScope?'LOADED':'UNLOADED','reintento');}
     await settle(r);return {...api.status(id),saveFailed};},
    // Reinicio de un módulo: solo a petición, sin bucles automáticos. También saca del estado ERROR.
-   async restart(id){const r=get(id);api.checkContext();if(invalidated)return api.status(id);r.desired=true;r.cleanupFailures=[];
+   async restart(id){const r=get(id);api.checkContext();if(invalidated)return api.status(id);r.ticket++;r.desired=true;r.cleanupFailures=[];
     if(r.state==='ERROR'){r.error=null;setState(r,r.loadScope?'LOADED':'UNLOADED','reintento');}else r.restart=true;await settle(r);return api.status(id);},
-   async unload(id){const r=get(id);r.desired=false;r.unload=true;await settle(r);return api.status(id);},
+   async unload(id){const r=get(id);r.ticket++;r.desired=false;r.unload=true;await settle(r);return api.status(id);},
    // Extensión recargada: esta página ya no puede hablar con la extensión. Nada vuelve a activarse ni se escribe, y cada
    // módulo decide con contextLost cómo termina: 'stop' (por defecto) al momento, 'drain' al acabar lo que tenga en curso
    // y 'keep' si no depende de la extensión, hasta que se recargue la página.
