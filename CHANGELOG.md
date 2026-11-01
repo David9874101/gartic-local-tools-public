@@ -2,6 +2,15 @@
 
 Formato: una sección por versión publicada. Las versiones de prueba anteriores a 4.6.24 se documentan en [docs/changelog/](docs/changelog/README.md) (`CAMBIOS_*`, `NOVEDADES_*`, `NOTAS_*`, …).
 
+## 4.7.0 Lifecycle L3.1 (compilación de laboratorio, sin publicar)
+Corrección sobre L3 `ac80adc`.
+
+**Core**
+- Si se recarga o actualiza la extensión con Gartic abierto, GLT lo detecta al volver a la pestaña, al usarla o al cambiar de pantalla, y avisa sin bloquear ni recargar. Los interruptores quedan en «Recarga pendiente».
+- Lienzo deja terminar la ronda en curso y no vuelve a montarse hasta recargar la página. Fondo y Cronómetro siguen como estaban.
+- Si no se puede guardar un cambio de módulo, el módulo vuelve a lo guardado y se muestra un error recuperable. Antes, desactivar Lienzo podía dejarlo encendido en apariencia y sin transmitir.
+- Una desactivación fallida ya no se muestra como correcta, y el módulo se puede recuperar volviendo a activarlo.
+
 ## 4.7.0 Beta 3.1 (local, sin publicar)
 Corrección sobre la Beta 3 `5d1bb0a`.
 
