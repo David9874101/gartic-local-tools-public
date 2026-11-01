@@ -45,7 +45,10 @@ function registerModule(name,{defaults={},start=()=>{},stop=()=>{}}={}){
  const key='glt:module:'+name+':config';let state=copy(defaults);
  const service={name,get config(){return copy(state)},
  async load(){try{const x=await chrome.storage.local.get(key);if(x[key]&&typeof x[key]==='object'&&!Array.isArray(x[key]))state={...state,...x[key]};}catch(e){log('error',name,'No se pudo leer configuración: '+e.message);}return copy(state)},
- async update(patch){if(!patch||typeof patch!=='object'||Array.isArray(patch))throw Error('Configuración inválida');state={...state,...copy(patch)};await chrome.storage.local.set({[key]:state});log('info',name,'Configuración guardada');return copy(state)},
+ async update(patch){if(!patch||typeof patch!=='object'||Array.isArray(patch))throw Error('Configuración inválida');state={...state,...copy(patch)};
+ // El interruptor del módulo lo escribe el administrador: la copia en memoria puede estar obsoleta y no debe pisarlo.
+ if(!('enabled' in patch)){const x=await chrome.storage.local.get(key);if(typeof x[key]?.enabled==='boolean')state.enabled=x[key].enabled;}
+ await chrome.storage.local.set({[key]:state});log('info',name,'Configuración guardada');return copy(state)},
  log:(msg,level='info')=>log(level,name,msg),createWindow:opts=>createWindow(opts),
  async start(){await service.load();await start(service);log('info',name,'Módulo iniciado')},async stop(){await stop(service);log('info',name,'Módulo detenido')}
  };registry.set(name,service);return service;
