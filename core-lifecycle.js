@@ -7,21 +7,23 @@
  // Ámbito de recursos de una fase. Todo lo que el módulo adquiere se registra aquí y se libera en orden inverso; un fallo
  // liberando un recurso se anota y no impide liberar los demás. Solo se toca lo registrado: nunca recursos ajenos.
  function createScope(){
-  const ac=new AbortController(),items=new Set(),children=new Set();let released=false;
-  const track=(kind,undo)=>{if(released)throw Error('ámbito liberado');const it={kind,undo};items.add(it);return it;};
+  const ac=new AbortController(),items=new Set();let released=false;
+  // Se comprueba antes de adquirir el recurso: una llamada tardía no debe dejar nada vivo.
+  const open=()=>{if(released)throw Error('ámbito liberado');};
+  const track=(kind,undo)=>{open();const it={kind,undo};items.add(it);return it;};
   const drop=it=>items.delete(it);
   const res={
    get signal(){return ac.signal;},
    listen(target,type,fn,opts={}){const o=typeof opts==='boolean'?{capture:opts}:opts;track('listener',()=>target.removeEventListener(type,fn,o));target.addEventListener(type,fn,{...o,signal:ac.signal});},
    bus(type,fn,target=window.GLTCore?.events){res.listen(target,type,fn);},
    observe(observer,...args){track('observer',()=>observer.disconnect());if(args.length)observer.observe(...args);return observer;},
-   timeout(fn,ms){let it=null;const h=setTimeout(()=>{drop(it);fn();},ms);it=track('timer',()=>clearTimeout(h));return h;},
-   interval(fn,ms){const h=setInterval(fn,ms);const it=track('timer',()=>clearInterval(h));return {clear(){clearInterval(h);drop(it);}};},
-   raf(fn){let it=null;const h=requestAnimationFrame(t=>{drop(it);fn(t);});it=track('frame',()=>cancelAnimationFrame(h));return h;},
+   timeout(fn,ms){open();let it=null;const h=setTimeout(()=>{drop(it);fn();},ms);it=track('timer',()=>clearTimeout(h));return h;},
+   interval(fn,ms){open();const h=setInterval(fn,ms);const it=track('timer',()=>clearInterval(h));return {clear(){clearInterval(h);drop(it);}};},
+   raf(fn){open();let it=null;const h=requestAnimationFrame(t=>{drop(it);fn(t);});it=track('frame',()=>cancelAnimationFrame(h));return h;},
    node(el){track('node',()=>el.remove());return el;},
    style(el){track('style',()=>el.remove());return el;},
-   objectUrl(blob){const url=URL.createObjectURL(blob);const it=track('url',()=>URL.revokeObjectURL(url));return {url,revoke(){URL.revokeObjectURL(url);drop(it);}};},
-   abortable(){const c=new AbortController();children.add(c);track('task',()=>c.abort());return c;},
+   objectUrl(blob){open();const url=URL.createObjectURL(blob);const it=track('url',()=>URL.revokeObjectURL(url));return {url,revoke(){URL.revokeObjectURL(url);drop(it);}};},
+   abortable(){open();const c=new AbortController();track('task',()=>c.abort());return c;},
    port(p){track('port',()=>p.disconnect());return p;},
    restore(fn){track('restore',fn);},
    release(fn){track('release',fn);},
