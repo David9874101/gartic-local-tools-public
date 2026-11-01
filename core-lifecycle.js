@@ -70,16 +70,22 @@
    return r.running;}
   const api={
    define(spec){if(!spec||typeof spec.id!=='string'||!spec.id)throw Error('Módulo inválido');if(mods.has(spec.id))return api.status(spec.id);
-    mods.set(spec.id,{id:spec.id,spec,state:'UNLOADED',desired:false,unload:false,restart:false,quiesced:false,generation:0,loadScope:null,enableScope:null,error:null,cleanupFailures:[],last:null,history:[],running:null});return api.status(spec.id);},
+    mods.set(spec.id,{id:spec.id,spec,state:'UNLOADED',desired:false,unload:false,restart:false,quiesced:false,saved:undefined,ticket:0,generation:0,loadScope:null,enableScope:null,error:null,cleanupFailures:[],last:null,history:[],running:null});return api.status(spec.id);},
    // persist=true cuando lo pide el usuario; el arranque aplica lo guardado sin volver a escribirlo.
    async set(id,on,{persist:save=false}={}){const r=get(id);if(invalidated)return api.status(id);on=!!on;
+    const ticket=++r.ticket;let saveFailed=false;
     if(r.desired!==on){r.desired=on;if(!on&&r.state==='ENABLING')r.enableScope?.abort();
      // Corte inmediato, sin esperar a guardar ni a la cola de operaciones. Si se anula antes de desactivar, hay que rehacer la activación.
      if(!on&&r.state==='ACTIVE'&&r.spec.quiesce){r.quiesced=true;try{r.spec.quiesce();}catch(e){log('error',r.id,String(e?.message||e).slice(0,200));}}
      if(on&&r.quiesced&&r.state==='ACTIVE')r.restart=true;}
-    // Un fallo al guardar no puede dejar el módulo a medias: la sesión obedece aunque el cambio no se conserve.
-    if(save)try{await persist(id,on);}catch(e){log('warn',r.id,'No se pudo guardar el cambio: '+String(e?.message||e).slice(0,120));}
-    await settle(r);return api.status(id);},
+    if(!save)r.saved=on;
+    // Si no se puede guardar, el módulo vuelve a lo guardado: interruptor, módulo y configuración deben decir lo mismo.
+    // Con varios cambios seguidos, revierte solo el último; el corte de quiesce() se deshace con un reinicio del módulo.
+    else try{await persist(id,on,r.spec.alsoSave?.(on));r.saved=on;}catch(e){saveFailed=true;log('warn',r.id,'No se pudo guardar el cambio: '+String(e?.message||e).slice(0,120));
+     if(ticket===r.ticket){r.desired=r.saved??!on;if(r.desired&&r.quiesced&&r.state==='ACTIVE')r.restart=true;}}
+    // Volver a activar a petición del usuario también saca del estado ERROR.
+    if(save&&!saveFailed&&on&&r.state==='ERROR'){r.error=null;r.cleanupFailures=[];setState(r,r.loadScope?'LOADED':'UNLOADED','reintento');}
+    await settle(r);return {...api.status(id),saveFailed};},
    // Reinicio de un módulo: solo a petición, sin bucles automáticos. También saca del estado ERROR.
    async restart(id){const r=get(id);if(invalidated)return api.status(id);r.desired=true;r.cleanupFailures=[];
     if(r.state==='ERROR'){r.error=null;setState(r,r.loadScope?'LOADED':'UNLOADED','reintento');}else r.restart=true;await settle(r);return api.status(id);},
@@ -101,7 +107,7 @@
  }
  const Core=window.GLTCore;
  // Solo se fusiona «enabled»: el resto de la configuración del módulo se conserva.
- const persist=async(id,enabled)=>{const key='glt:module:'+id+':config',d=await chrome.storage.local.get(key);await chrome.storage.local.set({[key]:{...(d[key]&&typeof d[key]==='object'?d[key]:{}),enabled}});};
+ const persist=async(id,enabled,also)=>{const key='glt:module:'+id+':config',d=await chrome.storage.local.get(key);await chrome.storage.local.set({...also,[key]:{...(d[key]&&typeof d[key]==='object'?d[key]:{}),enabled}});};
  const manager=createManager({log:(level,mod,msg)=>Core?.log(level,mod,msg),emit:d=>Core?.events.dispatchEvent(new CustomEvent('glt:module-lifecycle',{detail:d})),persist,alive:()=>{try{return !!chrome.runtime?.id;}catch{return false;}}});
  Object.defineProperty(window,'GLTLifecycle',{value:Object.freeze({...manager,get invalidated(){return manager.invalidated;},createManager,createScope}),configurable:false,writable:false});
 })();

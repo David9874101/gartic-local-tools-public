@@ -5,6 +5,8 @@
  const L=window.GLTLifecycle,NC=window.GLTNativeCanvas;if(!L||!NC)return;
  const show=enabled=>window.GLTCore?.events.dispatchEvent(new CustomEvent('glt:module-visibility',{detail:{name:'Lienzo',enabled}}));
  L.define({id:'Lienzo',title:'Lienzo',
+  // Activar vence a un «false» heredado de la antigua casilla, que por sí solo mantendría Lienzo apagado al recargar.
+  alsoSave:on=>on?{gltNativeCanvas:true}:null,
   enable(){show(true);},
   // Antes de liberar nada: primero la entrada, después la transmisión.
   quiesce(){NC.halt();window.GLTCanvasProxy?.setMirrorEnabled?.(false);},

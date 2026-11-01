@@ -609,7 +609,11 @@
   const managedModules=new Set(['Fondo','Cronometro','Lienzo']);
   window.GLTLifecycle?.define({id:'Fondo',title:'Fondo',enable(ctx){bgRes=ctx.res;ctx.res.release(()=>{bgRes=null;clearBackground()})},status:()=>({phase:bgImage?'con fondo':'sin fondo'})});
   window.GLTLifecycle?.define({id:'Cronometro',title:'Cronómetro',enable(ctx){timerRes=ctx.res;ctx.res.release(()=>{timerRes=null;ticker=null;since=null;elapsed=0;start.textContent='Iniciar';tick()})},status:()=>({phase:since?'en marcha':'detenido'})});
-  const applyManaged=async(name,wanted,persist)=>{const st=await window.GLTLifecycle.set(name,wanted,{persist});moduleEnabled[name]=st.state==='ACTIVE';applyState(name);};
+  const moduleTitle=name=>moduleSpecs.find(x=>x[0]===name)[1].replace(/^\W+/,'').toLowerCase().replace(/^./,c=>c.toUpperCase());
+  // El aviso cuenta lo que ha pasado de verdad; se retira en cuanto un cambio del mismo módulo sale bien.
+  const moduleNotice=(name,text)=>window.GLTCore?.ui.notice('module:'+name,text,{level:'error'});
+  const applyManaged=async(name,wanted,persist)=>{const st=await window.GLTLifecycle.set(name,wanted,{persist});moduleEnabled[name]=st.state==='ACTIVE';moduleFailed[name]=st.state==='ERROR';applyState(name);
+   moduleNotice(name,st.saveFailed?`No se pudo guardar el cambio de ${moduleTitle(name)}. Sigue ${moduleEnabled[name]?'activado':'desactivado'}; puedes intentarlo de nuevo.`:st.state==='ERROR'?`${moduleTitle(name)} no pudo cambiar de estado. Vuelve a activarlo o recarga Gartic cuando termines.`:null);return st;};
   // Aviso antes de desactivar un módulo con riesgo: la opción por defecto no cambia nada y la casilla solo cambia al confirmar.
   const GUARD_RANK={none:0,round:1,unknown:2,stroke:3},guardPending=new Set();
   function confirmDisable(name,title){
@@ -639,7 +643,7 @@
     ['Cronometro','◷ CRONÓMETRO','Cronómetro local.'],
     ['Lienzo','✎ LIENZO','Dibujo GLT sobre el lienzo de Gartic y sus atajos.']
   ];
-  const addonGroups=new Map();
+  const addonGroups=new Map(),moduleFailed={};
   function registerAddonUI(name,title,description){
     const details=document.createElement('details');details.className=NS+'core-addon';
     const summary=document.createElement('summary');
@@ -659,14 +663,12 @@
         if(!await confirmDisable(name,captionTitle.textContent.replace(/^\W+/,'').toLowerCase().replace(/^./,c=>c.toUpperCase()))){guardPending.delete(name);toggle.disabled=false;return;}
         guardPending.delete(name);toggle.checked=false;}
       try{
-        // Activar vence a un «false» heredado de la antigua casilla, que por sí solo mantendría Lienzo apagado al recargar.
-        if(name==='Lienzo'&&wanted)await chrome.storage.local.set({gltNativeCanvas:true});
         if(managedModules.has(name))await applyManaged(name,wanted,true);
-        else{await chrome.storage.local.set({[moduleKey(name)]:{enabled:wanted}});moduleEnabled[name]=wanted;}
+        else{await chrome.storage.local.set({[moduleKey(name)]:{enabled:wanted}});moduleEnabled[name]=wanted;moduleNotice(name,null);}
         if(name==='VisorDeReferencias'&&!wanted)closeReferenceViewer();
         applyState(name);
-        window.GLTCore?.log('info',name,wanted?'Activado':'Desactivado');
-      }catch(error){toggle.checked=!wanted;window.GLTCore?.log('error',name,error.message)}
+        if(moduleEnabled[name]===wanted)window.GLTCore?.log('info',name,wanted?'Activado':'Desactivado');
+      }catch(error){toggle.checked=!wanted;window.GLTCore?.log('error',name,error.message);moduleNotice(name,`No se pudo guardar el cambio de ${moduleTitle(name)}. Sigue ${moduleEnabled[name]?'activado':'desactivado'}; puedes intentarlo de nuevo.`);}
       toggle.disabled=false;
     });
     return body;
@@ -674,7 +676,7 @@
   function applyState(name){
     const item=addonGroups.get(name);if(!item)return;
     const on=moduleEnabled[name];item.toggle.checked=on;
-    item.body.hidden=!on;item.caption.textContent=on?'Activado':'Desactivado';item.details.classList.toggle('glt-module-disabled',!on);
+    item.body.hidden=!on;item.caption.textContent=moduleFailed[name]?'Error':on?'Activado':'Desactivado';item.details.classList.toggle('glt-module-disabled',!on);
     if(name==='VisorDeReferencias')openViewerBtn.disabled=!on;
     if(name==='Fondo')bgLayer.hidden=!on;
   }
