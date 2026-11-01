@@ -39,6 +39,7 @@
       ],
       "js": [
         "core.js",
+        "core-lifecycle.js",
         "pen-input-global.js",
         "Modulos/REF/Buscadores/ai-filter.js",
         "Modulos/REF/source-icons.js",

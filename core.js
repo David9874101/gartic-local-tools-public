@@ -95,7 +95,7 @@ const pointer={get:(zone,rect,fallback)=>pointFor(zone,rect,fallback),
  resetZone(zone){for(const kind of ['pen','mouse','touch'])if(pointerState[kind]?.zone===zone)pointerState[kind]=null;
   if(pointerState.zone===zone){pointerState.zone=null;pointerState.active=null;}}
 };
-const Core={registerModule,modules:registry,pointer,log,events,safeKey,ui:{createWindow,syncTheme},
+const Core={registerModule,modules:registry,pointer,log,events,safeKey,ui:{createWindow,syncTheme},get lifecycle(){return window.GLTLifecycle;},
  config:{get:async(name)=>{const m=registry.get(name);if(!m)throw Error('Módulo no registrado');return m.load()},set:async(name,patch)=>{const m=registry.get(name);if(!m)throw Error('Módulo no registrado');return m.update(patch)}},
  console:{events:()=>copy(memoryLogs),attach(element){logView=element;for(const e of memoryLogs){const row=document.createElement('div');row.textContent=`${e.time} [${e.module}] ${e.message}`;logView.append(row);}},clear(){memoryLogs.length=0;if(logView)logView.replaceChildren();}}
 };Object.defineProperty(window,'GLTCore',{value:Core,configurable:false,writable:false});

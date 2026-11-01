@@ -1,0 +1,96 @@
+// Core · Ciclo de vida de módulos: orquesta cuándo se carga, activa, desactiva y descarga cada módulo; no conoce su lógica.
+// En Manifest V3 un script inyectado no se puede retirar: «descargar» significa dejarlo inactivo y sin recursos.
+// Diseño: docs/architecture/MODULE_LIFECYCLE.md.
+(()=>{'use strict';
+ if(window.GLTLifecycle)return;
+ const STEP_MS=10000,HISTORY=50;
+ // Ámbito de recursos de una fase. Todo lo que el módulo adquiere se registra aquí y se libera en orden inverso; un fallo
+ // liberando un recurso se anota y no impide liberar los demás. Solo se toca lo registrado: nunca recursos ajenos.
+ function createScope(){
+  const ac=new AbortController(),items=new Set(),children=new Set();let released=false;
+  const track=(kind,undo)=>{if(released)throw Error('ámbito liberado');const it={kind,undo};items.add(it);return it;};
+  const drop=it=>items.delete(it);
+  const res={
+   get signal(){return ac.signal;},
+   listen(target,type,fn,opts={}){const o=typeof opts==='boolean'?{capture:opts}:opts;track('listener',()=>target.removeEventListener(type,fn,o));target.addEventListener(type,fn,{...o,signal:ac.signal});},
+   bus(type,fn,target=window.GLTCore?.events){res.listen(target,type,fn);},
+   observe(observer,...args){track('observer',()=>observer.disconnect());if(args.length)observer.observe(...args);return observer;},
+   timeout(fn,ms){let it=null;const h=setTimeout(()=>{drop(it);fn();},ms);it=track('timer',()=>clearTimeout(h));return h;},
+   interval(fn,ms){const h=setInterval(fn,ms);const it=track('timer',()=>clearInterval(h));return {clear(){clearInterval(h);drop(it);}};},
+   raf(fn){let it=null;const h=requestAnimationFrame(t=>{drop(it);fn(t);});it=track('frame',()=>cancelAnimationFrame(h));return h;},
+   node(el){track('node',()=>el.remove());return el;},
+   style(el){track('style',()=>el.remove());return el;},
+   objectUrl(blob){const url=URL.createObjectURL(blob);const it=track('url',()=>URL.revokeObjectURL(url));return {url,revoke(){URL.revokeObjectURL(url);drop(it);}};},
+   abortable(){const c=new AbortController();children.add(c);track('task',()=>c.abort());return c;},
+   port(p){track('port',()=>p.disconnect());return p;},
+   restore(fn){track('restore',fn);},
+   release(fn){track('release',fn);},
+  };
+  return {res,abort(){ac.abort();},get released(){return released;},
+   counts(){const c={};for(const it of items)c[it.kind]=(c[it.kind]||0)+1;return c;},
+   async releaseAll(){if(released)return [];released=true;const failures=[];ac.abort();
+    for(const it of [...items].reverse()){items.delete(it);try{await it.undo();}catch(e){failures.push(it.kind+': '+String(e?.message||e).slice(0,120));}}
+    return failures;}};
+ }
+ function createManager({log=()=>{},emit=()=>{},persist=async()=>{},alive=()=>true,now=()=>Date.now(),stepMs=STEP_MS}={}){
+  const mods=new Map();let invalidated=null;
+  const get=id=>{const r=mods.get(id);if(!r)throw Error('Módulo no definido: '+id);return r;};
+  function setState(r,state,why=''){const from=r.state;r.state=state;const t={at:now(),from,to:state,why:String(why).slice(0,160)};r.last=t;r.history.push(t);if(r.history.length>HISTORY)r.history.shift();
+   try{emit({id:r.id,state,from,why:t.why});}catch{}}
+  // Una fase con tiempo límite. Si vence, el paso se da por fallido: lo que termine después queda fuera de su generación.
+  function run(fn,ctx){let timer;return Promise.race([Promise.resolve().then(()=>fn?.(ctx)),new Promise((_,ko)=>{timer=setTimeout(()=>ko(Error('tiempo límite')),stepMs);})]).finally(()=>clearTimeout(timer));}
+  const context=(r,scope)=>{const generation=r.generation;return {id:r.id,generation,res:scope.res,signal:scope.res.signal,isCurrent:()=>generation===r.generation&&!scope.released,log:m=>log('info',r.id,m)};};
+  async function finish(r,scope){if(!scope)return;const failures=await scope.releaseAll();if(failures.length){r.cleanupFailures=failures;log('warn',r.id,'Limpieza incompleta: '+failures.join('; '));}}
+  async function doLoad(r){setState(r,'LOADING');const scope=r.loadScope=createScope();
+   try{await run(r.spec.load,context(r,scope));setState(r,'LOADED');}
+   catch(e){await finish(r,scope);r.loadScope=null;fail(r,e);}}
+  async function doEnable(r){setState(r,'ENABLING');r.generation++;const scope=r.enableScope=createScope();
+   try{await run(r.spec.enable,context(r,scope));setState(r,'ACTIVE');}
+   catch(e){const cancelled=!r.desired||scope.res.signal.aborted;await finish(r,scope);r.enableScope=null;if(cancelled)setState(r,'LOADED','activación cancelada');else fail(r,e);}}
+  async function doDisable(r,why){setState(r,'DISABLING',why);const scope=r.enableScope;r.generation++;let error=null;
+   try{await run(r.spec.disable,context(r,scope));}catch(e){error=e;}
+   await finish(r,scope);r.enableScope=null;if(error)fail(r,error);else setState(r,'LOADED',why);}
+  async function doUnload(r){setState(r,'UNLOADING');const scope=r.loadScope;let error=null;
+   try{await run(r.spec.unload,context(r,scope));}catch(e){error=e;}
+   await finish(r,scope);r.loadScope=null;if(error)fail(r,error);else setState(r,'UNLOADED');}
+  function fail(r,e){r.error=String(e?.message||e).slice(0,200);setState(r,'ERROR',r.error);log('error',r.id,r.error);}
+  // Persigue el estado deseado, una operación cada vez. Pedir lo mismo no hace nada; con cambios rápidos solo cuenta el último.
+  function settle(r){if(r.running)return r.running;
+   // La primera espera garantiza que r.running quede asignado antes de que el finally lo limpie.
+   r.running=(async()=>{await null;try{for(;;){const {state,desired,unload,restart}=r;
+      if(state==='ERROR')break;
+      if(restart&&state==='ACTIVE'){r.restart=false;await doDisable(r,'reinicio');continue;}
+      if(desired&&state==='UNLOADED'){await doLoad(r);continue;}
+      if(desired&&state==='LOADED'){r.restart=false;await doEnable(r);continue;}
+      if(!desired&&state==='ACTIVE'){await doDisable(r,invalidated||'desactivado');continue;}
+      if(unload&&!desired&&state==='LOADED'){r.unload=false;await doUnload(r);continue;}
+      break;}}finally{r.running=null;}})();
+   return r.running;}
+  const api={
+   define(spec){if(!spec||typeof spec.id!=='string'||!spec.id)throw Error('Módulo inválido');if(mods.has(spec.id))return api.status(spec.id);
+    mods.set(spec.id,{id:spec.id,spec,state:'UNLOADED',desired:false,unload:false,restart:false,generation:0,loadScope:null,enableScope:null,error:null,cleanupFailures:[],last:null,history:[],running:null});return api.status(spec.id);},
+   // persist=true cuando lo pide el usuario; el arranque aplica lo guardado sin volver a escribirlo.
+   async set(id,on,{persist:save=false}={}){const r=get(id);if(invalidated)return api.status(id);on=!!on;
+    if(r.desired!==on){r.desired=on;if(!on&&r.state==='ENABLING')r.enableScope?.abort();}
+    if(save)await persist(id,on);await settle(r);return api.status(id);},
+   // Reinicio de un módulo: solo a petición, sin bucles automáticos. También saca del estado ERROR.
+   async restart(id){const r=get(id);if(invalidated)return api.status(id);r.desired=true;r.cleanupFailures=[];
+    if(r.state==='ERROR'){r.error=null;setState(r,r.loadScope?'LOADED':'UNLOADED','reintento');}else r.restart=true;await settle(r);return api.status(id);},
+   async unload(id){const r=get(id);r.desired=false;r.unload=true;await settle(r);return api.status(id);},
+   // Extensión recargada: esta página ya no puede hablar con la extensión. Los módulos se detienen sin escribir nada.
+   checkContext(){if(invalidated||alive())return false;invalidated='contexto de la extensión invalidado';log('warn','Core','Extensión recargada: recarga la página de Gartic');for(const r of mods.values()){r.desired=false;settle(r);}return true;},
+   get invalidated(){return invalidated;},
+   whenIdle:async id=>{await get(id).running;},
+   status(id){const r=get(id);let detail=null;try{detail=r.spec.status?.()??null;}catch{detail={phase:'error de estado'};}
+    return {id,title:r.spec.title||id,state:r.state,desired:r.desired,generation:r.generation,error:r.error,cleanupFailures:[...r.cleanupFailures],last:r.last,detail,resources:{load:r.loadScope?.counts()||{},enable:r.enableScope?.counts()||{}}};},
+   list:()=>[...mods.keys()].map(api.status),
+   diagnostics:()=>({invalidated,modules:[...mods.values()].map(r=>({...api.status(r.id),history:r.history.slice()}))}),
+  };
+  return Object.freeze(api);
+ }
+ const Core=window.GLTCore;
+ // Solo se fusiona «enabled»: el resto de la configuración del módulo se conserva.
+ const persist=async(id,enabled)=>{const key='glt:module:'+id+':config',d=await chrome.storage.local.get(key);await chrome.storage.local.set({[key]:{...(d[key]&&typeof d[key]==='object'?d[key]:{}),enabled}});};
+ const manager=createManager({log:(level,mod,msg)=>Core?.log(level,mod,msg),emit:d=>Core?.events.dispatchEvent(new CustomEvent('glt:module-lifecycle',{detail:d})),persist,alive:()=>{try{return !!chrome.runtime?.id;}catch{return false;}}});
+ Object.defineProperty(window,'GLTLifecycle',{value:Object.freeze({...manager,get invalidated(){return manager.invalidated;},createManager,createScope}),configurable:false,writable:false});
+})();
