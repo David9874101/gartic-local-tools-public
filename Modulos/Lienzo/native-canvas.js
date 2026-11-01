@@ -256,8 +256,9 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // Alineación por frame: sigue resize, scroll, zoom del navegador, DevTools y pantalla completa sin depender de eventos.
   let controlsCheck=null,last='',raf=0,frame=0,mountTurn=null,resyncSeen=proto()?.status?.()?.resync?.checks??0;
   const step=()=>{if(!main.isConnected||main.closest('.ready')){release('ronda terminada');return false;}
-   // Fuera de /draw o /memory (lobby, álbum, otra sala): la sesión no sigue aunque React reutilice el canvas.
-   if(!/^\/(draw|memory)\/?$/.test(location.pathname)){release('fuera de la ronda');return false;}
+   // En otra pantalla conocida del juego (lobby, álbum, otra sala), con o sin idioma, la sesión no sigue aunque React reutilice
+   // el canvas. Una ruta desconocida no la termina: la superficie sigue siendo la que confirman el DOM y el protocolo.
+   if(window.GLTProtocolContract?.gameRoute(location.pathname).kind==='other'){release('fuera de la ronda');return false;}
    const c=container.getBoundingClientRect(),m=main.getBoundingClientRect();
    const L=Math.min(c.left,m.left),T=Math.min(c.top,m.top),R=Math.max(c.right,m.right),B=Math.max(c.bottom,m.bottom);
    const key=[L,T,R,B,m.left,m.top,m.width,m.height].map(v=>v.toFixed(2)).join();

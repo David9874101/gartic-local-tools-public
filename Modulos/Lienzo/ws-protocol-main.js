@@ -5,6 +5,13 @@
  // que se ejecute ningún script de la página, y se invocan con Reflect.apply. Chrome no inyecta dos veces el mismo archivo en
  // un marco aunque sea en otro mundo, así que este lado lleva su propia copia mínima del contrato (protocol-contract.js es
  // del mundo aislado); tests/protocol-channel-regression.cjs comprueba que las dos coinciden.
+ // Ruta de PÁGINA de Gartic (location.pathname), nunca la URL del WebSocket. El sitio usa el i18n de Next.js: el idioma por
+ // defecto va sin prefijo (/draw) y los demás con /<idioma>/ (/es/draw, /zh-CN/draw): estructura, no lista de idiomas.
+ // kind: 'round' (dibujo o memoria), 'other' (pantalla conocida del juego: salir de ella termina la ronda) o 'unknown'
+ // (prefijo malformado o pantalla que GLT no conoce: no es ronda, pero tampoco prueba que la ronda haya terminado).
+ // Copia de protocol-contract.js (mismo motivo que CONTRACT); tests/locale-routes-regression.cjs exige que coincidan.
+ const GAME_SCREENS=new Set(['','book','draw','lobby','memory','mod','rank','redirecting','reply','start','waiting','write']);
+ const gameRoute=p=>{const m=/^(?:\/([a-z]{2}(?:-[a-z]{2})?))?(?:\/([a-z]*))?\/?$/i.exec(String(p||'')),screen=(m?.[2]||'').toLowerCase(),known=!!m&&GAME_SCREENS.has(screen);return {locale:m?.[1]||null,screen:known?screen:null,kind:!known?'unknown':screen==='draw'||screen==='memory'?'round':'other'};};
  const CONTRACT={V:1,EVENTS:{offer:'glt-protocol:offer',hello:'glt-protocol:hello',toMain:'glt-protocol:to-main',toIso:'glt-protocol:to-iso'},
   COMMANDS:new Set(['start','move','end','lasso','fill','shape','bootstrap','enable','ready','space','scheduler','snapshot','remote-undo','remote-redo','cancel-pending','mode'])};
  const isIntC=Number.isInteger,isArrC=Array.isArray,optIntC=x=>x===null||x===undefined||isIntC(x),reqIdC=/^[\w-]{1,64}$/;
@@ -131,7 +138,7 @@
   if(ops.length)resync.state='complete';publish();}
  // Contexto de ronda = socket del juego + turno. Fuentes legítimas: eventos Socket.IO del servidor con turnNum (42[…] o
  // binarios 45n-[…]) y la ruta /draw?N que el propio cliente fija como turnNum+1. Nunca se fabrica ningún paquete.
- const urlTurn=()=>{const p=globalThis.location?.pathname||'',q=/^\?(\d+)/.exec(globalThis.location?.search||'');return /^\/(draw|memory)\/?$/.test(p)&&q?Number(q[1])-1:null;};
+ const urlTurn=()=>{const p=globalThis.location?.pathname||'',q=/^\?(\d+)/.exec(globalThis.location?.search||'');return gameRoute(p).kind==='round'&&q?Number(q[1])-1:null;};
  function ensureRoundContext(){const ut=urlTurn();
   const open=[...sockets].filter(s=>s.readyState===1),sock=selected?.readyState===1?selected:gameSocket?.readyState===1?gameSocket:open.length===1?open[0]:null;
   if(!observed){const turn=Number.isInteger(ut)&&Number.isInteger(serverTurn)?Math.max(ut,serverTurn):Number.isInteger(ut)?ut:serverTurn;if(sock&&Number.isInteger(turn)){selected=sock;roundSource=Number.isInteger(ut)&&turn===ut?'ruta':'servidor';observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};if(intended.size&&turn===intendedTurn)awaitingResync=sock;else intended.clear();}}
@@ -145,7 +152,7 @@
  function endRound(why){if(!observed&&!intended.size&&!remoteGroups.size&&serverTurn===null)return;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();droppedGroups.clear();
   pendingResync=null;awaitingResync=null;observed=null;enabled=false;serverTurn=null;readyState.value=false;readyState.turn=null;nextId=100000+Math.floor(Math.random()*100000);roundsEnded++;lastError='';resyncLog('ronda terminada: '+why);publish();}
  function checkRoute(){const r=(globalThis.location?.pathname||'')+(globalThis.location?.search||'');if(r===lastRoute)return;const prev=lastRoute;lastRoute=r;
-  if(prev!==null&&!/^\/(draw|memory)\/?$/.test(globalThis.location?.pathname||''))endRound('ruta '+r);else if(prev!==null)publish();}
+  if(prev!==null&&gameRoute(globalThis.location?.pathname||'').kind==='other')endRound('ruta '+r);else if(prev!==null)publish();}
  if(typeof setInterval==='function')setInterval(checkRoute,250);
  function changeTurn(turn){if(observed&&observed.turn!==turn){readyState.value=false;readyState.turn=null;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();droppedGroups.clear();pendingResync=null;awaitingResync=null;Object.assign(resync,{state:'idle',missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null});nextId=100000+Math.floor(Math.random()*100000);}}
  const findTurn=(o,d)=>{if(!o||typeof o!=='object'||d>3)return undefined;if(Number.isInteger(o.turnNum))return o.turnNum;for(const v of Object.values(o)){const r=findTurn(v,d+1);if(r!==undefined)return r;}return undefined;};
@@ -334,7 +341,7 @@
   // Configuración del planificador (laboratorio y ajustes): solo interruptores de consolidación y separaciones iguales o
   // mayores que las mínimas actuales; nunca se acepta un envío más rápido.
   if(op.kind==='ready'){const value=!!op.value;readyState.requested++;readyState.lastError='';ensureRoundContext();
-   const ut=urlTurn();if(!observed||!selected||selected.readyState!==1||!Number.isInteger(observed.turn)||(Number.isInteger(ut)&&ut!==observed.turn)||!/^\/draw\/?$/.test(globalThis.location?.pathname||'')){readyState.lastError='sin ronda de dibujo activa';publish();return false;}
+   const ut=urlTurn();if(!observed||!selected||selected.readyState!==1||!Number.isInteger(observed.turn)||(Number.isInteger(ut)&&ut!==observed.turn)||gameRoute(globalThis.location?.pathname||'').screen!=='draw'){readyState.lastError='sin ronda de dibujo activa';publish();return false;}
    const socket=selected,turn=observed.turn,prefix=observed.prefix,event=observed.packet[0],epoch=sendEpoch;
    queue=queue.catch(()=>{}).then(()=>{if(socket!==selected||socket.readyState!==1||observed?.turn!==turn||epoch!==sendEpoch){readyState.lastError='turno o conexión cambiaron antes de enviar «listo»';publish();return;}
     try{Native.prototype.send.call(socket,prefix+JSON.stringify([event,READY_CODE,value]));readyState.value=value;readyState.sent++;readyState.lastSentAt=Date.now();readyState.turn=turn;readyState.lastError='';sent++;}

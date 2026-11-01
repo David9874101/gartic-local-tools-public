@@ -40,7 +40,13 @@
   return op;}
  // Sobre: versión, secuencia estrictamente creciente y tipo conocido.
  function envelope(m,lastSeq,kinds){if(!m||typeof m!=='object'||m.v!==V||!isInt(m.seq)||m.seq<=lastSeq||!kinds.has(m.kind))throw Error('sobre no válido');return m;}
- const contract=freeze({V,plain,fromMain:freeze(fromMain),toMain,envelope,
+ // Ruta de PÁGINA de Gartic (location.pathname), nunca la URL del WebSocket. El sitio usa el i18n de Next.js: el idioma por
+ // defecto va sin prefijo (/draw) y los demás con /<idioma>/ (/es/draw, /zh-CN/draw): estructura, no lista de idiomas.
+ // kind: 'round' (dibujo o memoria), 'other' (pantalla conocida del juego: salir de ella termina la ronda) o 'unknown'
+ // (prefijo malformado o pantalla que GLT no conoce: no es ronda, pero tampoco prueba que la ronda haya terminado).
+ const GAME_SCREENS=new Set(['','book','draw','lobby','memory','mod','rank','redirecting','reply','start','waiting','write']);
+ const gameRoute=p=>{const m=/^(?:\/([a-z]{2}(?:-[a-z]{2})?))?(?:\/([a-z]*))?\/?$/i.exec(String(p||'')),screen=(m?.[2]||'').toLowerCase(),known=!!m&&GAME_SCREENS.has(screen);return {locale:m?.[1]||null,screen:known?screen:null,kind:!known?'unknown':screen==='draw'||screen==='memory'?'round':'other'};};
+ const contract=freeze({V,plain,gameRoute,fromMain:freeze(fromMain),toMain,envelope,
   EVENTS:freeze({offer:'glt-protocol:offer',hello:'glt-protocol:hello',toMain:'glt-protocol:to-main',toIso:'glt-protocol:to-iso'}),
   FROM_MAIN:freeze(new Set(['status','result','dispatch','history'])),TO_MAIN:freeze(new Set(['command','query']))});
  Object.defineProperty(window,'GLTProtocolContract',{value:contract,configurable:false,writable:false,enumerable:false});
