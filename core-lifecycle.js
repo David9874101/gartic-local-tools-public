@@ -116,12 +116,14 @@
  const Core=window.GLTCore;
  // Solo se fusiona «enabled»: el resto de la configuración del módulo se conserva.
  const persist=async(id,enabled,also)=>{const key='glt:module:'+id+':config',d=await chrome.storage.local.get(key);await chrome.storage.local.set({...also,[key]:{...(d[key]&&typeof d[key]==='object'?d[key]:{}),enabled}});};
+ // No promete que se pueda terminar el dibujo: desde una pestaña huérfana no se sabe qué llega al servidor.
+ const CONTEXT_NOTICE='GLT perdió el contexto de la extensión y algunas funciones pueden dejar de funcionar. Los trazos pendientes podrían no sincronizarse, y finalizar la ronda no garantiza que se hayan enviado todos. Recarga Gartic cuando sea seguro hacerlo.';
  const contextWatch=new AbortController();
  const manager=createManager({log:(level,mod,msg)=>Core?.log(level,mod,msg),emit:d=>Core?.events.dispatchEvent(new CustomEvent('glt:module-lifecycle',{detail:d})),persist,alive:()=>{try{return !!chrome.runtime?.id;}catch{return false;}},
-  onInvalid(){contextWatch.abort();Core?.ui.notice('context','GLT necesita reconectarse. Finaliza o guarda tu dibujo antes de recargar Gartic');Core?.events.dispatchEvent(new CustomEvent('glt:context-lost'));}});
+  onInvalid(){contextWatch.abort();Core?.ui.notice('context',CONTEXT_NOTICE);Core?.events.dispatchEvent(new CustomEvent('glt:context-lost'));}});
  // Chrome no avisa a la página de que la extensión se recargó. Se comprueba al volver a la pestaña y al usarla, sin temporizadores.
  const checkContext=()=>manager.checkContext();
  for(const type of ['pointerdown','keydown','focus','pageshow'])window.addEventListener(type,checkContext,{capture:true,passive:true,signal:contextWatch.signal});
  document.addEventListener('visibilitychange',checkContext,{signal:contextWatch.signal});
- Object.defineProperty(window,'GLTLifecycle',{value:Object.freeze({...manager,get invalidated(){return manager.invalidated;},createManager,createScope}),configurable:false,writable:false});
+ Object.defineProperty(window,'GLTLifecycle',{value:Object.freeze({...manager,get invalidated(){return manager.invalidated;},contextNotice:CONTEXT_NOTICE,createManager,createScope}),configurable:false,writable:false});
 })();
