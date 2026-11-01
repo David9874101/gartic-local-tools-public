@@ -49,7 +49,7 @@
   async function doEnable(r){setState(r,'ENABLING');r.generation++;const scope=r.enableScope=createScope();
    try{await run(r.spec.enable,context(r,scope));setState(r,'ACTIVE');}
    catch(e){const cancelled=!r.desired||scope.res.signal.aborted;await finish(r,scope);r.enableScope=null;if(cancelled)setState(r,'LOADED','activación cancelada');else fail(r,e);}}
-  async function doDisable(r,why){setState(r,'DISABLING',why);const scope=r.enableScope;r.generation++;let error=null;
+  async function doDisable(r,why){setState(r,'DISABLING',why);r.quiesced=false;const scope=r.enableScope;r.generation++;let error=null;
    try{await run(r.spec.disable,context(r,scope));}catch(e){error=e;}
    await finish(r,scope);r.enableScope=null;if(error)fail(r,error);else setState(r,'LOADED',why);}
   async function doUnload(r){setState(r,'UNLOADING');const scope=r.loadScope;let error=null;
@@ -70,10 +70,13 @@
    return r.running;}
   const api={
    define(spec){if(!spec||typeof spec.id!=='string'||!spec.id)throw Error('Módulo inválido');if(mods.has(spec.id))return api.status(spec.id);
-    mods.set(spec.id,{id:spec.id,spec,state:'UNLOADED',desired:false,unload:false,restart:false,generation:0,loadScope:null,enableScope:null,error:null,cleanupFailures:[],last:null,history:[],running:null});return api.status(spec.id);},
+    mods.set(spec.id,{id:spec.id,spec,state:'UNLOADED',desired:false,unload:false,restart:false,quiesced:false,generation:0,loadScope:null,enableScope:null,error:null,cleanupFailures:[],last:null,history:[],running:null});return api.status(spec.id);},
    // persist=true cuando lo pide el usuario; el arranque aplica lo guardado sin volver a escribirlo.
    async set(id,on,{persist:save=false}={}){const r=get(id);if(invalidated)return api.status(id);on=!!on;
-    if(r.desired!==on){r.desired=on;if(!on&&r.state==='ENABLING')r.enableScope?.abort();}
+    if(r.desired!==on){r.desired=on;if(!on&&r.state==='ENABLING')r.enableScope?.abort();
+     // Corte inmediato, sin esperar a guardar ni a la cola de operaciones. Si se anula antes de desactivar, hay que rehacer la activación.
+     if(!on&&r.state==='ACTIVE'&&r.spec.quiesce){r.quiesced=true;try{r.spec.quiesce();}catch(e){log('error',r.id,String(e?.message||e).slice(0,200));}}
+     if(on&&r.quiesced&&r.state==='ACTIVE')r.restart=true;}
     if(save)await persist(id,on);await settle(r);return api.status(id);},
    // Reinicio de un módulo: solo a petición, sin bucles automáticos. También saca del estado ERROR.
    async restart(id){const r=get(id);if(invalidated)return api.status(id);r.desired=true;r.cleanupFailures=[];

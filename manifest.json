@@ -64,7 +64,8 @@
         "Modulos/Lienzo/color-manager.js",
         "Modulos/Lienzo/native-extras.js",
         "Modulos/Lienzo/canvas-cursor.js",
-        "canvas-shortcuts.js"
+        "canvas-shortcuts.js",
+        "Modulos/Lienzo/lienzo-module.js"
       ],
       "css": [
         "style.css"

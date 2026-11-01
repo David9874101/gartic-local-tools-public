@@ -606,7 +606,7 @@
   const resetTimer=button('Reiniciar',()=>{elapsed=0;since=null;stopTicker();start.textContent='Iniciar';tick()});timerRow.append(clock,start,resetTimer);
   // Módulos gestionados por GLTLifecycle (migración progresiva: docs/architecture/MODULE_LIFECYCLE.md). Sus recursos son del
   // ámbito de enable: el intervalo y la URL del fondo se liberan solos al desactivar.
-  const managedModules=new Set(['Fondo','Cronometro']);
+  const managedModules=new Set(['Fondo','Cronometro','Lienzo']);
   window.GLTLifecycle?.define({id:'Fondo',title:'Fondo',enable(ctx){bgRes=ctx.res;ctx.res.release(()=>{bgRes=null;clearBackground()})},status:()=>({phase:bgImage?'con fondo':'sin fondo'})});
   window.GLTLifecycle?.define({id:'Cronometro',title:'Cronómetro',enable(ctx){timerRes=ctx.res;ctx.res.release(()=>{timerRes=null;ticker=null;since=null;elapsed=0;start.textContent='Iniciar';tick()})},status:()=>({phase:since?'en marcha':'detenido'})});
   const applyManaged=async(name,wanted,persist)=>{const st=await window.GLTLifecycle.set(name,wanted,{persist});moduleEnabled[name]=st.state==='ACTIVE';applyState(name);};
@@ -615,7 +615,7 @@
     ['VisorDeReferencias','▣ VISOR DE REFERENCIAS','Referencias locales, Pixiv y Pinterest.'],
     ['Fondo','▧ FONDO','Fondo personalizado del juego.'],
     ['Cronometro','◷ CRONÓMETRO','Cronómetro local.'],
-    ['Lienzo','✎ LIENZO','Atajos nativos de dibujo (sin modo inmersivo).']
+    ['Lienzo','✎ LIENZO','Dibujo GLT sobre el lienzo de Gartic y sus atajos.']
   ];
   const addonGroups=new Map();
   function registerAddonUI(name,title,description){
@@ -633,10 +633,11 @@
     toggle.addEventListener('change',async()=>{
       const wanted=toggle.checked;toggle.disabled=true;
       try{
+        // Activar vence a un «false» heredado de la antigua casilla, que por sí solo mantendría Lienzo apagado al recargar.
+        if(name==='Lienzo'&&wanted)await chrome.storage.local.set({gltNativeCanvas:true});
         if(managedModules.has(name))await applyManaged(name,wanted,true);
         else{await chrome.storage.local.set({[moduleKey(name)]:{enabled:wanted}});moduleEnabled[name]=wanted;}
         if(name==='VisorDeReferencias'&&!wanted)closeReferenceViewer();
-        if(name==='Lienzo')window.GLTCore?.events.dispatchEvent(new CustomEvent('glt:module-visibility',{detail:{name,enabled:wanted}}));
         applyState(name);
         window.GLTCore?.log('info',name,wanted?'Activado':'Desactivado');
       }catch(error){toggle.checked=!wanted;window.GLTCore?.log('error',name,error.message)}
@@ -662,8 +663,9 @@
   const canvasBody=addonGroups.get('Lienzo').body;canvasBody.id='glt-canvas-module-settings';
   const canvasHelp=document.createElement('small');canvasHelp.textContent='Configura los atajos de dibujo aquí. El engranaje superior del lienzo abre este mismo apartado.';canvasBody.append(canvasHelp);
   window.GLTCore?.events.addEventListener('glt:open-canvas-settings',()=>{panel.hidden=false;coreOptions.open=true;const target=addonGroups.get('Lienzo');target.details.open=true;target.details.scrollIntoView({block:'nearest',behavior:'smooth'});});
-  chrome.storage.local.get(moduleSpecs.map(([name])=>moduleKey(name)),data=>{
-    for(const [name] of moduleSpecs){const saved=data[moduleKey(name)];moduleEnabled[name]=saved?.enabled!==false;applyState(name);}
+  chrome.storage.local.get([...moduleSpecs.map(([name])=>moduleKey(name)),'gltNativeCanvas'],data=>{
+    // Lienzo: un «false» en cualquiera de sus dos preferencias gana (docs/architecture/MODULE_LIFECYCLE.md §13 bis).
+    for(const [name] of moduleSpecs){const saved=data[moduleKey(name)];moduleEnabled[name]=saved?.enabled!==false&&(name!=='Lienzo'||data.gltNativeCanvas!==false);applyState(name);}
     if(!moduleEnabled.VisorDeReferencias)closeReferenceViewer();
     for(const name of managedModules)applyManaged(name,moduleEnabled[name],false).catch(e=>window.GLTCore?.log('error',name,e.message));
   });

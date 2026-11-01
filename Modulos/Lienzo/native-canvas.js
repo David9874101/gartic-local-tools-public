@@ -4,7 +4,6 @@
 // Estructura nativa verificada en el bundle de Gartic (REA): button.tool.<icono> con .sel, .thickness (4/12/20/28/36),
 // .bxopacity input[type=range] 1–10, .colors .color con .sel; la entrada nativa escucha mousedown en .drawingContainer.
 (()=>{'use strict';
- const STORE='gltNativeCanvas';
  const THICKNESS=[4,12,20,28,36];
  // Grosores de GLT (px del lienzo de juego), no lineales: pasos de 0,5 px abajo y cada vez mayores arriba; incluyen los cinco
  // nativos. Mínimo 1: por debajo el trazo sale discontinuo y semitransparente (results/brush-sizes/thin-strokes.json).
@@ -29,7 +28,7 @@
   move:'<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>'};
  const svgIcon=k=>`<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 1px 0 rgba(0,0,0,.35));pointer-events:none">${SVG[k]||''}</svg>`;
 
- let state='INACTIVE',reason='',wanted=false,moduleOn=true,session=null,watch=null,scheduled=false,errors=0,readyTries=0;
+ let state='INACTIVE',reason='',moduleOn=false,session=null,watch=null,scheduled=false,errors=0,readyTries=0;
  const READY_LIMIT=40; // 40 × 250 ms: sin contexto de ronda en 10 s → ERROR y Gartic sigue con su lienzo original.
  // Funciones complementarias (native-extras.js): se montan con cada sesión y se liberan con ella.
  const features=[],actions=new Map();
@@ -279,7 +278,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   align.step=step;align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
   const s={host,surface,painter,viewport,sync,startPicker,colorSync,nativeInput,applySync,say,stepSize,setFineSize,features:[],active:cur,imports,importNative,ready,syncReady,
-   dispose(kind){disposed=true;unmountControls();ctl.abort();cancelAnimationFrame(raf);ro.disconnect();try{painter.finishActive(kind==='manual');}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;delete document.documentElement.dataset.gltCustomSize;
+   dispose(kind){disposed=true;unmountControls();ctl.abort();cancelAnimationFrame(raf);ro.disconnect();try{if(kind==='manual')cur().finishActive(true);painter.finishActive(kind==='manual');}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;delete document.documentElement.dataset.gltCustomSize;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
   s.api={host,stage,surface,preview,painter,viewport,say,get signal(){return ctl.signal;},W,H,own,applySync,addToolButton,
    // Color elegido en GLT (historial, rueda, conjuntos): pasa a ser el color activo y se refleja en el selector nativo.
@@ -306,15 +305,15 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   host.dataset.state='active';
   return s;
  }
- // Motivo del cierre: 'manual' (módulo desactivado en Core), 'round', 'exit', 'toggle' (casilla del lienzo), 'lab' o 'error'.
+ // Motivo del cierre: 'manual' (módulo desactivado en Core), 'round', 'exit', 'lab' o 'error'.
  // Solo 'manual' cancela el trazo en curso, sin enviar nada; los demás flujos terminan el trazo como siempre. Una desconexión
  // no cierra la sesión: la pausa la gestiona el Lienzo sin pasar por aquí.
  let lastEnd=null;
- function release(why,kind='exit'){if(!session)return;const s=session;session=null;lastEnd={kind,why};setState('DISPOSING',why);try{s.dispose(kind);}catch(err){console.warn('GLT Native Canvas: error al desmontar',err);}
-  setState(wanted&&moduleOn?'WAITING':'INACTIVE',why);schedule();}
+ function release(why,kind='exit'){if(!session)return;const s=session;session=null;lastEnd={kind,why};setState('DISPOSING',why);try{s.dispose(kind);}catch(err){lastEnd.error=String(err?.message||err).slice(0,160);console.warn('GLT Native Canvas: error al desmontar',err);}
+  setState(moduleOn?'WAITING':'INACTIVE',why);schedule();}
  // Transiciones: un único montaje por superficie; sin semiactivaciones (si algo falla, se desmonta y pasa a ERROR).
  function tick(){scheduled=false;
-  if(!wanted||!moduleOn){if(session)release('modo desactivado',moduleOn?'toggle':'manual');else setState('INACTIVE');return;}
+  if(!moduleOn){if(session)release('modo desactivado','manual');else setState('INACTIVE');return;}
   if(labOpen()){if(session)release('laboratorio flotante abierto','lab');setState('WAITING','laboratorio flotante abierto');return;}
   if(session)return;
   const t=surfaceTarget();if(!t){setState('WAITING','sin superficie de dibujo');return;}
@@ -332,11 +331,10 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    errors++;setState('ERROR',String(err?.message||err));if(errors<5)setTimeout(schedule,1000);}}
  function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(tick);}}
  function setWatching(on){if(on&&!watch){watch=new MutationObserver(schedule);watch.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});schedule();}
-  else if(!on&&watch){watch.disconnect();watch=null;if(session)release('modo desactivado',moduleOn?'toggle':'manual');setState('INACTIVE');}}
- function setWanted(v,persist=true){wanted=!!v;if(persist)try{chrome.storage.local.set({[STORE]:wanted});}catch{}setWatching(wanted&&moduleOn);syncToggle();if(!wanted)setState('INACTIVE');}
+  else if(!on&&watch){watch.disconnect();watch=null;if(session)release('modo desactivado','manual');setState('INACTIVE');}}
  const clickNative=sel=>{const el=[...document.querySelectorAll(sel)].find(e=>!own(e));if(!el)return false;el.click();return true;};
  // Acciones de canvas-shortcuts.js: herramientas y grosores se aplican pulsando el control nativo (un único estado).
- function execute(action){const s=session;if(!s||state!=='ACTIVE')return false;const p=s.active();
+ function execute(action){const s=session;if(!s||state!=='ACTIVE'||s.halted)return false;const p=s.active();
   const tools={brush:'.tools .tool.pen',eraser:'.tools .tool.ers',fill:'.tools .tool.fil',picker:'.tools .tool.dropper'};
   if(action==='picker')return s.startPicker();
   if(tools[action]){if(!clickNative(tools[action]))p.setTool(action);s.sync.tool=null;setTimeout(s.applySync,30);return true;}
@@ -359,7 +357,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
  function handleKey(e){const s=session;
   // Con «listo» enviado: ni deshacer ni rehacer (Z, X, Ctrl+Z, Ctrl+Y).
   if(s&&state==='ACTIVE'&&(s.ready.mine||s.ready.pending)&&[90,88,89].includes(e.keyCode)){s.say('Estás listo: pulsa «Editar (GLT)» para seguir dibujando',2500);return true;}
-  if(!s||state!=='ACTIVE'||e.ctrlKey||e.metaKey||e.altKey)return false;
+  if(!s||state!=='ACTIVE'||s.halted||e.ctrlKey||e.metaKey||e.altKey)return false;
   const k=e.keyCode;
   if(k===90){s.active().undo();return true;}          // Z: deshacer nativo
   if(k===88){s.active().redo();return true;}          // X: rehacer nativo
@@ -368,27 +366,26 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   if(k===189||k===109){s.viewport.zoomAt(.8,cx,cy);return true;}   // -
   if(k===48||k===96){s.viewport.reset();return true;}               // 0
   return false;}
- // Control discreto en la sección de ajustes del lienzo del Core.
- let toggle=null;function syncToggle(){if(toggle)toggle.checked=wanted;}
- function mountToggle(){const h=document.getElementById('glt-canvas-module-settings');if(!h||!moduleOn||h.querySelector('#glt-native-canvas-toggle'))return;
-  const label=document.createElement('label');label.id='glt-native-canvas-toggle-row';toggle=document.createElement('input');toggle.type='checkbox';toggle.id='glt-native-canvas-toggle';toggle.checked=wanted;
-  toggle.addEventListener('change',()=>setWanted(toggle.checked));const st=document.createElement('small');st.id='glt-native-canvas-status';st.style.marginLeft='6px';st.style.opacity='.8';
-  label.append(toggle,' GLT Native Canvas (dibujar en el lienzo original)',st);h.append(label);showState();}
- // Estado visible junto al interruptor: si GLT no se activa, se sabe (y Gartic conserva su lienzo).
- const STATE_TEXT={INACTIVE:'',WAITING:'· esperando una ronda de dibujo',READY:'· preparando la ronda…',ACTIVE:'· activo',ERROR:'· sin activar',DISPOSING:''};
+ // Estado visible en la sección de ajustes del lienzo: si GLT no se activa, se sabe (y Gartic conserva su lienzo).
+ function mountStatus(){const h=document.getElementById('glt-canvas-module-settings');if(!h||!moduleOn||h.querySelector('#glt-native-canvas-status'))return;
+  const st=document.createElement('small');st.id='glt-native-canvas-status';st.style.display='block';st.style.opacity='.8';h.append(st);showState();}
+ const STATE_TEXT={INACTIVE:'',WAITING:'Esperando una ronda de dibujo',READY:'Preparando la ronda…',ACTIVE:'Activo en esta ronda',ERROR:'Sin activar',DISPOSING:''};
  function showState(){const el=document.getElementById('glt-native-canvas-status');if(!el)return;el.textContent=STATE_TEXT[state]+(state==='ERROR'&&reason?': '+reason:'');el.title=reason||'';}
- const settingsObserver=new MutationObserver(mountToggle);
- function setModule(on){moduleOn=on;if(on){settingsObserver.observe(document.documentElement,{childList:true,subtree:true});mountToggle();setWatching(wanted);}
-  else{settingsObserver.disconnect();setWatching(false);document.getElementById('glt-native-canvas-toggle-row')?.remove();toggle=null;}}
+ const settingsObserver=new MutationObserver(mountStatus);
+ // Quien decide es el interruptor de Core a través de lienzo-module.js: sin esa orden, el lienzo no vigila nada.
+ function setModule(on){moduleOn=on;if(on){settingsObserver.observe(document.documentElement,{childList:true,subtree:true});mountStatus();setWatching(true);}
+  else{settingsObserver.disconnect();setWatching(false);document.getElementById('glt-native-canvas-status')?.remove();}}
  window.GLTCore?.events.addEventListener('glt:module-visibility',e=>{if(e.detail?.name==='Lienzo')setModule(e.detail.enabled!==false);});
- try{chrome.storage.local.get([STORE,'glt:module:Lienzo:config'],d=>{if(d?.['glt:module:Lienzo:config']?.enabled===false)setModule(false);setWanted(d?.[STORE]===true,false);});}catch{}
- setModule(true);
  const rect=el=>{if(!el)return null;const r=el.getBoundingClientRect();return {x:+r.left.toFixed(1),y:+r.top.toFixed(1),w:+r.width.toFixed(1),h:+r.height.toFixed(1)};};
- window.GLTNativeCanvas=Object.freeze({get active(){return state==='ACTIVE'},get mounted(){return !!session},get state(){return state},setEnabled:v=>setWanted(v),release:()=>release('laboratorio abierto','lab'),get reason(){return reason},get lastEnd(){return lastEnd},execute,handleKey,yieldsToNative,
+ window.GLTNativeCanvas=Object.freeze({get active(){return state==='ACTIVE'},get mounted(){return !!session},get state(){return state},release:()=>release('laboratorio abierto','lab'),
+  // Riesgo de desactivar ahora, para el aviso de Core. Un estado de transición no se da por seguro.
+  guard(){const s=session;if(!s)return state==='INACTIVE'||state==='WAITING'?'none':'unknown';if(state!=='ACTIVE')return 'unknown';return s.active().active!==null?'stroke':'round';},
+  // Primer paso de una desactivación confirmada: bloquea la entrada de la sesión; el resto lo hace el cierre con motivo 'manual'.
+  halt(){const s=session;if(!s)return;s.halted=true;s.host.style.pointerEvents='none';},get reason(){return reason},get lastEnd(){return lastEnd},execute,handleKey,yieldsToNative,
   registerFeature(f){if(!f||typeof f.mount!=='function'||features.includes(f))return false;features.push(f);if(session)mountFeature(session,f);return true;},
   registerAction(name,fn){if(typeof fn!=='function')return ()=>{};actions.set(name,fn);return ()=>{if(actions.get(name)===fn)actions.delete(name);};},
   remountFeatures(){if(!session)return;for(const off of session.features.splice(0))try{off();}catch{}for(const f of features)mountFeature(session,f);},
-  diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {state,reason,wanted,moduleOn,errors,trace:trace.slice(),imports:session?{...session.imports}:null,controlsRemounts:session?.controlsRemounts??0,
+  diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {state,reason,moduleOn,errors,trace:trace.slice(),imports:session?{...session.imports}:null,controlsRemounts:session?.controlsRemounts??0,
    colorSync:session?{...session.colorSync,native:session.nativeInput()?.value?.toUpperCase()??null,custom:document.documentElement.dataset.gltCustomColor||null}:null,
    surface:session?[session.surface.width,session.surface.height]:null,tool:p?.tool??null,shape:p?.tool==='shape'?p.shapeKind:null,brushSize:p?.size??null,opacity:p?.opacity??null,color:p?.color??null,
    view:session?{zoom:session.viewport.percent,rotation:session.viewport.rotation}:null,
