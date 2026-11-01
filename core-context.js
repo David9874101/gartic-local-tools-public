@@ -23,7 +23,7 @@
   const free=FREE.split(',').flatMap(x=>[x,x+' *']).join(','),style=document.createElement('style');style.id='glt-context-style';
   style.textContent=`:is(${AREAS}) :is(${CONTROLS}):not(${free}){opacity:.45;cursor:not-allowed}:is(${AREAS}) :is(input,select,textarea,button):not(${free}){pointer-events:none}.glt-context-banner{margin:6px 0;padding:6px 8px;border:1px dashed var(--glt-accent,#f1b945);border-radius:7px;font-size:12px;color:var(--glt-text,#fff9ed)}.glt-cm-panel .glt-cm-foot::after{content:'Bloqueado: recarga Gartic para cambiar conjuntos. Lo que elijas para dibujar no se guardará.';display:block;font-size:11px;color:var(--glt-muted,#e1d5f5)}`;
   document.head.append(style);
-  for(const host of document.querySelectorAll('.glt-core-options,.glt-viewer-settings')){const b=document.createElement('p');b.className='glt-context-banner';b.setAttribute('role','status');b.textContent='Ajustes bloqueados: no se pueden guardar. Recarga Gartic cuando sea seguro para volver a usarlos.';host.querySelector(':scope>summary')?.after(b)||host.prepend(b);}
+  for(const host of document.querySelectorAll('.glt-core-options,.glt-viewer-settings')){const b=document.createElement('p');b.className='glt-context-banner';b.setAttribute('role','status');b.textContent='Ajustes bloqueados: no se pueden guardar. Recarga Gartic cuando sea seguro para volver a usarlos.';const head=host.querySelector(':scope>summary');if(head)head.after(b);else host.prepend(b);}
  };
  Core.events.addEventListener('glt:context-lost',lock);
  // Un archivo elegido o un cambio pueden llegar sin puntero ni teclado: por eso se comprueba aquí también. Fuera de las superficies no

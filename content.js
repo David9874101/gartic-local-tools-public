@@ -22,7 +22,7 @@
   heading('Visor de referencias');
   const refHelp=document.createElement('small');refHelp.textContent='Offline para tus imágenes. Pinterest muestra miniaturas; HD opcional con caché temporal en memoria.';panel.append(refHelp);
   const pickRow=block();const file=document.createElement('input');file.type='file';file.multiple=true;file.accept='image/png,image/jpeg,image/webp,image/gif';pickRow.append(file);
-  const openViewerBtn=button('Abrir visor',()=>showViewer());panel.append(openViewerBtn);
+  const openViewerBtn=button('Abrir visor',()=>showViewer());openViewerBtn.dataset.gltLocal='';panel.append(openViewerBtn);
   // Core: global controls live in the ✎ Local launcher panel, not source settings.
   const coreOptions=document.createElement('details');coreOptions.className=NS+'core-options';
   const coreSummary=document.createElement('summary');coreSummary.textContent='⚙ Configuración global';
@@ -595,12 +595,12 @@
   let touchDistance=0;stage.addEventListener('touchstart',e=>{if(e.touches.length===2)touchDistance=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY)},{passive:true});
   stage.addEventListener('touchmove',e=>{if(e.touches.length!==2||!touchDistance)return;e.preventDefault();const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);setZoom(zoom*d/touchDistance);touchDistance=d},{passive:false});
   refreshLocal().catch(()=>status('No se pudo abrir la biblioteca offline.'));
-  heading('Fondo local');const brow=block();const bgfile=document.createElement('input');bgfile.type='file';bgfile.accept='image/png,image/jpeg,image/webp';brow.append(bgfile);
+  heading('Fondo local');const brow=block();brow.dataset.gltLocal='';const bgfile=document.createElement('input');bgfile.type='file';bgfile.accept='image/png,image/jpeg,image/webp';brow.append(bgfile);
   const clearBackground=()=>{bgImage?.revoke();bgImage=null;bgLayer.style.backgroundImage='none';bgfile.value=''};
   const reset=button('Quitar fondo',()=>{clearBackground();status('Fondo quitado')});brow.append(reset);
   const bgLayer=document.createElement('div');bgLayer.id=NS+'background';let bgRes=null,bgImage=null;
   bgfile.addEventListener('change',()=>{if(!bgRes)return;const f=bgfile.files?.[0];if(!f)return;if(!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>20*1024*1024){status('Fondo inválido (máximo 20 MB)');return}bgImage?.revoke();bgImage=bgRes.objectUrl(f);bgLayer.style.backgroundImage=`url("${bgImage.url}")`;status('Fondo local aplicado')});
-  heading('Cronómetro');const timerRow=block();const clock=document.createElement('span');clock.id=NS+'clock';clock.textContent='00:00';let since=null,elapsed=0,timerRes=null,ticker=null;const stopTicker=()=>{ticker?.clear();ticker=null};
+  heading('Cronómetro');const timerRow=block();timerRow.dataset.gltLocal='';const clock=document.createElement('span');clock.id=NS+'clock';clock.textContent='00:00';let since=null,elapsed=0,timerRes=null,ticker=null;const stopTicker=()=>{ticker?.clear();ticker=null};
   function tick(){const t=elapsed+(since?Date.now()-since:0);const sec=Math.floor(t/1000);clock.textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')}
   const start=button('Iniciar',()=>{if(!timerRes)return;if(since){elapsed+=Date.now()-since;since=null;stopTicker();start.textContent='Reanudar'}else{since=Date.now();ticker=timerRes.interval(tick,250);start.textContent='Pausar'}tick()});
   const resetTimer=button('Reiniciar',()=>{elapsed=0;since=null;stopTicker();start.textContent='Iniciar';tick()});timerRow.append(clock,start,resetTimer);
@@ -789,6 +789,8 @@
     positions[activeMove.key]={x:r.left/Math.max(1,innerWidth),y:r.top/Math.max(1,innerHeight)};
     chrome.storage.local.set({gltGlobalPositions:{...positions}});activeMove=null;
   }
+  // Lo movido se queda en la pantalla hasta recargar: no se puede guardar.
+  window.GLTCore?.events.addEventListener('glt:context-lost',()=>{activeMove=null;moveMode=false;moveButton.textContent='Mover todos los controles';highlightMovable();});
   document.addEventListener('pointerup',finishMove,true);document.addEventListener('pointercancel',finishMove,true);
   window.addEventListener('resize',()=>{for(const key of Object.keys(positions))restorePosition(key)});
   // El engranaje del lienzo se crea por otro módulo después del contenido.
