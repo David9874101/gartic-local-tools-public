@@ -357,8 +357,8 @@ html[data-glt-lienzo="on"]:not([data-glt-native-canvas]) .drawingContainer:not(.
 #glt-root .glt-guard-actions{display:flex;justify-content:flex-end;gap:8px}
 #glt-root .glt-guard-actions button{padding:6px 10px;border:1px solid var(--glt-edge);border-radius:6px;background:var(--glt-bar);color:var(--glt-text);cursor:pointer}
 #glt-root .glt-guard-actions #glt-guard-cancel{background:var(--glt-accent);color:var(--glt-accent-text)}
-/* Avisos de Core: no bloquean la página; solo el botón de cerrar recibe la entrada. */
-#glt-notices{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483600;display:flex;flex-direction:column;gap:6px;width:max-content;max-width:min(92vw,560px);pointer-events:none;font:600 13px/1.35 system-ui,sans-serif;}
+/* Avisos de Core: bajo la barra de registros y por encima de cualquier ventana de GLT. No bloquean la página: solo el botón de cerrar recibe la entrada. */
+#glt-notices{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:2147483640;display:flex;flex-direction:column;gap:6px;width:max-content;max-width:min(92vw,560px);pointer-events:none;font:600 13px/1.35 system-ui,sans-serif;}
 #glt-notices .glt-notice{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 13px;background:var(--glt-bg,#352b60);color:var(--glt-text,#fff9ed);border:2px solid var(--glt-accent,#f1b945);border-radius:9px;box-shadow:0 6px 18px #0007;}
 #glt-notices .glt-notice-error{border-color:var(--glt-edge,#9b83cc);border-style:dashed;}
 #glt-notices .glt-notice button{pointer-events:auto;flex:none;width:24px;height:24px;padding:0;background:var(--glt-surface,#47376f);color:var(--glt-text,#fff9ed);border:1px solid var(--glt-edge,#9b83cc);border-radius:6px;cursor:pointer;}
