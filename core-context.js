@@ -8,7 +8,7 @@
  // ajustes y búsquedas del visor, y conjuntos de colores.
  const AREAS='.glt-core-options,.glt-viewer-settings,.glt-pin-search-top,.glt-cm-panel';
  // Excepciones, todas sin persistencia y sin depender de la extensión:
- // - [data-glt-local]: cronómetro, fondo (URL en memoria que no se guarda) y abrir el visor (solo muestra lo ya cargado).
+ // - [data-glt-local]: cronómetro, fondo (URL en memoria que no se guarda), abrir el visor (solo muestra lo ya cargado) y ver los registros.
  // - .glt-cm-head, .glt-cm-scroll, .glt-cm-sets: cerrar y mover el panel, y elegir color para seguir dibujando. El conjunto elegido
  //   no se guardará, pero sin él el panel dejaría de servir para dibujar.
  const FREE='[data-glt-local],.glt-cm-head,.glt-cm-scroll,.glt-cm-sets';

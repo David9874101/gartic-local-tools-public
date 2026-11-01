@@ -730,7 +730,7 @@
     logLines.scrollTop=logLines.scrollHeight;
   }
   const logsBtn=button('▣ Ver historial de logs',()=>{logConsole.classList.toggle(NS+'log-expanded')});
-  logsBtn.className=NS+'logs-toggle';coreOptions.prepend(logsBtn);
+  logsBtn.className=NS+'logs-toggle';logsBtn.dataset.gltLocal='';coreOptions.prepend(logsBtn);
   const note=document.createElement('small');note.textContent='Sin telemetría propia. Los logs se conservan solo durante esta sesión.';panel.append(note);
   root.append(launch,panel,viewer,bgLayer,logConsole);document.documentElement.append(root);
 
