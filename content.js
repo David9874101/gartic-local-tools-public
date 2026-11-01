@@ -596,13 +596,20 @@
   stage.addEventListener('touchmove',e=>{if(e.touches.length!==2||!touchDistance)return;e.preventDefault();const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);setZoom(zoom*d/touchDistance);touchDistance=d},{passive:false});
   refreshLocal().catch(()=>status('No se pudo abrir la biblioteca offline.'));
   heading('Fondo local');const brow=block();const bgfile=document.createElement('input');bgfile.type='file';bgfile.accept='image/png,image/jpeg,image/webp';brow.append(bgfile);
-  const reset=button('Quitar fondo',()=>{if(bgUrl)URL.revokeObjectURL(bgUrl);bgUrl=null;bgLayer.style.backgroundImage='none';bgfile.value='';status('Fondo quitado')});brow.append(reset);
-  const bgLayer=document.createElement('div');bgLayer.id=NS+'background';let bgUrl=null;
-  bgfile.addEventListener('change',()=>{if(!moduleEnabled.Fondo)return;const f=bgfile.files?.[0];if(!f)return;if(!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>20*1024*1024){status('Fondo inválido (máximo 20 MB)');return}if(bgUrl)URL.revokeObjectURL(bgUrl);bgUrl=URL.createObjectURL(f);bgLayer.style.backgroundImage=`url("${bgUrl}")`;status('Fondo local aplicado')});
-  heading('Cronómetro');const timerRow=block();const clock=document.createElement('span');clock.id=NS+'clock';clock.textContent='00:00';let since=null,elapsed=0,interval=null;
+  const clearBackground=()=>{bgImage?.revoke();bgImage=null;bgLayer.style.backgroundImage='none';bgfile.value=''};
+  const reset=button('Quitar fondo',()=>{clearBackground();status('Fondo quitado')});brow.append(reset);
+  const bgLayer=document.createElement('div');bgLayer.id=NS+'background';let bgRes=null,bgImage=null;
+  bgfile.addEventListener('change',()=>{if(!bgRes)return;const f=bgfile.files?.[0];if(!f)return;if(!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>20*1024*1024){status('Fondo inválido (máximo 20 MB)');return}bgImage?.revoke();bgImage=bgRes.objectUrl(f);bgLayer.style.backgroundImage=`url("${bgImage.url}")`;status('Fondo local aplicado')});
+  heading('Cronómetro');const timerRow=block();const clock=document.createElement('span');clock.id=NS+'clock';clock.textContent='00:00';let since=null,elapsed=0,timerRes=null,ticker=null;const stopTicker=()=>{ticker?.clear();ticker=null};
   function tick(){const t=elapsed+(since?Date.now()-since:0);const sec=Math.floor(t/1000);clock.textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')}
-  const start=button('Iniciar',()=>{if(!moduleEnabled.Cronometro)return;if(since){elapsed+=Date.now()-since;since=null;clearInterval(interval);interval=null;start.textContent='Reanudar'}else{since=Date.now();interval=setInterval(tick,250);start.textContent='Pausar'}tick()});
-  const resetTimer=button('Reiniciar',()=>{elapsed=0;since=null;clearInterval(interval);interval=null;start.textContent='Iniciar';tick()});timerRow.append(clock,start,resetTimer);
+  const start=button('Iniciar',()=>{if(!timerRes)return;if(since){elapsed+=Date.now()-since;since=null;stopTicker();start.textContent='Reanudar'}else{since=Date.now();ticker=timerRes.interval(tick,250);start.textContent='Pausar'}tick()});
+  const resetTimer=button('Reiniciar',()=>{elapsed=0;since=null;stopTicker();start.textContent='Iniciar';tick()});timerRow.append(clock,start,resetTimer);
+  // Módulos gestionados por GLTLifecycle (migración progresiva: docs/architecture/MODULE_LIFECYCLE.md). Sus recursos son del
+  // ámbito de enable: el intervalo y la URL del fondo se liberan solos al desactivar.
+  const managedModules=new Set(['Fondo','Cronometro']);
+  window.GLTLifecycle?.define({id:'Fondo',title:'Fondo',enable(ctx){bgRes=ctx.res;ctx.res.release(()=>{bgRes=null;clearBackground()})},status:()=>({phase:bgImage?'con fondo':'sin fondo'})});
+  window.GLTLifecycle?.define({id:'Cronometro',title:'Cronómetro',enable(ctx){timerRes=ctx.res;ctx.res.release(()=>{timerRes=null;ticker=null;since=null;elapsed=0;start.textContent='Iniciar';tick()})},status:()=>({phase:since?'en marcha':'detenido'})});
+  const applyManaged=async(name,wanted,persist)=>{const st=await window.GLTLifecycle.set(name,wanted,{persist});moduleEnabled[name]=st.state==='ACTIVE';applyState(name);};
   // v4.0.2: cada módulo posee interruptor y panel independientes en el Core.
   const moduleSpecs=[
     ['VisorDeReferencias','▣ VISOR DE REFERENCIAS','Referencias locales, Pixiv y Pinterest.'],
@@ -626,11 +633,9 @@
     toggle.addEventListener('change',async()=>{
       const wanted=toggle.checked;toggle.disabled=true;
       try{
-        await chrome.storage.local.set({[moduleKey(name)]:{enabled:wanted}});
-        moduleEnabled[name]=wanted;
+        if(managedModules.has(name))await applyManaged(name,wanted,true);
+        else{await chrome.storage.local.set({[moduleKey(name)]:{enabled:wanted}});moduleEnabled[name]=wanted;}
         if(name==='VisorDeReferencias'&&!wanted)closeReferenceViewer();
-        if(name==='Cronometro'&&!wanted){clearInterval(interval);interval=null;since=null;elapsed=0;tick();start.textContent='Iniciar';}
-        if(name==='Fondo'&&!wanted){bgLayer.style.backgroundImage='none';}
         if(name==='Lienzo')window.GLTCore?.events.dispatchEvent(new CustomEvent('glt:module-visibility',{detail:{name,enabled:wanted}}));
         applyState(name);
         window.GLTCore?.log('info',name,wanted?'Activado':'Desactivado');
@@ -660,6 +665,7 @@
   chrome.storage.local.get(moduleSpecs.map(([name])=>moduleKey(name)),data=>{
     for(const [name] of moduleSpecs){const saved=data[moduleKey(name)];moduleEnabled[name]=saved?.enabled!==false;applyState(name);}
     if(!moduleEnabled.VisorDeReferencias)closeReferenceViewer();
+    for(const name of managedModules)applyManaged(name,moduleEnabled[name],false).catch(e=>window.GLTCore?.log('error',name,e.message));
   });
   for(const titleText of ['Visor de referencias','Fondo local','Cronómetro']){
     const headingNode=[...panel.querySelectorAll('h3')].find(h=>h.textContent===titleText);
