@@ -2,6 +2,13 @@
 
 Formato: una sección por versión publicada. Las versiones de prueba anteriores a 4.6.24 se documentan en [docs/changelog/](docs/changelog/README.md) (`CAMBIOS_*`, `NOVEDADES_*`, `NOTAS_*`, …).
 
+## 4.7.0 Beta 3.1 (local, sin publicar)
+Corrección sobre la Beta 3 `5d1bb0a`.
+
+**Lienzo**
+- Funciona en las rutas con idioma de Gartic, como `/es/draw`. Antes montaba y se soltaba sin parar, porque solo reconocía `/draw`.
+- Detector de rutas de página con tres estados: ronda, otra pantalla del juego o desconocida. Una ruta desconocida ya no termina una sesión activa.
+
 ## 4.7.0 Beta 3 (local, sin publicar)
 Segunda ronda de correcciones tras las pruebas reales de la Beta 2, en `integration/glt-4.7.0-beta3` sobre la Beta 2 `5d559fd`.
 
