@@ -607,8 +607,8 @@
   // Módulos gestionados por GLTLifecycle (migración progresiva: docs/architecture/MODULE_LIFECYCLE.md). Sus recursos son del
   // ámbito de enable: el intervalo y la URL del fondo se liberan solos al desactivar.
   const managedModules=new Set(['Fondo','Cronometro','Lienzo']);
-  window.GLTLifecycle?.define({id:'Fondo',title:'Fondo',enable(ctx){bgRes=ctx.res;ctx.res.release(()=>{bgRes=null;clearBackground()})},status:()=>({phase:bgImage?'con fondo':'sin fondo'})});
-  window.GLTLifecycle?.define({id:'Cronometro',title:'Cronómetro',enable(ctx){timerRes=ctx.res;ctx.res.release(()=>{timerRes=null;ticker=null;since=null;elapsed=0;start.textContent='Iniciar';tick()})},status:()=>({phase:since?'en marcha':'detenido'})});
+  window.GLTLifecycle?.define({id:'Fondo',title:'Fondo',contextLost:'keep',enable(ctx){bgRes=ctx.res;ctx.res.release(()=>{bgRes=null;clearBackground()})},status:()=>({phase:bgImage?'con fondo':'sin fondo'})});
+  window.GLTLifecycle?.define({id:'Cronometro',title:'Cronómetro',contextLost:'keep',enable(ctx){timerRes=ctx.res;ctx.res.release(()=>{timerRes=null;ticker=null;since=null;elapsed=0;start.textContent='Iniciar';tick()})},status:()=>({phase:since?'en marcha':'detenido'})});
   const moduleTitle=name=>moduleSpecs.find(x=>x[0]===name)[1].replace(/^\W+/,'').toLowerCase().replace(/^./,c=>c.toUpperCase());
   // El aviso cuenta lo que ha pasado de verdad; se retira en cuanto un cambio del mismo módulo sale bien.
   const moduleNotice=(name,text)=>window.GLTCore?.ui.notice('module:'+name,text,{level:'error'});
@@ -657,6 +657,7 @@
     details.append(summary,info,body);coreOptions.append(details);
     addonGroups.set(name,{details,toggle,body,caption});
     toggle.addEventListener('change',async()=>{
+      if(window.GLTLifecycle?.checkContext()||window.GLTLifecycle?.invalidated){applyState(name);return;}
       if(guardPending.has(name)){toggle.checked=true;return;}
       const wanted=toggle.checked;toggle.disabled=true;
       if(!wanted&&managedModules.has(name)){toggle.checked=true;guardPending.add(name);
@@ -669,18 +670,22 @@
         applyState(name);
         if(moduleEnabled[name]===wanted)window.GLTCore?.log('info',name,wanted?'Activado':'Desactivado');
       }catch(error){toggle.checked=!wanted;window.GLTCore?.log('error',name,error.message);moduleNotice(name,`No se pudo guardar el cambio de ${moduleTitle(name)}. Sigue ${moduleEnabled[name]?'activado':'desactivado'}; puedes intentarlo de nuevo.`);}
-      toggle.disabled=false;
+      applyState(name);toggle.disabled=!!window.GLTLifecycle?.invalidated;
     });
     return body;
   }
   function applyState(name){
     const item=addonGroups.get(name);if(!item)return;
     const on=moduleEnabled[name];item.toggle.checked=on;
-    item.body.hidden=!on;item.caption.textContent=moduleFailed[name]?'Error':on?'Activado':'Desactivado';item.details.classList.toggle('glt-module-disabled',!on);
+    const stale=!!window.GLTLifecycle?.invalidated;if(stale)item.toggle.disabled=true;
+    item.body.hidden=!on;item.caption.textContent=stale?'Recarga pendiente':moduleFailed[name]?'Error':on?'Activado':'Desactivado';item.details.classList.toggle('glt-module-disabled',!on);
     if(name==='VisorDeReferencias')openViewerBtn.disabled=!on;
     if(name==='Fondo')bgLayer.hidden=!on;
   }
   for(const [name,title,description] of moduleSpecs)registerAddonUI(name,title,description);
+  // Con el contexto invalidado ningún interruptor puede guardar, y un módulo puede terminar por su cuenta: la interfaz lo refleja.
+  window.GLTCore?.events.addEventListener('glt:context-lost',()=>{for(const [name] of moduleSpecs)applyState(name);});
+  window.GLTCore?.events.addEventListener('glt:module-lifecycle',e=>{const {id,state}=e.detail||{};if(window.GLTLifecycle?.invalidated&&managedModules.has(id)&&state!=='DISABLING'){moduleEnabled[id]=state==='ACTIVE';applyState(id);}});
   const refAddon=addonGroups.get('VisorDeReferencias').body;
   refAddon.append(globalSection,shortcutSection);
   const refControls=document.createElement('div');refControls.className=NS+'row';

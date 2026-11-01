@@ -7,6 +7,8 @@
  L.define({id:'Lienzo',title:'Lienzo',
   // Activar vence a un «false» heredado de la antigua casilla, que por sí solo mantendría Lienzo apagado al recargar.
   alsoSave:on=>on?{gltNativeCanvas:true}:null,
+  // Con la extensión recargada, el dibujo en curso no se corta: Lienzo termina con la ronda y no vuelve a montarse.
+  contextLost:'drain',drain:done=>NC.drain(done),
   enable(){show(true);},
   // Antes de liberar nada: primero la entrada, después la transmisión.
   quiesce(){NC.halt();window.GLTCanvasProxy?.setMirrorEnabled?.(false);},

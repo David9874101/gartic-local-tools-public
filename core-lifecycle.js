@@ -34,7 +34,7 @@
     for(const it of [...items].reverse()){items.delete(it);try{await it.undo();}catch(e){failures.push(it.kind+': '+String(e?.message||e).slice(0,120));}}
     return failures;}};
  }
- function createManager({log=()=>{},emit=()=>{},persist=async()=>{},alive=()=>true,now=()=>Date.now(),stepMs=STEP_MS}={}){
+ function createManager({log=()=>{},emit=()=>{},persist=async()=>{},alive=()=>true,onInvalid=()=>{},now=()=>Date.now(),stepMs=STEP_MS}={}){
   const mods=new Map();let invalidated=null;
   const get=id=>{const r=mods.get(id);if(!r)throw Error('Módulo no definido: '+id);return r;};
   function setState(r,state,why=''){const from=r.state;r.state=state;const t={at:now(),from,to:state,why:String(why).slice(0,160)};r.last=t;r.history.push(t);if(r.history.length>HISTORY)r.history.shift();
@@ -72,7 +72,7 @@
    define(spec){if(!spec||typeof spec.id!=='string'||!spec.id)throw Error('Módulo inválido');if(mods.has(spec.id))return api.status(spec.id);
     mods.set(spec.id,{id:spec.id,spec,state:'UNLOADED',desired:false,unload:false,restart:false,quiesced:false,saved:undefined,ticket:0,generation:0,loadScope:null,enableScope:null,error:null,cleanupFailures:[],last:null,history:[],running:null});return api.status(spec.id);},
    // persist=true cuando lo pide el usuario; el arranque aplica lo guardado sin volver a escribirlo.
-   async set(id,on,{persist:save=false}={}){const r=get(id);if(invalidated)return api.status(id);on=!!on;
+   async set(id,on,{persist:save=false}={}){const r=get(id);api.checkContext();if(invalidated)return api.status(id);on=!!on;
     const ticket=++r.ticket;let saveFailed=false;
     if(r.desired!==on){r.desired=on;if(!on&&r.state==='ENABLING')r.enableScope?.abort();
      // Corte inmediato, sin esperar a guardar ni a la cola de operaciones. Si se anula antes de desactivar, hay que rehacer la activación.
@@ -82,16 +82,23 @@
     // Si no se puede guardar, el módulo vuelve a lo guardado: interruptor, módulo y configuración deben decir lo mismo.
     // Con varios cambios seguidos, revierte solo el último; el corte de quiesce() se deshace con un reinicio del módulo.
     else try{await persist(id,on,r.spec.alsoSave?.(on));r.saved=on;}catch(e){saveFailed=true;log('warn',r.id,'No se pudo guardar el cambio: '+String(e?.message||e).slice(0,120));
-     if(ticket===r.ticket){r.desired=r.saved??!on;if(r.desired&&r.quiesced&&r.state==='ACTIVE')r.restart=true;}}
+     // Si el contexto murió justo ahora, ya no se reactiva nada: lo cortado termina de desactivarse.
+     if(api.checkContext()||invalidated){if(on)r.desired=false;}
+     else if(ticket===r.ticket){r.desired=r.saved??!on;if(r.desired&&r.quiesced&&r.state==='ACTIVE')r.restart=true;}}
     // Volver a activar a petición del usuario también saca del estado ERROR.
     if(save&&!saveFailed&&on&&r.state==='ERROR'){r.error=null;r.cleanupFailures=[];setState(r,r.loadScope?'LOADED':'UNLOADED','reintento');}
     await settle(r);return {...api.status(id),saveFailed};},
    // Reinicio de un módulo: solo a petición, sin bucles automáticos. También saca del estado ERROR.
-   async restart(id){const r=get(id);if(invalidated)return api.status(id);r.desired=true;r.cleanupFailures=[];
+   async restart(id){const r=get(id);api.checkContext();if(invalidated)return api.status(id);r.desired=true;r.cleanupFailures=[];
     if(r.state==='ERROR'){r.error=null;setState(r,r.loadScope?'LOADED':'UNLOADED','reintento');}else r.restart=true;await settle(r);return api.status(id);},
    async unload(id){const r=get(id);r.desired=false;r.unload=true;await settle(r);return api.status(id);},
-   // Extensión recargada: esta página ya no puede hablar con la extensión. Los módulos se detienen sin escribir nada.
-   checkContext(){if(invalidated||alive())return false;invalidated='contexto de la extensión invalidado';log('warn','Core','Extensión recargada: recarga la página de Gartic');for(const r of mods.values()){r.desired=false;settle(r);}return true;},
+   // Extensión recargada: esta página ya no puede hablar con la extensión. Nada vuelve a activarse ni se escribe, y cada
+   // módulo decide con contextLost cómo termina: 'stop' (por defecto) al momento, 'drain' al acabar lo que tenga en curso
+   // y 'keep' si no depende de la extensión, hasta que se recargue la página.
+   checkContext(){if(invalidated||alive())return false;invalidated='contexto de la extensión invalidado';log('warn','Core','Extensión recargada: hace falta recargar la página de Gartic');
+    for(const r of mods.values()){const how=r.spec.contextLost||'stop',stop=()=>{r.desired=false;settle(r);};if(how==='keep')continue;
+     if(how==='drain'&&r.state==='ACTIVE'&&r.spec.drain){try{r.spec.drain(stop);}catch(e){log('error',r.id,String(e?.message||e).slice(0,200));stop();}}else stop();}
+    try{onInvalid();}catch{}return true;},
    get invalidated(){return invalidated;},
    whenIdle:async id=>{await get(id).running;},
    // Riesgo de desactivar ahora, declarado por el módulo: none, round, stroke o unknown. Core solo lo muestra; si no se puede saber, no se supone seguro.
@@ -108,6 +115,12 @@
  const Core=window.GLTCore;
  // Solo se fusiona «enabled»: el resto de la configuración del módulo se conserva.
  const persist=async(id,enabled,also)=>{const key='glt:module:'+id+':config',d=await chrome.storage.local.get(key);await chrome.storage.local.set({...also,[key]:{...(d[key]&&typeof d[key]==='object'?d[key]:{}),enabled}});};
- const manager=createManager({log:(level,mod,msg)=>Core?.log(level,mod,msg),emit:d=>Core?.events.dispatchEvent(new CustomEvent('glt:module-lifecycle',{detail:d})),persist,alive:()=>{try{return !!chrome.runtime?.id;}catch{return false;}}});
+ const contextWatch=new AbortController();
+ const manager=createManager({log:(level,mod,msg)=>Core?.log(level,mod,msg),emit:d=>Core?.events.dispatchEvent(new CustomEvent('glt:module-lifecycle',{detail:d})),persist,alive:()=>{try{return !!chrome.runtime?.id;}catch{return false;}},
+  onInvalid(){contextWatch.abort();Core?.ui.notice('context','GLT necesita reconectarse. Finaliza o guarda tu dibujo antes de recargar Gartic');Core?.events.dispatchEvent(new CustomEvent('glt:context-lost'));}});
+ // Chrome no avisa a la página de que la extensión se recargó. Se comprueba al volver a la pestaña y al usarla, sin temporizadores.
+ const checkContext=()=>manager.checkContext();
+ for(const type of ['pointerdown','keydown','focus','pageshow'])window.addEventListener(type,checkContext,{capture:true,passive:true,signal:contextWatch.signal});
+ document.addEventListener('visibilitychange',checkContext,{signal:contextWatch.signal});
  Object.defineProperty(window,'GLTLifecycle',{value:Object.freeze({...manager,get invalidated(){return manager.invalidated;},createManager,createScope}),configurable:false,writable:false});
 })();

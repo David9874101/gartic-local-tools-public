@@ -308,12 +308,15 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
  // Motivo del cierre: 'manual' (módulo desactivado en Core), 'round', 'exit', 'lab' o 'error'.
  // Solo 'manual' cancela el trazo en curso, sin enviar nada; los demás flujos terminan el trazo como siempre. Una desconexión
  // no cierra la sesión: la pausa la gestiona el Lienzo sin pasar por aquí.
- let lastEnd=null;
+ let lastEnd=null,draining=null;
  function release(why,kind='exit'){if(!session)return;const s=session;session=null;lastEnd={kind,why};setState('DISPOSING',why);try{s.dispose(kind);}catch(err){lastEnd.error=String(err?.message||err).slice(0,160);console.warn('GLT Native Canvas: error al desmontar',err);}
   setState(moduleOn?'WAITING':'INACTIVE',why);schedule();}
  // Transiciones: un único montaje por superficie; sin semiactivaciones (si algo falla, se desmonta y pasa a ERROR).
  function tick(){scheduled=false;
   if(!moduleOn){if(session)release('modo desactivado','manual');else setState('INACTIVE');return;}
+  // Con el contexto invalidado no se abre ninguna sesión: la que estaba en curso termina con su ronda.
+  if(!session)window.GLTLifecycle?.checkContext();
+  if(draining&&!session){const done=draining;draining=null;done();return;}
   if(labOpen()){if(session)release('laboratorio flotante abierto','lab');setState('WAITING','laboratorio flotante abierto');return;}
   if(session)return;
   const t=surfaceTarget();if(!t){setState('WAITING','sin superficie de dibujo');return;}
@@ -381,7 +384,9 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // Riesgo de desactivar ahora, para el aviso de Core. Un estado de transición no se da por seguro.
   guard(){const s=session;if(!s)return state==='INACTIVE'||state==='WAITING'?'none':'unknown';if(state!=='ACTIVE')return 'unknown';return s.active().active!==null?'stroke':'round';},
   // Primer paso de una desactivación confirmada: bloquea la entrada de la sesión; el resto lo hace el cierre con motivo 'manual'.
-  halt(){const s=session;if(!s)return;s.halted=true;s.host.style.pointerEvents='none';},get reason(){return reason},get lastEnd(){return lastEnd},execute,handleKey,yieldsToNative,
+  halt(){const s=session;if(!s)return;s.halted=true;s.host.style.pointerEvents='none';},
+  // Avisa cuando no quede ninguna sesión abierta y deja de abrir otras. No interrumpe la ronda en curso.
+  drain(done){draining=done;schedule();},get reason(){return reason},get lastEnd(){return lastEnd},execute,handleKey,yieldsToNative,
   registerFeature(f){if(!f||typeof f.mount!=='function'||features.includes(f))return false;features.push(f);if(session)mountFeature(session,f);return true;},
   registerAction(name,fn){if(typeof fn!=='function')return ()=>{};actions.set(name,fn);return ()=>{if(actions.get(name)===fn)actions.delete(name);};},
   remountFeatures(){if(!session)return;for(const off of session.features.splice(0))try{off();}catch{}for(const f of features)mountFeature(session,f);},
