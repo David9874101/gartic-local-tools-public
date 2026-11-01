@@ -348,3 +348,12 @@ html[data-glt-lienzo="on"]:not([data-glt-native-canvas]) .drawingContainer:not(.
 
 /* Vista previa del lazo: comparte las transformaciones de la superficie y no captura entradas. */
 #glt-painter-lab .glt-lab-viewport .glt-lasso-preview{pointer-events:none;background:transparent;z-index:1;}
+/* Aviso de Core antes de desactivar un módulo: solo tokens del tema. */
+#glt-root #glt-guard{max-width:380px;padding:16px;border:1px solid var(--glt-edge);border-radius:8px;background:var(--glt-surface);color:var(--glt-text);font-size:13px}
+#glt-root #glt-guard::backdrop{background:rgba(0,0,0,.45)}
+#glt-root #glt-guard strong{display:block;margin-bottom:6px;font-size:14px}
+#glt-root #glt-guard p{margin:0 0 12px;color:var(--glt-muted);line-height:1.4}
+#glt-root #glt-guard[data-level=stroke] strong{color:var(--glt-accent)}
+#glt-root .glt-guard-actions{display:flex;justify-content:flex-end;gap:8px}
+#glt-root .glt-guard-actions button{padding:6px 10px;border:1px solid var(--glt-edge);border-radius:6px;background:var(--glt-bar);color:var(--glt-text);cursor:pointer}
+#glt-root .glt-guard-actions #glt-guard-cancel{background:var(--glt-accent);color:var(--glt-accent-text)}

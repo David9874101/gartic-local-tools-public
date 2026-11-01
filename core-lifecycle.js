@@ -86,6 +86,10 @@
    checkContext(){if(invalidated||alive())return false;invalidated='contexto de la extensión invalidado';log('warn','Core','Extensión recargada: recarga la página de Gartic');for(const r of mods.values()){r.desired=false;settle(r);}return true;},
    get invalidated(){return invalidated;},
    whenIdle:async id=>{await get(id).running;},
+   // Riesgo de desactivar ahora, declarado por el módulo: none, round, stroke o unknown. Core solo lo muestra; si no se puede saber, no se supone seguro.
+   guard(id){const r=get(id),text=l=>r.spec.guardText?.[l]||'';if(!r.spec.guard||r.state==='LOADED'||r.state==='UNLOADED')return {level:'none',text:text('none')};
+    if(r.state!=='ACTIVE')return {level:'unknown',text:text('unknown')};
+    let level='unknown';try{const g=r.spec.guard();if(['none','round','stroke','unknown'].includes(g))level=g;}catch{}return {level,text:text(level)};},
    status(id){const r=get(id);let detail=null;try{detail=r.spec.status?.()??null;}catch{detail={phase:'error de estado'};}
     return {id,title:r.spec.title||id,state:r.state,desired:r.desired,generation:r.generation,error:r.error,cleanupFailures:[...r.cleanupFailures],last:r.last,detail,resources:{load:r.loadScope?.counts()||{},enable:r.enableScope?.counts()||{}}};},
    list:()=>[...mods.keys()].map(api.status),

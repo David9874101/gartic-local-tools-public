@@ -610,6 +610,28 @@
   window.GLTLifecycle?.define({id:'Fondo',title:'Fondo',enable(ctx){bgRes=ctx.res;ctx.res.release(()=>{bgRes=null;clearBackground()})},status:()=>({phase:bgImage?'con fondo':'sin fondo'})});
   window.GLTLifecycle?.define({id:'Cronometro',title:'Cronómetro',enable(ctx){timerRes=ctx.res;ctx.res.release(()=>{timerRes=null;ticker=null;since=null;elapsed=0;start.textContent='Iniciar';tick()})},status:()=>({phase:since?'en marcha':'detenido'})});
   const applyManaged=async(name,wanted,persist)=>{const st=await window.GLTLifecycle.set(name,wanted,{persist});moduleEnabled[name]=st.state==='ACTIVE';applyState(name);};
+  // Aviso antes de desactivar un módulo con riesgo: la opción por defecto no cambia nada y la casilla solo cambia al confirmar.
+  const GUARD_RANK={none:0,round:1,unknown:2,stroke:3},guardPending=new Set();
+  function confirmDisable(name,title){
+    const first=window.GLTLifecycle.guard(name);if(first.level==='none')return Promise.resolve(true);
+    return new Promise(done=>{
+      const d=document.createElement('dialog');d.id=NS+'guard';d.setAttribute('aria-label','Desactivar '+title);
+      const head=document.createElement('strong');head.textContent='¿Desactivar '+title+'?';
+      const text=document.createElement('p');const row=document.createElement('div');row.className=NS+'guard-actions';
+      const keep=document.createElement('button');keep.type='button';keep.id=NS+'guard-cancel';keep.textContent='Seguir dibujando';
+      const go=document.createElement('button');go.type='button';go.id=NS+'guard-confirm';go.textContent='Desactivar '+title;
+      row.append(keep,go);d.append(head,text,row);
+      let shown=null;const render=g=>{shown=g.level;d.dataset.level=g.level;text.textContent=g.text;};render(first);
+      // Las teclas no deben llegar a los atajos ni a Gartic mientras se decide.
+      const keys=e=>{if(d.contains(e.target))e.stopImmediatePropagation();};window.addEventListener('keydown',keys,true);
+      const poll=setInterval(()=>{const g=window.GLTLifecycle.guard(name);if(g.level!==shown)render(g);},250);
+      keep.addEventListener('click',()=>d.close('cancel'));
+      // El estado puede haber empeorado desde el último aviso: entonces se muestra el aviso nuevo y se pide confirmar otra vez.
+      go.addEventListener('click',()=>{const g=window.GLTLifecycle.guard(name);if(GUARD_RANK[g.level]>GUARD_RANK[shown]){render(g);return;}d.close('confirm');});
+      d.addEventListener('close',()=>{clearInterval(poll);window.removeEventListener('keydown',keys,true);const ok=d.returnValue==='confirm';d.remove();done(ok);});
+      (document.getElementById('glt-root')||document.body).append(d);d.showModal();keep.focus();
+    });
+  }
   // v4.0.2: cada módulo posee interruptor y panel independientes en el Core.
   const moduleSpecs=[
     ['VisorDeReferencias','▣ VISOR DE REFERENCIAS','Referencias locales, Pixiv y Pinterest.'],
@@ -631,7 +653,11 @@
     details.append(summary,info,body);coreOptions.append(details);
     addonGroups.set(name,{details,toggle,body,caption});
     toggle.addEventListener('change',async()=>{
+      if(guardPending.has(name)){toggle.checked=true;return;}
       const wanted=toggle.checked;toggle.disabled=true;
+      if(!wanted&&managedModules.has(name)){toggle.checked=true;guardPending.add(name);
+        if(!await confirmDisable(name,captionTitle.textContent.replace(/^\W+/,'').toLowerCase().replace(/^./,c=>c.toUpperCase()))){guardPending.delete(name);toggle.disabled=false;return;}
+        guardPending.delete(name);toggle.checked=false;}
       try{
         // Activar vence a un «false» heredado de la antigua casilla, que por sí solo mantendría Lienzo apagado al recargar.
         if(name==='Lienzo'&&wanted)await chrome.storage.local.set({gltNativeCanvas:true});
