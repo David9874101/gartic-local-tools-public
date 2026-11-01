@@ -1,4 +1,4 @@
-// Bloqueo administrativo con el contexto invalidado (docs/architecture/MODULE_LIFECYCLE.md §11 bis). Una pestaña huérfana no puede
+// Bloqueo administrativo con el contexto invalidado. Una pestaña huérfana no puede
 // guardar ni hablar con el service worker: los controles que lo necesitan se bloquean en un único sitio, antes que sus manejadores,
 // para que ninguno aparente un resultado. No toca el lienzo ni la barra de dibujo.
 (()=>{

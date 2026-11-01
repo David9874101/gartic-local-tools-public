@@ -2,6 +2,14 @@
 
 Formato: una sección por versión publicada. Las versiones de prueba anteriores a 4.6.24 se documentan en [docs/changelog/](docs/changelog/README.md) (`CAMBIOS_*`, `NOVEDADES_*`, `NOTAS_*`, …).
 
+## 4.7.0 Lifecycle L3.2 (compilación de laboratorio, sin publicar)
+Corrección sobre L3.1 `de184ab`.
+
+**Core**
+- El aviso de contexto invalidado explica que algunas funciones pueden fallar, que los trazos pendientes podrían no sincronizarse y que finalizar la ronda no garantiza su envío. Ya no sugiere que terminar el dibujo sea seguro.
+- Con el contexto invalidado se bloquean en un solo punto los ajustes de Core, los ajustes y búsquedas de REF y los conjuntos de colores: temas, atajos, paletas, importaciones, respaldos y posiciones. Ninguno aparenta guardar.
+- Siguen disponibles, porque no guardan nada: cronómetro, fondo, abrir el visor y elegir color para dibujar. Los ajustes de la barra de dibujo siguen actuando en memoria y se pierden al recargar.
+
 ## 4.7.0 Lifecycle L3.1 (compilación de laboratorio, sin publicar)
 Corrección sobre L3 `ac80adc`.
 
