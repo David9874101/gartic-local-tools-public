@@ -43,6 +43,11 @@ const manager = (o = {}) => { const events = [], saved = []; const m = createMan
   { // Estado que falla o contexto invalidado
     let ok = true; const { m, saved } = manager({ alive: () => ok }); const { calls, spec } = make({ status: () => { throw Error('x'); } }); m.define(spec); await m.set('m', true); assert.strictEqual(m.status('m').detail.phase, 'error de estado');
     assert.strictEqual(m.checkContext(), false); ok = false; assert.strictEqual(m.checkContext(), true); await m.whenIdle('m'); assert.strictEqual(m.status('m').state, 'LOADED'); assert(calls.includes('disable')); await m.set('m', true, { persist: true }); assert.strictEqual(m.status('m').state, 'LOADED', 'no reactiva'); assert.strictEqual(saved.length, 0, 'no escribe'); }
+  { // Fallo al guardar tras cortar la entrada: el módulo no se queda detenido y aparentando estar activo
+    const logs = [], { m } = manager({ persist: async () => { throw Error('guardado imposible'); }, log: (l, id, t) => logs.push([l, id, t]) }), { calls, spec } = make({ quiesce: () => { calls.push('quiesce'); } }); m.define(spec); await m.set('m', true);
+    const st = await m.set('m', false, { persist: true }); assert.strictEqual(st.state, 'LOADED', 'la sesión obedece aunque no se guarde'); assert.deepStrictEqual(calls, ['load', 'enable', 'quiesce', 'disable']); assert.ok(logs.some(x => x[0] === 'warn' && /No se pudo guardar/.test(x[2])), 'queda registrado');
+    assert.strictEqual((await m.set('m', true, { persist: true })).state, 'ACTIVE', 'se puede reactivar en la misma sesión');
+  }
   { // Recursos: ámbito
     const s = createScope(), t = new EventTarget(); let hits = 0, fired = 0; s.res.listen(t, 'x', () => hits++); t.dispatchEvent(new Event('x')); let obs = 0; s.res.observe({ disconnect() { obs++; } }); const u = s.res.objectUrl({}); const c = s.res.abortable(); s.res.timeout(() => fired++, 5); await sleep(15);
     assert.strictEqual(fired, 1); assert.deepStrictEqual({ ...s.counts() }, { listener: 1, observer: 1, url: 1, task: 1 }, 'el temporizador disparado ya no cuenta'); s.res.timeout(() => fired++, 5);

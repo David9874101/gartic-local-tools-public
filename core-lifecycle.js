@@ -77,7 +77,9 @@
      // Corte inmediato, sin esperar a guardar ni a la cola de operaciones. Si se anula antes de desactivar, hay que rehacer la activación.
      if(!on&&r.state==='ACTIVE'&&r.spec.quiesce){r.quiesced=true;try{r.spec.quiesce();}catch(e){log('error',r.id,String(e?.message||e).slice(0,200));}}
      if(on&&r.quiesced&&r.state==='ACTIVE')r.restart=true;}
-    if(save)await persist(id,on);await settle(r);return api.status(id);},
+    // Un fallo al guardar no puede dejar el módulo a medias: la sesión obedece aunque el cambio no se conserve.
+    if(save)try{await persist(id,on);}catch(e){log('warn',r.id,'No se pudo guardar el cambio: '+String(e?.message||e).slice(0,120));}
+    await settle(r);return api.status(id);},
    // Reinicio de un módulo: solo a petición, sin bucles automáticos. También saca del estado ERROR.
    async restart(id){const r=get(id);if(invalidated)return api.status(id);r.desired=true;r.cleanupFailures=[];
     if(r.state==='ERROR'){r.error=null;setState(r,r.loadScope?'LOADED':'UNLOADED','reintento');}else r.restart=true;await settle(r);return api.status(id);},
