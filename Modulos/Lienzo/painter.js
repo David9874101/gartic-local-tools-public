@@ -66,6 +66,12 @@ class Painter {
  setColor(value){if(!/^#[0-9a-f]{6}$/i.test(value))return;this.color=value;this.notify();}
  setOpacity(value){const n=Number(value);if(!Number.isFinite(n))return;this.opacity=Math.max(0,Math.min(1,n));this.notify();}
  pos(e){const p=this.viewport?this.viewport.toCanvas(e.clientX,e.clientY):{x:e.offsetX,y:e.offsetY};return {x:Math.max(0,Math.min(this.canvas.width-1,p.x)),y:Math.max(0,Math.min(this.canvas.height-1,p.y))};}
+ // Área dibujable: dentro del lienzo y, con vista, dentro de la parte visible. pos() limita al borde; esto decide si el puntero
+ // sigue dentro, para que un trazo no se arrastre por el contorno ni se reanude al volver (D9).
+ rawAt(cx,cy){if(this.viewport)return this.viewport.toCanvas(cx,cy);const r=this.canvas.getBoundingClientRect();return {x:(cx-r.left)*this.canvas.width/(r.width||1),y:(cy-r.top)*this.canvas.height/(r.height||1)};}
+ inside(cx,cy){const v=this.viewport?.viewport?.getBoundingClientRect?.();if(v&&(cx<v.left||cx>v.right||cy<v.top||cy>v.bottom))return false;const p=this.rawAt(cx,cy);return p.x>=0&&p.y>=0&&p.x<=this.canvas.width&&p.y<=this.canvas.height;}
+ // Punto de la frontera entre la última posición dentro (a) y la primera fuera (b), en coordenadas de pantalla.
+ edge(a,b){let lo=0,hi=1;for(let i=0;i<16;i++){const m=(lo+hi)/2;if(this.inside(a[0]+(b[0]-a[0])*m,a[1]+(b[1]-a[1])*m))lo=m;else hi=m;}const p=this.rawAt(a[0]+(b[0]-a[0])*lo,a[1]+(b[1]-a[1])*lo);return {x:Math.max(0,Math.min(this.canvas.width-1,p.x)),y:Math.max(0,Math.min(this.canvas.height-1,p.y))};}
  // Trazo opaco en una capa temporal. La opacidad se aplica UNA vez al trazo completo.
  // Si se aplica globalAlpha a cada evento pointermove, las uniones acumulan alfa y aparecen puntos.
  prepareStroke(){
@@ -192,7 +198,8 @@ class Painter {
       try{el.setPointerCapture(e.pointerId);}catch{}
       this.drawLassoPreview();e.preventDefault();return;
     }
-    this.lock();this.beginChange();this.active=e.pointerId;this.prev=p;
+    if(!this.inside(e.clientX,e.clientY))return;
+    this.lock();this.beginChange();this.active=e.pointerId;this.prev=p;this.lastClient=[e.clientX,e.clientY];
     this.liveStrokeId=this.px()?.beginStroke({tool:this.tool,color:this.color,opacity:this.tool==='eraser'?1:this.opacity,size:this.size,device:e.pointerType||'unknown',point:[p.x,p.y]})??null;
     this.prepareStroke();
     try{el.setPointerCapture(e.pointerId);}catch{}
@@ -203,16 +210,19 @@ class Painter {
     // Sin botón pulsado el trazo ya terminó aunque no llegara pointerup: la posición nueva no le pertenece. En lápiz se exige además
     // presión nula, porque algún controlador podría no informar buttons durante el contacto.
     if(e.buttons===0&&(e.pointerType!=='pen'||e.pressure===0)){this.finishActive(false);return;}
-    const coalesced=e.getCoalescedEvents?.();const samples=coalesced?.length?coalesced:[e];const emitted=[];
+    const coalesced=e.getCoalescedEvents?.();const samples=coalesced?.length?coalesced:[e];const emitted=[];let exited=false;
     for(const s of samples){const p=this.pos(s);
       if(this.shapeFrom){this.shapeTo=p;continue;}
       if(this.lassoPoints){const last=this.lassoPoints[this.lassoPoints.length-1];if(Math.hypot(p.x-last.x,p.y-last.y)>=.6)this.lassoPoints.push(p);}
-      else{this.stroke(this.prev,p);this.prev=p;emitted.push([p.x,p.y]);}
+      // Fuera del área: el trazo se recorta en la frontera y termina; volver con el botón pulsado no lo reanuda.
+      else if(!this.inside(s.clientX,s.clientY)){const q=this.edge(this.lastClient,[s.clientX,s.clientY]);this.stroke(this.prev,q);this.prev=q;emitted.push([q.x,q.y]);exited=true;break;}
+      else{this.stroke(this.prev,p);this.prev=p;this.lastClient=[s.clientX,s.clientY];emitted.push([p.x,p.y]);}
     }
     if(emitted.length&&this.liveStrokeId!==null)this.px()?.moveStroke(this.liveStrokeId,emitted);
+    if(exited){this.finishActive(false);e.preventDefault();return;}
     if(this.shapeFrom)this.drawShapePreview();else if(this.lassoPoints)this.drawLassoPreview();e.preventDefault();
   });
-  const stop=e=>{if(e.pointerId!==this.active)return;if(e.type==='pointerup'&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){const p=this.pos(e);if(this.shapeFrom)this.shapeTo=p;else if(this.lassoPoints)this.lassoPoints.push(p);else if(this.prev)this.stroke(this.prev,p);}this.finishActive(e.type==='pointercancel');};
+  const stop=e=>{if(e.pointerId!==this.active)return;if(e.type==='pointerup'&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){const p=this.pos(e);if(this.shapeFrom)this.shapeTo=p;else if(this.lassoPoints)this.lassoPoints.push(p);else if(this.prev)this.stroke(this.prev,this.inside(e.clientX,e.clientY)?p:this.edge(this.lastClient,[e.clientX,e.clientY]));}this.finishActive(e.type==='pointercancel');};
   on(el,'pointerup',stop);on(el,'pointercancel',stop);
   // Algunas tabletas dejan de entregar pointerup al canvas al cambiar de ventana.
   // Escuchar en documento no sustituye el evento nativo; sólo cierra un trazo pendiente.
