@@ -198,13 +198,22 @@ class Painter {
       try{el.setPointerCapture(e.pointerId);}catch{}
       this.drawLassoPreview();e.preventDefault();return;
     }
-    if(!this.inside(e.clientX,e.clientY))return;
-    this.lock();this.beginChange();this.active=e.pointerId;this.prev=p;this.lastClient=[e.clientX,e.clientY];
+    // Pulsar en el margen interactivo, fuera del área dibujable: el trazo queda armado y empieza en la frontera al entrar,
+    // como en Gartic, que dibuja desde fuera del lienzo. Si no llega a entrar, no se dibuja nada.
+    if(!this.inside(e.clientX,e.clientY)){this.armed={id:e.pointerId,last:[e.clientX,e.clientY]};try{el.setPointerCapture(e.pointerId);}catch{}e.preventDefault();return;}
+    this.begin(p,e,[e.clientX,e.clientY]);e.preventDefault();
+  });
+  this.begin=(p,e,client)=>{this.lock();this.beginChange();this.active=e.pointerId;this.prev=p;this.lastClient=client;
     this.liveStrokeId=this.px()?.beginStroke({tool:this.tool,color:this.color,opacity:this.tool==='eraser'?1:this.opacity,size:this.size,device:e.pointerType||'unknown',point:[p.x,p.y]})??null;
     this.prepareStroke();
     try{el.setPointerCapture(e.pointerId);}catch{}
-    this.stroke(p,p);e.preventDefault();
-  });
+    this.stroke(p,p);};
+  on(el,'pointermove',e=>{const a=this.armed;if(!a||e.pointerId!==a.id||this.active!==null)return;
+    if(e.buttons===0&&(e.pointerType!=='pen'||e.pressure===0)){this.armed=null;return;}
+    const coalesced=e.getCoalescedEvents?.(),samples=coalesced?.length?coalesced:[e];
+    for(const s of samples){const c=[s.clientX,s.clientY];if(!this.inside(...c)){a.last=c;continue;}
+     this.armed=null;const entry=this.edge(c,a.last);this.begin(entry,e,c);const p=this.pos(s);this.stroke(this.prev,p);this.prev=p;if(this.liveStrokeId!==null)this.px()?.moveStroke(this.liveStrokeId,[[p.x,p.y]]);break;}
+    e.preventDefault();});
   on(el,'pointermove',e=>{
     if(e.pointerId!==this.active)return;
     // Sin botón pulsado el trazo ya terminó aunque no llegara pointerup: la posición nueva no le pertenece. En lápiz se exige además
@@ -222,7 +231,7 @@ class Painter {
     if(exited){this.finishActive(false);e.preventDefault();return;}
     if(this.shapeFrom)this.drawShapePreview();else if(this.lassoPoints)this.drawLassoPreview();e.preventDefault();
   });
-  const stop=e=>{if(e.pointerId!==this.active)return;if(e.type==='pointerup'&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){const p=this.pos(e);if(this.shapeFrom)this.shapeTo=p;else if(this.lassoPoints)this.lassoPoints.push(p);else if(this.prev)this.stroke(this.prev,this.inside(e.clientX,e.clientY)?p:this.edge(this.lastClient,[e.clientX,e.clientY]));}this.finishActive(e.type==='pointercancel');};
+  const stop=e=>{if(this.armed?.id===e.pointerId)this.armed=null;if(e.pointerId!==this.active)return;if(e.type==='pointerup'&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){const p=this.pos(e);if(this.shapeFrom)this.shapeTo=p;else if(this.lassoPoints)this.lassoPoints.push(p);else if(this.prev)this.stroke(this.prev,this.inside(e.clientX,e.clientY)?p:this.edge(this.lastClient,[e.clientX,e.clientY]));}this.finishActive(e.type==='pointercancel');};
   on(el,'pointerup',stop);on(el,'pointercancel',stop);
   // Algunas tabletas dejan de entregar pointerup al canvas al cambiar de ventana.
   // Escuchar en documento no sustituye el evento nativo; sólo cierra un trazo pendiente.
