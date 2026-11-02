@@ -2,6 +2,12 @@
 
 Formato: una sección por versión publicada. Las versiones de prueba anteriores a 4.6.24 se documentan en [docs/changelog/](docs/changelog/README.md) (`CAMBIOS_*`, `NOVEDADES_*`, `NOTAS_*`, …).
 
+## 4.7.0 Fidelity F2 (compilación de laboratorio, sin publicar)
+Corrección sobre F1 `bcf86b0`. **No resuelve la fidelidad global del Lienzo:** D3, D5 y D6 siguen abiertos.
+
+**Lienzo**
+- La configuración de cada trazo, forma y lazo se fija al empezar. Lo que cambie durante el trazo vale para el siguiente: lo dibujado ya no difiere de lo enviado (D4).
+
 ## 4.7.0 Fidelity F1 (compilación de laboratorio, sin publicar)
 Corrección sobre L3.2 `8d3a32b`. **No resuelve la fidelidad global del Lienzo:** D3, D4, D5 y D6 siguen abiertos.
 
