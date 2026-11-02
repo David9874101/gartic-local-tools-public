@@ -15,7 +15,9 @@ class Painter {
  // Guarda únicamente los píxeles que cambiaron en cada operación. No se descartan pasos antiguos.
  snapshot(){return this.ctx.getImageData(0,0,this.canvas.width,this.canvas.height);}
  beginChange(){if(this.pendingBefore===null)this.pendingBefore=this.snapshot();}
- commitChange(){
+ // keepEmpty: el trazo ya forma parte del historial remoto aunque no cambie píxeles (borrador sobre blanco, mismo color encima).
+ // Conserva una entrada sin parche para que deshacer y rehacer señalen la misma acción en el lienzo y en Gartic.
+ commitChange(keepEmpty=false){
   const before=this.pendingBefore;if(!before)return false;this.pendingBefore=null;
   const after=this.snapshot(),a=before.data,b=after.data,w=this.canvas.width,h=this.canvas.height;
   let minX=w,minY=h,maxX=-1,maxY=-1;
@@ -25,7 +27,7 @@ class Painter {
     if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;
    }
   }
-  if(maxX<0){this.notify();return false;}
+  if(maxX<0){if(!keepEmpty){this.notify();return false;}const change={empty:true};this.revision++;this.undoStack.push(change);this.px()?.stagePixelChange?.(change);this.redoStack.length=0;this.notify();return true;}
   const bw=maxX-minX+1,bh=maxY-minY+1;
   const oldPixels=new ImageData(bw,bh),newPixels=new ImageData(bw,bh);
   for(let y=0;y<bh;y++){
@@ -38,10 +40,10 @@ class Painter {
   this.redoStack.length=0;this.notify();return true;
  }
  undo(){this.finishActive(false);if(!this.undoStack.length)return false;
-  const change=this.undoStack.pop();this.ctx.putImageData(change.before,change.x,change.y);
+  const change=this.undoStack.pop();if(!change.empty)this.ctx.putImageData(change.before,change.x,change.y);
   this.revision++;this.redoStack.push(change);this.px()?.record({type:'undo'});this.notify();return true;}
  redo(){this.finishActive(false);if(!this.redoStack.length)return false;
-  const change=this.redoStack.pop();this.ctx.putImageData(change.after,change.x,change.y);
+  const change=this.redoStack.pop();if(!change.empty)this.ctx.putImageData(change.after,change.x,change.y);
   this.revision++;this.undoStack.push(change);this.px()?.record({type:'redo'});this.notify();return true;}
  clear(record=true){if(this.active!==null)this.finishActive(false);if(record)this.beginChange();const c=this.ctx;c.save();c.setTransform(1,0,0,1,0,0);if(this.transparent)c.clearRect(0,0,this.canvas.width,this.canvas.height);else{c.fillStyle='#ffffff';c.fillRect(0,0,this.canvas.width,this.canvas.height);}c.restore();if(record){if(this.commitChange())this.px()?.record({type:'clear'});}else this.notify();}
  // Formas nativas de Gartic (códigos del protocolo): 3 línea, 4 rectángulo, 5 elipse, 6 rectángulo relleno, 7 elipse rellena.
@@ -78,14 +80,14 @@ class Painter {
   if(a.x===b.x&&a.y===b.y){c.beginPath();c.arc(a.x,a.y,this.size/2,0,Math.PI*2);c.fill();}
   c.restore();
  }
- finishStroke(commit=true){
+ finishStroke(commit=true,remote=false){
   if(this.preview){
    if(commit){const c=this.ctx;c.save();c.globalAlpha=this.strokeOpacity;if(this.transparent&&this.tool==='eraser')c.globalCompositeOperation='destination-out';
     c.drawImage(this.preview,0,0);c.restore();}
    this.preview.getContext('2d').clearRect(0,0,this.preview.width,this.preview.height);
    this.preview.style.opacity='1';
   }
-  if(commit)this.commitChange();else{this.pendingBefore=null;this.notify();}
+  if(commit)this.commitChange(remote);else{this.pendingBefore=null;this.notify();}
  }
  drawLassoPreview(){
   if(!this.preview)return;this.preview.style.opacity='1';const c=this.preview.getContext('2d');c.clearRect(0,0,this.preview.width,this.preview.height);
@@ -164,7 +166,7 @@ class Painter {
    else this.completeLasso();
   }else{
    const strokeId=this.liveStrokeId;this.liveStrokeId=null;
-   this.finishStroke(!cancel);
+   this.finishStroke(!cancel,strokeId!==null);
    if(strokeId!==null)this.px()?.endStroke(strokeId,cancel);
   }
   this.prev=null;

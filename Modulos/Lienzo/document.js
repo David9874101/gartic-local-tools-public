@@ -8,6 +8,7 @@ class DocumentLedger {
  reset(){this.actions=[];this.cursor=0;this.pending=new Map();this.staged=[];/* nextId es monotónico: los actionId agrupan el historial remoto en MAIN hasta el cambio de turno */this.nextId=this.nextId||0;this.errors=[];this.seq=0;this.undoCount=0;this.redoCount=0;this.remoteEvents=[];this.remoteDivergences=[];this.remoteOrphans=[];this.discarded=[];this.lastHistoryEvent=null;this.historyAcks=[];}
  error(message){if(this.errors.length<100)this.errors.push(String(message));}
  stagePixelChange(change){
+  if(change?.empty){this.staged.push({empty:true});return true;}
   if(!change||!Number.isInteger(change.x)||!Number.isInteger(change.y)||!change.before||!change.after){this.error('Cambio de píxeles inválido');return false;}
   const w=change.before.width,h=change.before.height;
   if(w!==change.after.width||h!==change.after.height){this.error('Dimensiones before/after no coinciden');return false;}
