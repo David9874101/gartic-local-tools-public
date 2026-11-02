@@ -50,13 +50,16 @@ class DocumentLedger {
   this.actions.push(action);this.cursor=this.actions.length;this.resolveOrphans(action);return action.id;
  }
  diverge(reason,action){this.remoteDivergences.push({reason,actionId:action.id,kind:action.kind,packetIds:[...action.remote.packetIds]});if(this.remoteDivergences.length>200)this.remoteDivergences.shift();}
- remote(event){if(!event||!['scheduled','written','cancelled','error'].includes(event.stage)||!Number.isInteger(event.packetId))return false;
+ remote(event){if(!event||!['scheduled','written','cancelled','error','coalesced'].includes(event.stage)||!Number.isInteger(event.packetId))return false;
   const record={stage:event.stage,packetId:event.packetId,tool:event.tool,d:event.d,sourceStrokeId:event.sourceStrokeId??null,actionId:event.actionId??null};
   this.remoteEvents.push(record);if(this.remoteEvents.length>600)this.remoteEvents.shift();
   const target=[...this.actions,...this.discarded].find(a=>Number.isInteger(record.actionId)&&a.id===record.actionId || (record.sourceStrokeId!==null&&a.kind==='stroke'&&a.data.sourceStrokeId===record.sourceStrokeId));
   if(!target){this.remoteOrphans.push(record);if(this.remoteOrphans.length>600)this.remoteOrphans.shift();return false;}
   this.attachRemote(target,record);return true;}
- attachRemote(action,event){if(!action.remote.packetIds.includes(event.packetId))action.remote.packetIds.push(event.packetId);
+ attachRemote(action,event){const r=action.remote;if(event.stage==='scheduled')r.open=(r.open||0)+1;else r.open=Math.max(0,(r.open||0)-1);
+  if(event.stage==='written'){if(event.d===1||r.lost)r.lost=false;r.wrote=true;}else if(event.stage==='cancelled'||event.stage==='error')r.lost=true;
+  if(event.stage==='coalesced')return;
+  if(!action.remote.packetIds.includes(event.packetId))action.remote.packetIds.push(event.packetId);
   if(event.stage==='written')action.remote.state='socket-written';else if(event.stage==='scheduled'&&action.remote.state==='untracked')action.remote.state='queued';else if(event.stage==='error'||event.stage==='cancelled')action.remote.state=event.stage;
   if(!action.remote.packetStages)action.remote.packetStages={};action.remote.packetStages[event.packetId]=event.stage;}
  historyAck(event){
@@ -82,6 +85,13 @@ class DocumentLedger {
   }
   return {divergences,reconciled,unconfirmed};
  }
+ // Estado de envío de las acciones visibles. «enviado» = escrito en el socket: el servidor no confirma trazos durante la ronda.
+ // Una acción cuyo inicio salió y cuyo final se descartó cuenta como no enviada y parcial. Marcas de mark(): (desde, hasta].
+ mark(){return this.nextId;}
+ delivery(from=0,to=Infinity){const out={total:0,local:0,pendiente:0,enviado:0,noEnviado:0,parcial:0};
+  for(const a of this.actions.slice(0,this.cursor)){if(a.id<=from||a.id>to||a.kind==='clear')continue;const r=a.remote;out.total++;
+   if(r.open>0)out.pendiente++;else if(r.lost){out.noEnviado++;if(r.wrote)out.parcial++;}else if(r.wrote)out.enviado++;else out.local++;}
+  return out;}
  resolveOrphans(action){const pending=[];for(const e of this.remoteOrphans){if((e.actionId!==null&&e.actionId===action.id)||(e.sourceStrokeId!==null&&action.kind==='stroke'&&action.data.sourceStrokeId===e.sourceStrokeId))this.attachRemote(action,e);else pending.push(e);}this.remoteOrphans=pending;}
  historyEvent(){const item=this.lastHistoryEvent;if(!item)return null;const action=[...this.actions,...this.discarded].find(a=>a.id===item.actionId);const writes=Object.values(action?.remote?.packetStages||{}).filter(v=>v==='written').length;return {...item,expectedWritten:writes};}
  lastActionId(){return this.cursor===this.actions.length&&this.actions.length?this.actions[this.actions.length-1].id:null;}
