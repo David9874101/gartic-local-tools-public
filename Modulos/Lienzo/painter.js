@@ -231,7 +231,12 @@ class Painter {
     if(exited){this.finishActive(false);e.preventDefault();return;}
     if(this.shapeFrom)this.drawShapePreview();else if(this.lassoPoints)this.drawLassoPreview();e.preventDefault();
   });
-  const stop=e=>{if(this.armed?.id===e.pointerId)this.armed=null;if(e.pointerId!==this.active)return;if(e.type==='pointerup'&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){const p=this.pos(e);if(this.shapeFrom)this.shapeTo=p;else if(this.lassoPoints)this.lassoPoints.push(p);else if(this.prev)this.stroke(this.prev,this.inside(e.clientX,e.clientY)?p:this.edge(this.lastClient,[e.clientX,e.clientY]));}this.finishActive(e.type==='pointercancel');};
+  const stop=e=>{if(this.armed?.id===e.pointerId)this.armed=null;if(e.pointerId!==this.active)return;if(e.type==='pointerup'&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){const p=this.pos(e);if(this.shapeFrom)this.shapeTo=p;else if(this.lassoPoints)this.lassoPoints.push(p);else if(this.prev)this.release(e,p);}this.finishActive(e.type==='pointercancel');};
+  // Punto de soltar (D5): se pinta y se envía en el mismo trazo, recortado a la frontera si cae fuera, para que lo local y lo
+  // enviado terminen igual. Un lápiz que informa (0,0) al soltar no aporta posición. Un trazo ya terminado no llega aquí.
+  this.release=(e,p)=>{if(e.pointerType==='pen'&&e.clientX===0&&e.clientY===0)return;
+   const q=this.inside(e.clientX,e.clientY)?p:this.edge(this.lastClient,[e.clientX,e.clientY]);this.stroke(this.prev,q);
+   if(Math.hypot(q.x-this.prev.x,q.y-this.prev.y)<=.01)return;this.prev=q;if(this.liveStrokeId!==null)this.px()?.moveStroke(this.liveStrokeId,[[q.x,q.y]]);};
   on(el,'pointerup',stop);on(el,'pointercancel',stop);
   // Algunas tabletas dejan de entregar pointerup al canvas al cambiar de ventana.
   // Escuchar en documento no sustituye el evento nativo; sólo cierra un trazo pendiente.
