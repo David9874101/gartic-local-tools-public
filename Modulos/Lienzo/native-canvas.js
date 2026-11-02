@@ -112,9 +112,12 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // ve los trazos GLT. Con su botón deshabilitado, GLT muestra uno propio en su lugar que, a petición del usuario, envía el
   // mismo evento (ws-protocol-main: tras todos los trazos pendientes). Si Gartic habilita el suyo, manda el suyo.
   // Con «listo» enviado se bloquea el dibujo, como hace Gartic; «Editar» lo desbloquea.
-  const ready={mine:false,pending:false,seen:0,wrap:null,btn:null,cont:null};
+  // Con Lienzo desactivándose (vaciado), «Listo» queda inactivo: no añade nada a la cola ni cierra la ronda. Es estado de esta
+  // sesión: una sesión nueva empieza sin bloqueo y, al liberarla, el botón GLT desaparece con ella.
+  const ready={mine:false,pending:false,blocked:false,seen:0,wrap:null,btn:null,cont:null};
+  const READY_TITLE='Enviar «listo» desde GLT (Gartic no ve los trazos GLT y deja su botón deshabilitado)',READY_BLOCKED='Lienzo se está desactivando: «Listo» no está disponible hasta que termine o se reactive Lienzo';
   const nativeReadyBtn=()=>[...document.querySelectorAll('.content-button button')].find(b=>!own(b)&&!b.closest('.glt-ready')&&(b.getClientRects().length||ready.cont?.contains(b)));
-  const readyLabel=()=>{if(!ready.btn)return;const q=proto()?.status?.()?.ready?.queued||0;ready.btn.querySelector('strong').textContent=ready.pending?(q?'Enviando '+q+'…':'Enviando…'):ready.mine?'Editar (GLT)':'Listo (GLT)';ready.btn.disabled=ready.pending;};
+  const readyLabel=()=>{if(!ready.btn)return;const q=proto()?.status?.()?.ready?.queued||0;ready.btn.querySelector('strong').textContent=ready.pending?(q?'Enviando '+q+'…':'Enviando…'):ready.mine?'Editar (GLT)':'Listo (GLT)';ready.btn.disabled=ready.pending||ready.blocked;ready.btn.classList.toggle('glt-ready-blocked',ready.blocked);ready.btn.title=ready.blocked?READY_BLOCKED:READY_TITLE;};
   function syncReady(){
    // React sustituyó la barra inferior: el botón GLT anterior se descarta y se vuelve a crear junto al nuevo.
    if(ready.wrap&&(!ready.wrap.isConnected||!ready.cont?.isConnected)){ready.wrap.remove();if(ready.cont?.isConnected)ready.cont.style.visibility='';ready.wrap=ready.btn=ready.cont=null;}
@@ -123,9 +126,9 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    const needed=!!nb&&(nb.disabled||ready.mine||ready.pending);
    if(!needed){if(ready.wrap){ready.wrap.remove();ready.wrap=null;ready.btn=null;if(ready.cont)ready.cont.style.visibility='';}return;}
    if(!ready.wrap){const cont=nb.closest('.content-button')||nb.parentElement;ready.cont=cont;
-    ready.wrap=cont.cloneNode(false);ready.wrap.classList.add('glt-ready');const span=nb.parentElement.cloneNode(false);const b=nb.cloneNode(false);b.removeAttribute('disabled');b.disabled=false;b.type='button';b.title='Enviar «listo» desde GLT (Gartic no ve los trazos GLT y deja su botón deshabilitado)';
+    ready.wrap=cont.cloneNode(false);ready.wrap.classList.add('glt-ready');const span=nb.parentElement.cloneNode(false);const b=nb.cloneNode(false);b.removeAttribute('disabled');b.disabled=false;b.type='button';b.title=READY_TITLE;
     const s=document.createElement('strong');for(const c of nb.querySelector('strong')?.classList||[])s.classList.add(c);b.append(s);span.append(b);ready.wrap.append(span);ready.btn=b;
-    b.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();if(ready.pending)return;try{cur().finishActive?.(false);}catch{}
+    b.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();if(ready.pending||ready.blocked)return;try{cur().finishActive?.(false);}catch{}
      ready.mine=!ready.mine;ready.pending=true;const before=proto()?.status?.()?.ready?.sent??0;ready.seen=before;proto()?.ready?.(ready.mine);
      // El comando es síncrono: si MAIN lo rechaza, el error ya está publicado y no se espera nada.
      const now=proto()?.status?.()?.ready;if(now?.lastError){ready.mine=!ready.mine;ready.pending=false;say('No se pudo enviar «listo»: '+now.lastError,4000);readyLabel();return;}readyLabel();if(ready.mine)say('«Listo» se envía después de los trazos pendientes. Si todos están listos (o juegas solo), la ronda termina.',4500);},{signal:ac.signal});
@@ -278,6 +281,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   align.step=step;align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
   const s={host,surface,painter,viewport,sync,startPicker,colorSync,nativeInput,applySync,say,stepSize,setFineSize,features:[],active:cur,imports,importNative,ready,syncReady,
+   blockReady(on){ready.blocked=!!on;readyLabel();},
    dispose(kind){disposed=true;unmountControls();ctl.abort();cancelAnimationFrame(raf);ro.disconnect();try{if(kind==='manual')cur().finishActive(true);painter.finishActive(kind==='manual');}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;delete document.documentElement.dataset.gltCustomSize;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
   s.api={host,stage,surface,preview,painter,viewport,say,get signal(){return ctl.signal;},W,H,own,applySync,addToolButton,roundMark:proxy()?.deliveryMark?.()??0,
@@ -385,9 +389,9 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   guard(){const s=session;if(!s)return state==='INACTIVE'||state==='WAITING'?'none':'unknown';if(state!=='ACTIVE')return 'unknown';return s.active().active!==null?'stroke':'round';},
   // Primer paso de una desactivación confirmada: bloquea la entrada de la sesión y cancela el trazo a medias, sin enviar nada
   // más de él. Lo ya encolado sigue su curso; el resto lo hace el cierre con motivo 'manual'.
-  halt(){const s=session;if(!s||s.halted)return;s.halted=true;s.host.style.pointerEvents='none';try{s.active().finishActive(true);s.painter.finishActive(true);}catch{}},
+  halt(){const s=session;if(!s||s.halted)return;s.halted=true;s.host.style.pointerEvents='none';s.blockReady(true);try{s.active().finishActive(true);s.painter.finishActive(true);}catch{}},
   // Reactivación pedida antes de terminar la desactivación: la misma sesión vuelve a admitir entrada.
-  resume(){const s=session;if(!s||!s.halted)return;s.halted=false;s.host.style.pointerEvents='';},
+  resume(){const s=session;if(!s||!s.halted)return;s.halted=false;s.host.style.pointerEvents='';s.blockReady(false);},
   // Avisa cuando no quede ninguna sesión abierta y deja de abrir otras. No interrumpe la ronda en curso.
   drain(done){draining=done;schedule();},get reason(){return reason},get lastEnd(){return lastEnd},execute,handleKey,yieldsToNative,
   registerFeature(f){if(!f||typeof f.mount!=='function'||features.includes(f))return false;features.push(f);if(session)mountFeature(session,f);return true;},

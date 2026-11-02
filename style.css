@@ -364,3 +364,5 @@ html[data-glt-lienzo="on"]:not([data-glt-native-canvas]) .drawingContainer:not(.
 #glt-notices .glt-notice button{pointer-events:auto;flex:none;width:24px;height:24px;padding:0;background:var(--glt-surface,#47376f);color:var(--glt-text,#fff9ed);border:1px solid var(--glt-edge,#9b83cc);border-radius:6px;cursor:pointer;}
 #glt-notices .glt-notice button.glt-notice-action{width:auto;padding:0 10px;background:var(--glt-accent,#f1b945);color:var(--glt-accent-text,#2b1d4f);border-color:var(--glt-accent,#f1b945);}
 #glt-notices .glt-notice button.glt-notice-action:disabled{opacity:.6;cursor:default;}
+/* «Listo (GLT)» inactivo mientras Lienzo se desactiva (vaciado de la cola). */
+.glt-ready button.glt-ready-blocked{opacity:.55;cursor:not-allowed;outline:2px dashed var(--glt-edge,#9b83cc);outline-offset:2px;}
