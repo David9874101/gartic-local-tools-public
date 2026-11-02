@@ -5,10 +5,10 @@ function env(){const segs=[];let from=null;
  class ImageData{constructor(w,h){this.width=w;this.height=h;this.data=new Uint8ClampedArray(w*h*4);}}
  const ctx={save(){},restore(){},setTransform(){},fillRect(){},clearRect(){},beginPath(){},moveTo(x,y){from=[x,y];},lineTo(x,y){segs.push([from,[x,y]]);},stroke(){},arc(){},fill(){},putImageData(){},getImageData(x,y,w,h){const o=new ImageData(w,h);o.data[0]=this.n=(this.n||0)+1;return o;}};
  const on={},canvas={width:100,height:100,getContext:()=>ctx,addEventListener(t,f){const g=on[t];on[t]=g?(e=>{g(e);f(e);}):f;},hasPointerCapture:()=>false,setPointerCapture(){},releasePointerCapture(){},getBoundingClientRect:()=>({left:0,top:0,width:100,height:100,right:100,bottom:100})};
- const w={addEventListener(){}},sb={window:w,ImageData,AbortController,document:{addEventListener(){}},console};vm.createContext(sb);vm.runInContext(fs.readFileSync(path.join(__dirname,'../Modulos/Lienzo/painter.js'),'utf8'),sb);
+ const add=m=>(t,f)=>{const g=m[t];m[t]=g?(e=>{g(e);f(e);}):f;},won={},don={},doc={hidden:false,addEventListener:add(don)},w={addEventListener:add(won)},sb={window:w,ImageData,AbortController,document:doc,console};vm.createContext(sb);vm.runInContext(fs.readFileSync(path.join(__dirname,'../Modulos/Lienzo/painter.js'),'utf8'),sb);
  const wire=[];w.GLTCanvasProxy={beginStroke:o=>{wire.push(['start',o.point]);return wire.length;},moveStroke:(i,p)=>wire.push(['move',...p]),endStroke:()=>wire.push(['end']),stagePixelChange(){},record(){}};
  const p=new w.GLTPainter(canvas),ev=(x,y,buttons=1,type='mouse')=>({pointerId:1,pointerType:type,button:0,buttons,pressure:buttons?.5:0,isPrimary:true,offsetX:x,offsetY:y,clientX:x,clientY:y,preventDefault(){}});
- return {p,on,ev,segs,wire,pts:()=>wire.filter(x=>x[0]==='move').flatMap(x=>x.slice(1))};}
+ return {p,on,won,don,doc,ev,segs,wire,pts:()=>wire.filter(x=>x[0]==='move').flatMap(x=>x.slice(1))};}
 const near=(a,b)=>Math.abs(a-b)<=1.01;
 const T=[],test=(n,f)=>T.push([n,f]);
 test('salir por la izquierda: el trazo acaba justo en el borde',()=>{const e=env();e.on.pointerdown(e.ev(50,50));e.on.pointermove(e.ev(20,50));e.on.pointermove(e.ev(-40,50));const q=e.pts().at(-1);assert(near(q[0],0)&&near(q[1],50),JSON.stringify(q));assert.strictEqual(e.p.active,null);});
@@ -23,5 +23,13 @@ test('armado: volver a salir recorta y termina igual',()=>{const e=env();e.on.po
 test('con lápiz se comporta igual',()=>{const e=env();e.on.pointerdown(e.ev(50,50,1,'pen'));e.on.pointermove(e.ev(150,50,1,'pen'));const q=e.pts().at(-1);assert(near(q[0],99),JSON.stringify(q));e.on.pointermove(e.ev(60,60,1,'pen'));assert.strictEqual(e.p.active,null);});
 test('trazo rápido dentro del área no se corta (D3)',()=>{const e=env();e.on.pointerdown(e.ev(1,1));e.on.pointermove(e.ev(98,98));e.on.pointermove(e.ev(2,97));assert.strictEqual(e.pts().length,2);assert.notStrictEqual(e.p.active,null);});
 test('forma: sigue limitada al borde, sin cambio',()=>{const e=env();e.p.setShape(4);e.on.pointerdown(e.ev(50,50));e.on.pointermove(e.ev(-30,150));assert.deepStrictEqual([e.p.shapeTo.x,e.p.shapeTo.y],[0,99]);});
+// D9b: una pérdida de foco, visibilidad o captura, o un pointercancel, también anula el inicio pendiente desde el margen.
+const pend=(n,cortar)=>test(n,()=>{const e=env();e.on.pointerdown(e.ev(-40,30));e.on.pointermove(e.ev(-20,30));cortar(e);e.on.pointermove(e.ev(-10,30));e.on.pointermove(e.ev(40,30));e.on.pointermove(e.ev(60,40));assert.strictEqual(e.p.active,null);assert.strictEqual(e.wire.length,0);assert.strictEqual(e.segs.length,0);
+ e.on.pointerup({...e.ev(60,40,0),type:'pointerup'});e.on.pointerdown(e.ev(50,50));assert.notStrictEqual(e.p.active,null,'tras soltar y volver a pulsar, trazo nuevo');});
+pend('margen + pérdida de foco (Alt+Tab) y volver pulsado: ningún trazo',e=>e.won.blur({type:'blur'}));
+pend('margen + pestaña oculta y volver pulsado: ningún trazo',e=>{e.doc.hidden=true;e.don.visibilitychange({type:'visibilitychange'});e.doc.hidden=false;});
+pend('margen + pérdida de captura y volver pulsado: ningún trazo',e=>e.on.lostpointercapture({pointerId:1,type:'lostpointercapture'}));
+pend('margen + pointercancel y volver pulsado: ningún trazo',e=>e.on.pointercancel({...e.ev(-10,30,0),type:'pointercancel'}));
+test('trazo activo + pérdida de foco y volver pulsado: no se reanuda',()=>{const e=env();e.on.pointerdown(e.ev(50,50));e.on.pointermove(e.ev(60,50));e.won.blur({type:'blur'});const n=e.wire.length;e.on.pointermove(e.ev(80,60));assert.strictEqual(e.p.active,null);assert.strictEqual(e.wire.length,n);});
 let bad=0;for(const [n,f] of T){try{f();console.log('  ok   '+n);}catch(err){bad++;console.log('  FALLO '+n+' · '+String(err.message).split('\n')[0]);}}
 console.log(`${T.length-bad}/${T.length} correctas`);process.exit(bad?1:0);

@@ -237,9 +237,11 @@ class Painter {
   // Escuchar en documento no sustituye el evento nativo; sólo cierra un trazo pendiente.
   on(document,'pointerup',stop,true);
   on(document,'pointercancel',stop,true);
-  on(el,'lostpointercapture',e=>{if(e.pointerId===this.active)this.finishActive(false);});
-  on(window,'blur',()=>this.finishActive(false));
-  on(document,'visibilitychange',()=>{if(document.hidden)this.finishActive(false);});
+  // Perder foco, visibilidad o captura termina el trazo y anula un inicio pendiente desde el margen (D9b): volver con el botón
+  // pulsado no dibuja; hace falta soltar y volver a pulsar.
+  on(el,'lostpointercapture',e=>{if(this.armed?.id===e.pointerId)this.armed=null;if(e.pointerId===this.active)this.finishActive(false);});
+  on(window,'blur',()=>{this.armed=null;this.finishActive(false);});
+  on(document,'visibilitychange',()=>{if(document.hidden){this.armed=null;this.finishActive(false);}});
   on(el,'contextmenu',e=>e.preventDefault());
  }
 
