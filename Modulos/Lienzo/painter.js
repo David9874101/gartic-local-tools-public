@@ -7,10 +7,14 @@ class Painter {
   this.localOnly=!!opts.localOnly;this.transparent=!!opts.transparent;
   this.canvas=canvas;this.viewport=null;this.ctx=canvas.getContext('2d',{alpha:this.transparent,willReadFrequently:true});
   this.tool='brush';this.size=6;this.opacity=1;this.color='#171717';this.active=null;this.prev=null;
-  this.revision=0;this.undoStack=[];this.redoStack=[];this.pendingBefore=null;this.onChange=null;this.lassoPoints=null;this.preview=null;this.strokeOpacity=1;this.recordedPath=null;this.liveStrokeId=null;
+  this.revision=0;this.undoStack=[];this.redoStack=[];this.pendingBefore=null;this.onChange=null;this.lassoPoints=null;this.preview=null;this.strokeOpacity=1;this.recordedPath=null;this.liveStrokeId=null;this.locked=null;
   this.ctx.lineCap='round';this.ctx.lineJoin='round';this.clear(false);this.install();
  }
  notify(){this.onChange?.();}
+ // Configuración del trazo en curso, fijada al empezar: es la que se envía, así que lo pintado no puede diferir de ella.
+ // Los cambios durante el trazo actualizan los controles y valen para el siguiente.
+ lock(){this.locked={tool:this.tool,color:this.color,size:this.size,opacity:this.opacity};}
+ get use(){return this.locked||this;}
  px(){return this.localOnly?null:window.GLTCanvasProxy;}
  // Guarda únicamente los píxeles que cambiaron en cada operación. No se descartan pasos antiguos.
  snapshot(){return this.ctx.getImageData(0,0,this.canvas.width,this.canvas.height);}
@@ -53,10 +57,10 @@ class Painter {
   if(k===4||k===6){c.rect(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.abs(b.x-a.x),Math.abs(b.y-a.y));return k===6?'fill':'stroke';}
   const t=(b.x-a.x)/2,n=(b.y-a.y)/2,x=Math.round(a.x+t),y=Math.round(a.y+n),l=(Math.sqrt(2)-1)/3*4;
   c.moveTo(x,y-n);c.bezierCurveTo(x+l*t,y-n,x+t,y-l*n,x+t,y);c.bezierCurveTo(x+t,y+l*n,x+l*t,y+n,x,y+n);c.bezierCurveTo(x-l*t,y+n,x-t,y+l*n,x-t,y);c.bezierCurveTo(x-t,y-l*n,x-l*t,y-n,x,y-n);return k===7?'fill':'stroke';}
- paintShape(c,a,b,alpha){c.save();c.globalAlpha=alpha;c.strokeStyle=c.fillStyle=this.color;c.lineWidth=this.size;c.lineCap=c.lineJoin='round';const mode=this.shapePath(c,a,b);mode==='fill'?c.fill():c.stroke();c.restore();}
- drawShapePreview(){if(!this.preview)return;const c=this.preview.getContext('2d');c.clearRect(0,0,this.preview.width,this.preview.height);this.preview.style.opacity='1';if(this.shapeFrom)this.paintShape(c,this.shapeFrom,this.shapeTo,this.opacity);}
- commitShape(a,b){this.drawShapePreview();if(a.x===b.x&&a.y===b.y)return false;this.beginChange();this.paintShape(this.ctx,a,b,this.opacity);
-  if(this.commitChange())this.px()?.record({type:'shape',tool:this.shapeKind,color:this.color,opacity:this.opacity,size:this.size,points:[[a.x,a.y],[b.x,b.y]]});return true;}
+ paintShape(c,a,b,alpha){const k=this.use;c.save();c.globalAlpha=alpha;c.strokeStyle=c.fillStyle=k.color;c.lineWidth=k.size;c.lineCap=c.lineJoin='round';const mode=this.shapePath(c,a,b);mode==='fill'?c.fill():c.stroke();c.restore();}
+ drawShapePreview(){if(!this.preview)return;const c=this.preview.getContext('2d');c.clearRect(0,0,this.preview.width,this.preview.height);this.preview.style.opacity='1';if(this.shapeFrom)this.paintShape(c,this.shapeFrom,this.shapeTo,this.use.opacity);}
+ commitShape(a,b){const k=this.use;this.drawShapePreview();if(a.x===b.x&&a.y===b.y)return false;this.beginChange();this.paintShape(this.ctx,a,b,k.opacity);
+  if(this.commitChange())this.px()?.record({type:'shape',tool:this.shapeKind,color:k.color,opacity:k.opacity,size:k.size,points:[[a.x,a.y],[b.x,b.y]]});return true;}
  setTool(tool){if(!['brush','eraser','picker','fill','lasso'].includes(tool))return false;this.finishActive(false);this.tool=tool;this.notify();return true;}
  setSize(value){this.size=Math.max(.2,Math.min(300,Math.round(value*10)/10));this.notify();}
  setColor(value){if(!/^#[0-9a-f]{6}$/i.test(value))return;this.color=value;this.notify();}
@@ -72,12 +76,12 @@ class Painter {
   this.preview.style.opacity=String(this.strokeOpacity);
  }
  stroke(a,b){
-  const c=(this.preview||this.canvas).getContext('2d');
+  const c=(this.preview||this.canvas).getContext('2d'),k=this.use;
   c.save();c.globalAlpha=1;
-  c.strokeStyle=this.tool==='eraser'?'#ffffff':this.color;c.fillStyle=c.strokeStyle;
-  c.lineWidth=this.size;c.lineCap='round';c.lineJoin='round';
+  c.strokeStyle=k.tool==='eraser'?'#ffffff':k.color;c.fillStyle=c.strokeStyle;
+  c.lineWidth=k.size;c.lineCap='round';c.lineJoin='round';
   c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();
-  if(a.x===b.x&&a.y===b.y){c.beginPath();c.arc(a.x,a.y,this.size/2,0,Math.PI*2);c.fill();}
+  if(a.x===b.x&&a.y===b.y){c.beginPath();c.arc(a.x,a.y,k.size/2,0,Math.PI*2);c.fill();}
   c.restore();
  }
  finishStroke(commit=true,remote=false){
@@ -95,15 +99,15 @@ class Painter {
   c.save();c.beginPath();c.moveTo(points[0].x,points[0].y);
   for(let i=1;i<points.length;i++)c.lineTo(points[i].x,points[i].y);
   if(points.length>2)c.closePath();
-  const alpha=Math.max(.08,Math.min(.85,this.opacity*.4));c.globalAlpha=alpha;c.fillStyle=this.color;c.fill();c.globalAlpha=1;c.strokeStyle='#ffffff';c.lineWidth=2;c.stroke();
+  const k=this.use,alpha=Math.max(.08,Math.min(.85,k.opacity*.4));c.globalAlpha=alpha;c.fillStyle=k.color;c.fill();c.globalAlpha=1;c.strokeStyle='#ffffff';c.lineWidth=2;c.stroke();
   c.setLineDash([5,4]);c.strokeStyle='#242424';c.lineWidth=1;c.stroke();c.restore();
  }
  completeLasso(){
   const points=this.lassoPoints;this.lassoPoints=null;this.drawLassoPreview();
   if(!points||points.length<3)return false;
-  this.beginChange();const c=this.ctx;c.save();c.globalAlpha=this.opacity;c.fillStyle=this.color;c.beginPath();
+  const k=this.use;this.beginChange();const c=this.ctx;c.save();c.globalAlpha=k.opacity;c.fillStyle=k.color;c.beginPath();
   c.moveTo(points[0].x,points[0].y);for(let i=1;i<points.length;i++)c.lineTo(points[i].x,points[i].y);
-  c.closePath();c.fill();c.restore();if(this.commitChange())this.px()?.record({type:'lasso',tool:'lasso',color:this.color,opacity:this.opacity,points:points.map(p=>[p.x,p.y])});return true;
+  c.closePath();c.fill();c.restore();if(this.commitChange())this.px()?.record({type:'lasso',tool:'lasso',color:k.color,opacity:k.opacity,points:points.map(p=>[p.x,p.y])});return true;
  }
  // En una capa transparente (boceto), un píxel vacío no tiene color propio: se toma el del dibujo de debajo (under).
  pick(p){let d=this.ctx.getImageData(Math.floor(p.x),Math.floor(p.y),1,1).data;if(this.transparent&&d[3]===0&&this.under)d=this.under.ctx.getImageData(Math.floor(p.x),Math.floor(p.y),1,1).data;this.setColor('#'+Array.from(d).slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase());this.onPick?.(this.color);return this.color;}
@@ -169,7 +173,7 @@ class Painter {
    this.finishStroke(!cancel,strokeId!==null);
    if(strokeId!==null)this.px()?.endStroke(strokeId,cancel);
   }
-  this.prev=null;
+  this.prev=null;this.locked=null;
   return true;
  }
  install(){const el=this.canvas;
@@ -182,13 +186,13 @@ class Painter {
     const p=this.pos(e);
     if(this.tool==='picker'){this.pick(p);e.preventDefault();return;}
     if(this.tool==='fill'){this.fill(p);e.preventDefault();return;}
-    if(this.tool==='shape'){this.active=e.pointerId;this.shapeFrom=p;this.shapeTo=p;try{el.setPointerCapture(e.pointerId);}catch{}this.drawShapePreview();e.preventDefault();return;}
+    if(this.tool==='shape'){this.lock();this.active=e.pointerId;this.shapeFrom=p;this.shapeTo=p;try{el.setPointerCapture(e.pointerId);}catch{}this.drawShapePreview();e.preventDefault();return;}
     if(this.tool==='lasso'){
-      this.active=e.pointerId;this.lassoPoints=[p];
+      this.lock();this.active=e.pointerId;this.lassoPoints=[p];
       try{el.setPointerCapture(e.pointerId);}catch{}
       this.drawLassoPreview();e.preventDefault();return;
     }
-    this.beginChange();this.active=e.pointerId;this.prev=p;
+    this.lock();this.beginChange();this.active=e.pointerId;this.prev=p;
     this.liveStrokeId=this.px()?.beginStroke({tool:this.tool,color:this.color,opacity:this.tool==='eraser'?1:this.opacity,size:this.size,device:e.pointerType||'unknown',point:[p.x,p.y]})??null;
     this.prepareStroke();
     try{el.setPointerCapture(e.pointerId);}catch{}
