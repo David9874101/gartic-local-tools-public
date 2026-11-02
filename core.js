@@ -40,14 +40,19 @@ function createWindow({id,title,parent=document.documentElement,tag='section',cl
  const close=document.createElement('button');close.type='button';close.textContent='×';close.title='Cerrar';close.addEventListener('click',()=>el.hidden=true);
  header.append(heading,close);el.append(header);parent.append(el);return el;
 }
-// Aviso no bloqueante: una sola fila por clave, sin capturar la entrada salvo su botón de cerrar. Sin texto, se retira.
-function notice(key,text,{level='warn'}={}){
+// Aviso no bloqueante: una sola fila por clave, sin capturar la entrada salvo sus botones. Sin texto, se retira.
+// action={label,run} añade un botón que ejecuta run una sola vez; cada llamada sin action lo quita.
+function notice(key,text,{level='warn',action=null}={}){
  let box=document.getElementById('glt-notices'),row=box?[...box.children].find(x=>x.dataset.key===key):null;
  if(!text){row?.remove();if(box&&!box.children.length)box.remove();return;}
  if(!box){box=document.createElement('div');box.id='glt-notices';syncTheme();document.documentElement.append(box);}
  if(!row){row=document.createElement('div');row.dataset.key=key;row.setAttribute('role','alert');
   const body=document.createElement('span'),close=document.createElement('button');close.type='button';close.textContent='×';close.title='Cerrar aviso';close.setAttribute('aria-label','Cerrar aviso');close.addEventListener('click',()=>notice(key,null));row.append(body,close);box.append(row);}
  row.className='glt-notice glt-notice-'+(level==='error'?'error':'warn');row.firstChild.textContent=text;
+ let act=row.querySelector('.glt-notice-action');
+ if(!action||typeof action.run!=='function'){act?.remove();return;}
+ if(!act){act=document.createElement('button');act.type='button';act.className='glt-notice-action';row.insertBefore(act,row.lastChild);}
+ act.textContent=String(action.label||'Aceptar').slice(0,40);act.onclick=()=>{act.onclick=null;act.disabled=true;try{action.run();}catch(e){log('error','Core','Acción de aviso: '+String(e?.message||e).slice(0,120));}};
 }
 function registerModule(name,{defaults={},start=()=>{},stop=()=>{}}={}){
  if(!safeName(name))throw Error('Nombre de módulo inválido');if(registry.has(name))return registry.get(name);

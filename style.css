@@ -362,3 +362,5 @@ html[data-glt-lienzo="on"]:not([data-glt-native-canvas]) .drawingContainer:not(.
 #glt-notices .glt-notice{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 13px;background:var(--glt-bg,#352b60);color:var(--glt-text,#fff9ed);border:2px solid var(--glt-accent,#f1b945);border-radius:9px;box-shadow:0 6px 18px #0007;}
 #glt-notices .glt-notice-error{border-color:var(--glt-edge,#9b83cc);border-style:dashed;}
 #glt-notices .glt-notice button{pointer-events:auto;flex:none;width:24px;height:24px;padding:0;background:var(--glt-surface,#47376f);color:var(--glt-text,#fff9ed);border:1px solid var(--glt-edge,#9b83cc);border-radius:6px;cursor:pointer;}
+#glt-notices .glt-notice button.glt-notice-action{width:auto;padding:0 10px;background:var(--glt-accent,#f1b945);color:var(--glt-accent-text,#2b1d4f);border-color:var(--glt-accent,#f1b945);}
+#glt-notices .glt-notice button.glt-notice-action:disabled{opacity:.6;cursor:default;}
