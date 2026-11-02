@@ -629,10 +629,13 @@
       // Las teclas no deben llegar a los atajos ni a Gartic mientras se decide.
       const keys=e=>{if(d.contains(e.target))e.stopImmediatePropagation();};window.addEventListener('keydown',keys,true);
       const poll=setInterval(()=>{const g=window.GLTLifecycle.guard(name);if(g.level!==shown)render(g);},250);
+      // Confirmar se resuelve en el propio clic: la desactivación (y el bloqueo de entrada de quiesce) corre en esta misma tarea,
+      // antes de que el navegador procese otra entrada. El evento close llega en una tarea posterior. Cancelar y Esc siguen por close.
+      let settled=false;const finish=ok=>{if(settled)return;settled=true;clearInterval(poll);window.removeEventListener('keydown',keys,true);done(ok);};
       keep.addEventListener('click',()=>d.close('cancel'));
       // El estado puede haber empeorado desde el último aviso: entonces se muestra el aviso nuevo y se pide confirmar otra vez.
-      go.addEventListener('click',()=>{const g=window.GLTLifecycle.guard(name);if(GUARD_RANK[g.level]>GUARD_RANK[shown]){render(g);return;}d.close('confirm');});
-      d.addEventListener('close',()=>{clearInterval(poll);window.removeEventListener('keydown',keys,true);const ok=d.returnValue==='confirm';d.remove();done(ok);});
+      go.addEventListener('click',()=>{const g=window.GLTLifecycle.guard(name);if(GUARD_RANK[g.level]>GUARD_RANK[shown]){render(g);return;}finish(true);d.close('confirm');});
+      d.addEventListener('close',()=>{const ok=d.returnValue==='confirm';d.remove();finish(ok);});
       (document.getElementById('glt-root')||document.body).append(d);d.showModal();keep.focus();
     });
   }
