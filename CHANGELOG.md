@@ -2,6 +2,13 @@
 
 Formato: una sección por versión publicada. Las versiones de prueba anteriores a 4.6.24 se documentan en [docs/changelog/](docs/changelog/README.md) (`CAMBIOS_*`, `NOVEDADES_*`, `NOTAS_*`, …).
 
+## 4.7.0 Fidelity F4 (compilación de laboratorio, sin publicar)
+Corrección sobre F3 `f2d0f90`. **No resuelve la fidelidad global del Lienzo:** D5, D6 y D8 siguen abiertos; la sensibilidad a la presión queda como funcionalidad pendiente.
+
+**Lienzo**
+- Al salir del área dibujable con el botón o el lápiz pulsado, el trazo se recorta en la frontera y termina: ya no recorre el borde ni se une al volver (D9).
+- Pulsar fuera del área dibujable no empieza un trazo. Con zoom, el área es la parte visible del lienzo.
+
 ## 4.7.0 Fidelity F3 (compilación de laboratorio, sin publicar)
 Corrección sobre F2 `7fba17b`. **No resuelve la fidelidad global del Lienzo:** D5 y D6 siguen abiertos.
 
