@@ -313,7 +313,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
  // Solo 'manual' cancela el trazo en curso, sin enviar nada; los demás flujos terminan el trazo como siempre. Una desconexión
  // no cierra la sesión: la pausa la gestiona el Lienzo sin pasar por aquí.
  let lastEnd=null,draining=null;
- function release(why,kind='exit'){if(!session)return;const s=session;session=null;lastEnd={kind,why};setState('DISPOSING',why);try{s.dispose(kind);}catch(err){lastEnd.error=String(err?.message||err).slice(0,160);console.warn('GLT Native Canvas: error al desmontar',err);}
+ function release(why,kind='exit'){if(!session)return;const s=session;session=null;lastEnd={kind,why};if(kind==='manual'&&s.cancelledStroke)lastEnd.cancelledStroke=true;setState('DISPOSING',why);try{s.dispose(kind);}catch(err){lastEnd.error=String(err?.message||err).slice(0,160);console.warn('GLT Native Canvas: error al desmontar',err);}
   setState(moduleOn?'WAITING':'INACTIVE',why);schedule();}
  // Transiciones: un único montaje por superficie; sin semiactivaciones (si algo falla, se desmonta y pasa a ERROR).
  function tick(){scheduled=false;
@@ -389,9 +389,9 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   guard(){const s=session;if(!s)return state==='INACTIVE'||state==='WAITING'?'none':'unknown';if(state!=='ACTIVE')return 'unknown';return s.active().active!==null?'stroke':'round';},
   // Primer paso de una desactivación confirmada: bloquea la entrada de la sesión y cancela el trazo a medias, sin enviar nada
   // más de él. Lo ya encolado sigue su curso; el resto lo hace el cierre con motivo 'manual'.
-  halt(){const s=session;if(!s||s.halted)return;s.halted=true;s.host.style.pointerEvents='none';s.blockReady(true);try{s.active().finishActive(true);s.painter.finishActive(true);}catch{}},
+  halt(){const s=session;if(!s||s.halted)return;s.halted=true;s.host.style.pointerEvents='none';s.blockReady(true);try{s.cancelledStroke=s.active().active!==null;s.active().finishActive(true);s.painter.finishActive(true);}catch{}},
   // Reactivación pedida antes de terminar la desactivación: la misma sesión vuelve a admitir entrada.
-  resume(){const s=session;if(!s||!s.halted)return;s.halted=false;s.host.style.pointerEvents='';s.blockReady(false);},
+  resume(){const s=session;if(!s||!s.halted)return;s.halted=false;s.cancelledStroke=false;s.host.style.pointerEvents='';s.blockReady(false);},
   // Avisa cuando no quede ninguna sesión abierta y deja de abrir otras. No interrumpe la ronda en curso.
   drain(done){draining=done;schedule();},get reason(){return reason},get lastEnd(){return lastEnd},execute,handleKey,yieldsToNative,
   registerFeature(f){if(!f||typeof f.mount!=='function'||features.includes(f))return false;features.push(f);if(session)mountFeature(session,f);return true;},

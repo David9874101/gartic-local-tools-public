@@ -9,7 +9,9 @@
  // Tras cerrar la sesión la cola todavía descarta lo suyo: se espera a que se vacíe, con tope, y se cuenta solo esa ronda.
  function closing(from,kind){const to=proxy()?.deliveryMark?.();let tries=0;const t=setInterval(()=>{if((proto()?.status?.()?.queued??0)>0&&++tries<30)return;clearInterval(t);
    const d=proxy()?.delivery?.(from,to);if(!d)return;const lost=d.noEnviado+d.local+d.pendiente;window.GLTCore?.log?.('info','Lienzo','Ronda cerrada: '+JSON.stringify(d));
-   if(lost>0&&(kind==='round'||kind==='exit'||kind==='manual'))window.GLTCore?.ui?.notice?.('lienzo-delivery',`${lost===1?'1 operación':lost+' operaciones'} de la ronda no llegaron a enviarse a Gartic${kind==='manual'?' al desactivar Lienzo':''} y no se pueden recuperar.`);},150);}
+   // Al desactivar a mano se cuentan solo las pendientes descartadas; un trazo a medias se canceló a propósito y se dice aparte.
+   const manual=kind==='manual',cut=manual&&NC.lastEnd?.cancelledStroke?' El trazo a medias se canceló a propósito al desactivar y no está incluido.':'';
+   if(lost>0&&(kind==='round'||kind==='exit'||manual))window.GLTCore?.ui?.notice?.('lienzo-delivery',`${lost===1?'1 operación':lost+' operaciones'}${manual?(lost===1?' pendiente':' pendientes'):''} de la ronda no llegaron a enviarse a Gartic${manual?' al desactivar Lienzo':''} y no se pueden recuperar.${cut}`);},150);}
  NC.registerFeature({id:'delivery',mount(api){
   const style=document.createElement('style');style.textContent=CSS;document.head.append(style);
   const el=document.createElement('div');el.className='glt-delivery';el.hidden=true;api.stage.append(el);

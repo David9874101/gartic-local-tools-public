@@ -55,14 +55,19 @@ test('contexto invalidado durante el vaciado: termina, sin reactivar ni guardar'
 test('sin recursos residuales: temporizadores y avisos',async()=>{const e=env({queued:2});await activate(e);const p=e.L.set('Lienzo',false);await sleep(150);e.q.queued=0;e.q.pendiente=0;await p;await sleep(50);
  assert.strictEqual(e.timers.size,0,'temporizadores vivos: '+e.timers.size);assert.strictEqual(e.notices.size,0);});
 // Aviso de entrega (D1c) tras desactivar a mano: cuenta lo que quedó sin enviar, como al cerrar una ronda.
-function delivery(kind,lost){const notices=new Map(),el={hidden:true,remove(){},append(){}},feature={};
+function delivery(kind,lost,cancelledStroke){const notices=new Map(),el={hidden:true,remove(){},append(){}},feature={};
  const ctx={window:{},document:{createElement:()=>({...el}),head:{append(){}}},console,setTimeout,clearTimeout,setInterval,clearInterval,queueMicrotask,JSON};vm.createContext(ctx);
  Object.assign(ctx.window,{GLTNativeCanvas:{registerFeature:f=>Object.assign(feature,f),mounted:true,lastEnd:null},
   GLTCanvasProxy:{deliveryMark:()=>9,delivery:()=>({total:lost+1,local:0,pendiente:0,enviado:1,noEnviado:lost,parcial:0})},GLTStrokeProtocol:{status:()=>({queued:0}),subscribe:()=>()=>{}},
   GLTCore:{log(){},ui:{notice(key,text){if(text)notices.set(key,text);else notices.delete(key);}}}});
  vm.runInContext(src('Modulos/Lienzo/delivery-status.js'),ctx);const ac=new AbortController();feature.mount({stage:el,signal:ac.signal,roundMark:0});
- ctx.window.GLTNativeCanvas.mounted=false;ctx.window.GLTNativeCanvas.lastEnd={kind};ac.abort();return notices;}
+ ctx.window.GLTNativeCanvas.mounted=false;ctx.window.GLTNativeCanvas.lastEnd={kind,...(cancelledStroke?{cancelledStroke:true}:{})};ac.abort();return notices;}
 test('desactivar a mano con pérdidas: aviso con la cifra exacta',async()=>{const n=delivery('manual',3);await sleep(400);assert(/^3 operaciones .* al desactivar Lienzo/.test(n.get('lienzo-delivery')||''),'aviso: '+n.get('lienzo-delivery'));});
+test('textos: el aviso de vaciado habla de operaciones pendientes',async()=>{const e=env({queued:4});await activate(e);const p=e.L.set('Lienzo',false);await sleep(150);
+ const n=e.notices.get('lienzo-drain');e.q.queued=0;e.q.pendiente=0;await p;assert(/^Enviando 4 operaciones pendientes /.test(n?.text||''),'aviso: '+n?.text);});
+test('textos: con un trazo a medias cancelado, el aviso lo separa de las pendientes perdidas',async()=>{const n=delivery('manual',2,true);await sleep(400);const t=n.get('lienzo-delivery')||'';
+ assert(/^2 operaciones pendientes .* al desactivar Lienzo/.test(t)&&/trazo a medias .*a propósito/.test(t),'aviso: '+t);});
+test('textos: sin trazo cancelado no se menciona',async()=>{const n=delivery('manual',2,false);await sleep(400);const t=n.get('lienzo-delivery')||'';assert(t&&!/trazo a medias/.test(t),'aviso: '+t);});
 test('desactivar a mano sin pérdidas: sin aviso',async()=>{const n=delivery('manual',0);await sleep(400);assert(!n.has('lienzo-delivery'));});
 (async()=>{let bad=0;for(const [n,f] of T){try{await f();console.log('  ok   '+n);}catch(err){bad++;console.log('  FALLO '+n+' · '+String(err.message).split('\n')[0]);}}
  console.log(`${T.length-bad}/${T.length} correctas`);process.exit(bad?1:0);})();
