@@ -36,7 +36,7 @@
   guard:()=>NC.guard(),
   guardText:{none:'La ronda ya terminó: puedes desactivar Lienzo sin riesgo.',
    round:'Hay una ronda de dibujo en curso. Si desactivas Lienzo, dejarás de poder dibujar con él; lo pendiente se enviará primero (como máximo 5 s) y después Gartic recuperará su lienzo. Lo ya enviado no se borra.',
-   stroke:'Tienes un trazo en curso: si desactivas Lienzo, se cancela sin enviar nada más de él. Lo pendiente de antes se enviará primero (como máximo 5 s) y después Gartic recuperará su lienzo. Lo ya enviado no se borra.',
+   stroke:'Tienes un trazo en curso: si desactivas Lienzo, se cancela y se retira lo que ya se hubiera enviado de él. Lo pendiente de antes se enviará primero (como máximo 5 s) y después Gartic recuperará su lienzo. El resto de lo ya enviado no se borra.',
    unknown:'No se puede saber si hay una ronda en curso. Si desactivas Lienzo ahora, puede perderse lo que estés dibujando.'},
  });
  // Hasta que Core lo active, ninguna función del lienzo queda montada, tampoco si está desactivado desde el arranque.
