@@ -2,6 +2,13 @@
 
 Formato: una sección por versión publicada. Las versiones de prueba anteriores a 4.6.24 se documentan en [docs/changelog/](docs/changelog/README.md) (`CAMBIOS_*`, `NOVEDADES_*`, `NOTAS_*`, …).
 
+## 4.7.0 Fidelity F3 (compilación de laboratorio, sin publicar)
+Corrección sobre F2 `7fba17b`. **No resuelve la fidelidad global del Lienzo:** D5 y D6 siguen abiertos.
+
+**Lienzo**
+- Un trazo con muestras muy separadas llega completo a Gartic: la regla de 110 px era de GLT y lo cortaba (D3).
+- Si el puntero se mueve sin botón pulsado, el trazo se cierra sin unirse a la posición nueva.
+
 ## 4.7.0 Fidelity F2 (compilación de laboratorio, sin publicar)
 Corrección sobre F1 `bcf86b0`. **No resuelve la fidelidad global del Lienzo:** D3, D5 y D6 siguen abiertos.
 

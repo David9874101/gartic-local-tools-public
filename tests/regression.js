@@ -2,7 +2,7 @@
 const fs=require('fs');const path=require('path');const crypto=require('crypto');const cp=require('child_process');
 const root=path.resolve(__dirname,'..');const manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));
 function ok(condition,message){if(!condition)throw Error(message);console.log('PASS',message);}
-ok(manifest.version==='4.7.0'&&manifest.version_name==='4.7.0 Fidelity F2','versión 4.7.0 Fidelity F2');
+ok(manifest.version==='4.7.0'&&manifest.version_name==='4.7.0 Fidelity F3','versión 4.7.0 Fidelity F3');
 const scripts=manifest.content_scripts.flatMap(s=>s.js);
 for(const file of [...new Set([...scripts,manifest.background.service_worker])]){
  const full=path.join(root,file);ok(fs.existsSync(full),`archivo existe: ${file}`);
