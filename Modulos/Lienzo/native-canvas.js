@@ -280,7 +280,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   const s={host,surface,painter,viewport,sync,startPicker,colorSync,nativeInput,applySync,say,stepSize,setFineSize,features:[],active:cur,imports,importNative,ready,syncReady,
    dispose(kind){disposed=true;unmountControls();ctl.abort();cancelAnimationFrame(raf);ro.disconnect();try{if(kind==='manual')cur().finishActive(true);painter.finishActive(kind==='manual');}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;delete document.documentElement.dataset.gltCustomSize;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
-  s.api={host,stage,surface,preview,painter,viewport,say,get signal(){return ctl.signal;},W,H,own,applySync,addToolButton,
+  s.api={host,stage,surface,preview,painter,viewport,say,get signal(){return ctl.signal;},W,H,own,applySync,addToolButton,roundMark:proxy()?.deliveryMark?.()??0,
    // Color elegido en GLT (historial, rueda, conjuntos): pasa a ser el color activo y se refleja en el selector nativo.
    setColor(c){if(!/^#[0-9a-f]{6}$/i.test(c))return;c=c.toUpperCase();cur().setColor(c);reflectColor(c);},
    // Vista previa mientras se arrastra la rueda: solo el motor (el selector nativo se actualiza al soltar, no a cada paso).
