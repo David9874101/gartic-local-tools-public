@@ -375,25 +375,20 @@
    const normalizedColor=/^#[0-9a-f]{6}$/i.test(op.color)?op.color.toUpperCase():'#000000';
    const normalizedOpacity=Number.isFinite(Number(op.opacity))?clamp(Number(op.opacity),0,1):1;
    const config=tool===1?[normalizedColor,clamp(sizeToGame(Number(op.size)||6),.2,200),clamp(Math.round(normalizedOpacity*10),1,10)]:clamp(sizeToGame(Number(op.size)||6),.2,200);
-   const data=[tool,id,config,start[0],start[1]];live.set(op.strokeId,{id,tool,config,x:start[0],y:start[1],data,lastFlush:Date.now(),sourceX:op.point[0],sourceY:op.point[1],broken:false});
+   const data=[tool,id,config,start[0],start[1]];live.set(op.strokeId,{id,tool,config,x:start[0],y:start[1],data,lastFlush:Date.now(),sourceX:op.point[0],sourceY:op.point[1]});
    return experiment==='drawbot-live'?pacedEmit(1,data,{sourceStrokeId:op.sourceStrokeId}):experiment==='end-only'?true:emit(1,data);
   }
   if(op.kind==='move'){
-   const stroke=live.get(op.strokeId);if(!stroke||stroke.broken||!Array.isArray(op.points))return false;
+   const stroke=live.get(op.strokeId);if(!stroke||!Array.isArray(op.points))return false;
    const increment=[];
    for(const rawPoint of op.points){if(!validPoint(rawPoint))continue;const pt=experiment==='drawbot-live'?pointToGame(rawPoint):rawPoint;const dx=pt[0]-stroke.x,dy=pt[1]-stroke.y;
     if(!dx&&!dy)continue;
-    // El motor local puede perder captura del lápiz o enviar un punto obsoleto tras cambiar de ventana.
-    // No unir teletransportes: producirían las líneas fantasma que se observan en Gartic.
+    // La distancia entre muestras no decide nada aquí: un trazo rápido es legítimo y debe llegar igual que se pintó. Quien cierra
+    // un trazo perdido (foco, captura, botón soltado) es el pintor, para que lo local y lo enviado no puedan divergir.
     const jump=Math.hypot(rawPoint[0]-stroke.sourceX,rawPoint[1]-stroke.sourceY);
-    if(jump>110){strokeIntegrity.rejectedSegments++;stroke.broken=true;
-      strokeIntegrity.recent.push({id:stroke.id,jump:Math.round(jump),reason:'jump'});if(strokeIntegrity.recent.length>16)strokeIntegrity.recent.shift();
-      // Cancelar SOLO los puntos posteriores; mantener intactos los puntos anteriores válidos.
-      break;
-    }
     strokeIntegrity.maxAcceptedJump=Math.max(strokeIntegrity.maxAcceptedJump,Math.round(jump));
     increment.push(dx,dy);stroke.data.push(dx,dy);stroke.x=pt[0];stroke.y=pt[1];stroke.sourceX=rawPoint[0];stroke.sourceY=rawPoint[1];}
-   if(!increment.length)return !stroke.broken;
+   if(!increment.length)return true;
    // GPMod streaming tool uses full stroke coords at progress with d=3.
    if(experiment==='drawbot-live'){
     // Ritmo nativo medido (bundle: setInterval 1000 ms; captura real: 1,1 d:3 por trazo). Con 135 ms GLT enviaba ≈3× más.

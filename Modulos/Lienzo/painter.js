@@ -200,6 +200,9 @@ class Painter {
   });
   on(el,'pointermove',e=>{
     if(e.pointerId!==this.active)return;
+    // Sin botón pulsado el trazo ya terminó aunque no llegara pointerup: la posición nueva no le pertenece. En lápiz se exige además
+    // presión nula, porque algún controlador podría no informar buttons durante el contacto.
+    if(e.buttons===0&&(e.pointerType!=='pen'||e.pressure===0)){this.finishActive(false);return;}
     const coalesced=e.getCoalescedEvents?.();const samples=coalesced?.length?coalesced:[e];const emitted=[];
     for(const s of samples){const p=this.pos(s);
       if(this.shapeFrom){this.shapeTo=p;continue;}
