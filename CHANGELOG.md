@@ -2,6 +2,14 @@
 
 Formato: una sección por versión publicada. Las versiones de prueba anteriores a 4.6.24 se documentan en [docs/changelog/](docs/changelog/README.md) (`CAMBIOS_*`, `NOVEDADES_*`, `NOTAS_*`, …).
 
+## 4.7.0 Fidelity F1 (compilación de laboratorio, sin publicar)
+Corrección sobre L3.2 `8d3a32b`. **No resuelve la fidelidad global del Lienzo:** D3, D4, D5 y D6 siguen abiertos.
+
+**Lienzo**
+- Un trazo que no cambia píxeles conserva su entrada en deshacer y rehacer: Z y X actúan igual en el lienzo y en Gartic (D2).
+- El registro distingue operaciones locales, pendientes, enviadas y no enviadas. «Enviada» significa escrita en el socket, no aceptada por el servidor (D1b).
+- Indicador de pendientes durante la ronda y aviso, al cerrarse, con las operaciones que no llegaron a enviarse. Sin recuperación automática (D1c).
+
 ## 4.7.0 Lifecycle L3.2 (compilación de laboratorio, sin publicar)
 Corrección sobre L3.1 `de184ab`.
 
