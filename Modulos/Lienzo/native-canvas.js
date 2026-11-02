@@ -383,8 +383,11 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
  window.GLTNativeCanvas=Object.freeze({get active(){return state==='ACTIVE'},get mounted(){return !!session},get state(){return state},release:()=>release('laboratorio abierto','lab'),
   // Riesgo de desactivar ahora, para el aviso de Core. Un estado de transición no se da por seguro.
   guard(){const s=session;if(!s)return state==='INACTIVE'||state==='WAITING'?'none':'unknown';if(state!=='ACTIVE')return 'unknown';return s.active().active!==null?'stroke':'round';},
-  // Primer paso de una desactivación confirmada: bloquea la entrada de la sesión; el resto lo hace el cierre con motivo 'manual'.
-  halt(){const s=session;if(!s)return;s.halted=true;s.host.style.pointerEvents='none';},
+  // Primer paso de una desactivación confirmada: bloquea la entrada de la sesión y cancela el trazo a medias, sin enviar nada
+  // más de él. Lo ya encolado sigue su curso; el resto lo hace el cierre con motivo 'manual'.
+  halt(){const s=session;if(!s||s.halted)return;s.halted=true;s.host.style.pointerEvents='none';try{s.active().finishActive(true);s.painter.finishActive(true);}catch{}},
+  // Reactivación pedida antes de terminar la desactivación: la misma sesión vuelve a admitir entrada.
+  resume(){const s=session;if(!s||!s.halted)return;s.halted=false;s.host.style.pointerEvents='';},
   // Avisa cuando no quede ninguna sesión abierta y deja de abrir otras. No interrumpe la ronda en curso.
   drain(done){draining=done;schedule();},get reason(){return reason},get lastEnd(){return lastEnd},execute,handleKey,yieldsToNative,
   registerFeature(f){if(!f||typeof f.mount!=='function'||features.includes(f))return false;features.push(f);if(session)mountFeature(session,f);return true;},

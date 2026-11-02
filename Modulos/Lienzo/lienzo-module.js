@@ -4,20 +4,39 @@
 (()=>{'use strict';
  const L=window.GLTLifecycle,NC=window.GLTNativeCanvas;if(!L||!NC)return;
  const show=enabled=>window.GLTCore?.events.dispatchEvent(new CustomEvent('glt:module-visibility',{detail:{name:'Lienzo',enabled}}));
+ // Desactivar con operaciones en cola no las pierde en silencio: con la entrada ya bloqueada, la cola sigue a su ritmo hasta
+ // vaciarse, como mucho DRAIN_MS. Terminan antes el cierre de la sesión, «Desactivar ya» y una reactivación pedida mientras
+ // tanto, que deja la sesión como estaba. Lo que quede lo corta el apagado del espejo y lo cuenta el aviso de entrega.
+ // La cola se observa en dos lecturas seguidas: el estado de MAIN llega con un instante de retraso.
+ const DRAIN_MS=5000,POLL_MS=100;let draining=null;
+ const queued=()=>window.GLTStrokeProtocol?.status?.()?.queued??0,pending=()=>window.GLTCanvasProxy?.delivery?.()?.pendiente??0;
+ const drainNotice=(n,run)=>window.GLTCore?.ui?.notice?.('lienzo-drain',run?`Enviando ${n===1?'1 operación':n>1?n+' operaciones':'lo pendiente'} antes de desactivar Lienzo…`:null,{action:run?{label:'Desactivar ya',run}:null});
+ function drainQueue(){if(draining)return draining.done;
+  const d={},t0=Date.now();let finish,cancel=false,empty=0,timer=0,shown=false;d.done=new Promise(ok=>finish=ok);draining=d;
+  const stop=()=>{cancel=true;step();};
+  function step(){if(draining!==d)return;let end=null;
+   if(L.status('Lienzo').desired&&!L.invalidated)end='reactivated';else if(!NC.mounted||NC.state!=='ACTIVE')end='closed';else if(cancel)end='cancel';
+   else if(!queued()&&!pending()){if(++empty>=2)end='empty';}else empty=0;
+   if(!end&&Date.now()-t0>=DRAIN_MS)end='timeout';
+   if(end){clearInterval(timer);draining=null;if(shown)drainNotice(null);finish(end);return;}
+   if(empty)return;shown=true;drainNotice(pending(),stop);}
+  timer=setInterval(step,POLL_MS);step();return d.done;}
  L.define({id:'Lienzo',title:'Lienzo',
   // Activar vence a un «false» heredado de la antigua casilla, que por sí solo mantendría Lienzo apagado al recargar.
   alsoSave:on=>on?{gltNativeCanvas:true}:null,
   // Con la extensión recargada, el dibujo en curso no se corta: Lienzo termina con la ronda y no vuelve a montarse.
   contextLost:'drain',drain:done=>NC.drain(done),
   enable(){show(true);},
-  // Antes de liberar nada: primero la entrada, después la transmisión.
-  quiesce(){NC.halt();window.GLTCanvasProxy?.setMirrorEnabled?.(false);},
-  disable(){NC.halt();window.GLTCanvasProxy?.setMirrorEnabled?.(false);const before=NC.lastEnd;show(false);const end=NC.lastEnd;if(end!==before&&end?.error)throw Error(end.error);},
+  // Antes de liberar nada: primero la entrada, después se vacía la cola y al final se corta la transmisión.
+  quiesce(){NC.halt();},
+  async disable(){NC.halt();const how=await drainQueue();
+   if(how==='reactivated'){NC.resume();return;}
+   window.GLTCanvasProxy?.setMirrorEnabled?.(false);const before=NC.lastEnd;show(false);const end=NC.lastEnd;if(end!==before&&end?.error)throw Error(end.error);},
   status:()=>({phase:NC.state,reason:NC.reason}),
   guard:()=>NC.guard(),
   guardText:{none:'La ronda ya terminó: puedes desactivar Lienzo sin riesgo.',
-   round:'Hay una ronda de dibujo en curso. Si desactivas Lienzo, dejará de enviarse lo que dibujes y Gartic recuperará su lienzo. Lo ya enviado no se borra.',
-   stroke:'Tienes un trazo en curso y puede quedar incompleto. Si desactivas Lienzo, se cancela sin enviar nada más y Gartic recupera su lienzo. Lo ya enviado no se borra.',
+   round:'Hay una ronda de dibujo en curso. Si desactivas Lienzo, dejarás de poder dibujar con él; lo pendiente se enviará primero (como máximo 5 s) y después Gartic recuperará su lienzo. Lo ya enviado no se borra.',
+   stroke:'Tienes un trazo en curso: si desactivas Lienzo, se cancela sin enviar nada más de él. Lo pendiente de antes se enviará primero (como máximo 5 s) y después Gartic recuperará su lienzo. Lo ya enviado no se borra.',
    unknown:'No se puede saber si hay una ronda en curso. Si desactivas Lienzo ahora, puede perderse lo que estés dibujando.'},
  });
  // Hasta que Core lo active, ninguna función del lienzo queda montada, tampoco si está desactivado desde el arranque.
