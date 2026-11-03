@@ -27,6 +27,7 @@
   // Con la extensión recargada, el dibujo en curso no se corta: Lienzo termina con la ronda y no vuelve a montarse.
   contextLost:'drain',drain:done=>NC.drain(done),
   enable(){show(true);},
+  ...(NC.prepareDisable?{prepareDisable:ctx=>NC.prepareDisable(ctx)}:{}),
   // Antes de liberar nada: primero la entrada, después se vacía la cola y al final se corta la transmisión.
   quiesce(){NC.halt();},
   async disable(){NC.halt();const how=await drainQueue();

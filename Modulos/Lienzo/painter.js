@@ -43,15 +43,15 @@ class Painter {
   this.revision++;this.undoStack.push(change);this.px()?.stagePixelChange?.(change);
   this.redoStack.length=0;this.notify();return true;
  }
- undo(){this.finishActive(false);if(!this.undoStack.length)return false;
+ undo(){if(this.inputSuspended)return false;this.finishActive(false);if(!this.undoStack.length)return false;
   const change=this.undoStack.pop();if(!change.empty)this.ctx.putImageData(change.before,change.x,change.y);
   this.revision++;this.redoStack.push(change);this.px()?.record({type:'undo'});this.notify();return true;}
- redo(){this.finishActive(false);if(!this.redoStack.length)return false;
+ redo(){if(this.inputSuspended)return false;this.finishActive(false);if(!this.redoStack.length)return false;
   const change=this.redoStack.pop();if(!change.empty)this.ctx.putImageData(change.after,change.x,change.y);
   this.revision++;this.undoStack.push(change);this.px()?.record({type:'redo'});this.notify();return true;}
- clear(record=true){if(this.active!==null)this.finishActive(false);if(record)this.beginChange();const c=this.ctx;c.save();c.setTransform(1,0,0,1,0,0);if(this.transparent)c.clearRect(0,0,this.canvas.width,this.canvas.height);else{c.fillStyle='#ffffff';c.fillRect(0,0,this.canvas.width,this.canvas.height);}c.restore();if(record){if(this.commitChange())this.px()?.record({type:'clear'});}else this.notify();}
+ clear(record=true){if(this.inputSuspended)return false;if(this.active!==null)this.finishActive(false);if(record)this.beginChange();const c=this.ctx;c.save();c.setTransform(1,0,0,1,0,0);if(this.transparent)c.clearRect(0,0,this.canvas.width,this.canvas.height);else{c.fillStyle='#ffffff';c.fillRect(0,0,this.canvas.width,this.canvas.height);}c.restore();if(record){if(this.commitChange())this.px()?.record({type:'clear'});}else this.notify();}
  // Formas nativas de Gartic (códigos del protocolo): 3 línea, 4 rectángulo, 5 elipse, 6 rectángulo relleno, 7 elipse rellena.
- setShape(kind){if(![3,4,5,6,7].includes(kind))return false;this.finishActive(false);this.tool='shape';this.shapeKind=kind;this.notify();return true;}
+ setShape(kind){if(this.inputSuspended||![3,4,5,6,7].includes(kind))return false;this.finishActive(false);this.tool='shape';this.shapeKind=kind;this.notify();return true;}
  // Mismo dibujo que el renderizador del juego (chunk 560: rect/stroke/fill y elipse con cuatro curvas de Bézier).
  shapePath(c,a,b){const k=this.shapeKind;c.beginPath();if(k===3){c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);return 'stroke';}
   if(k===4||k===6){c.rect(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.abs(b.x-a.x),Math.abs(b.y-a.y));return k===6?'fill':'stroke';}
@@ -61,10 +61,10 @@ class Painter {
  drawShapePreview(){if(!this.preview)return;const c=this.preview.getContext('2d');c.clearRect(0,0,this.preview.width,this.preview.height);this.preview.style.opacity='1';if(this.shapeFrom)this.paintShape(c,this.shapeFrom,this.shapeTo,this.use.opacity);}
  commitShape(a,b){const k=this.use;this.drawShapePreview();if(a.x===b.x&&a.y===b.y)return false;this.beginChange();this.paintShape(this.ctx,a,b,k.opacity);
   if(this.commitChange())this.px()?.record({type:'shape',tool:this.shapeKind,color:k.color,opacity:k.opacity,size:k.size,points:[[a.x,a.y],[b.x,b.y]]});return true;}
- setTool(tool){if(!['brush','eraser','picker','fill','lasso'].includes(tool))return false;this.finishActive(false);this.tool=tool;this.notify();return true;}
- setSize(value){this.size=Math.max(.2,Math.min(300,Math.round(value*10)/10));this.notify();}
- setColor(value){if(!/^#[0-9a-f]{6}$/i.test(value))return;this.color=value;this.notify();}
- setOpacity(value){const n=Number(value);if(!Number.isFinite(n))return;this.opacity=Math.max(0,Math.min(1,n));this.notify();}
+ setTool(tool){if(this.inputSuspended||!['brush','eraser','picker','fill','lasso'].includes(tool))return false;this.finishActive(false);this.tool=tool;this.notify();return true;}
+ setSize(value){if(this.inputSuspended)return;this.size=Math.max(.2,Math.min(300,Math.round(value*10)/10));this.notify();}
+ setColor(value){if(this.inputSuspended||!/^#[0-9a-f]{6}$/i.test(value))return;this.color=value;this.notify();}
+ setOpacity(value){if(this.inputSuspended)return;const n=Number(value);if(!Number.isFinite(n))return;this.opacity=Math.max(0,Math.min(1,n));this.notify();}
  pos(e){const p=this.viewport?this.viewport.toCanvas(e.clientX,e.clientY):{x:e.offsetX,y:e.offsetY};return {x:Math.max(0,Math.min(this.canvas.width-1,p.x)),y:Math.max(0,Math.min(this.canvas.height-1,p.y))};}
  // Área dibujable: dentro del lienzo y, con vista, dentro de la parte visible. pos() limita al borde; esto decide si el puntero
  // sigue dentro, para que un trazo no se arrastre por el contorno ni se reanude al volver (D9).
@@ -166,7 +166,10 @@ class Painter {
  // Termina de forma segura un trazo si Windows Ink pierde captura al cambiar de ventana.
  // El siguiente pointerdown obtiene un pointerId nuevo; no retenemos IDs obsoletos.
  dispose(){this.finishActive(false);this.lifecycle?.abort();this.lifecycle=null;}
+ suspendInput(){this.inputSuspended=true;}
+ resolveSuspended(cancel=false){this.inputSuspended=false;this.armed=null;return this.finishActive(cancel);}
  finishActive(cancel=false){
+  if(this.inputSuspended)return false;
   if(this.active===null)return false;
   const id=this.active;this.active=null;
   try{if(this.canvas.hasPointerCapture(id))this.canvas.releasePointerCapture(id);}catch{}
@@ -188,6 +191,7 @@ class Painter {
   // Windows Ink puede informar isPrimary=false temporalmente durante una transición.
   // Un solo trazo activo sigue impidiendo contactos simultáneos.
   on(el,'pointerdown',e=>{
+    if(this.inputSuspended){e.preventDefault();return;}
     if(this.active!==null||e.pointerType==='touch'&&!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0))return;
     const p=this.pos(e);
     if(this.tool==='picker'){this.pick(p);e.preventDefault();return;}
@@ -208,13 +212,14 @@ class Painter {
     this.prepareStroke();
     try{el.setPointerCapture(e.pointerId);}catch{}
     this.stroke(p,p);};
-  on(el,'pointermove',e=>{const a=this.armed;if(!a||e.pointerId!==a.id||this.active!==null)return;
+  on(el,'pointermove',e=>{if(this.inputSuspended)return;const a=this.armed;if(!a||e.pointerId!==a.id||this.active!==null)return;
     if(e.buttons===0&&(e.pointerType!=='pen'||e.pressure===0)){this.armed=null;return;}
     const coalesced=e.getCoalescedEvents?.(),samples=coalesced?.length?coalesced:[e];
     for(const s of samples){const c=[s.clientX,s.clientY];if(!this.inside(...c)){a.last=c;continue;}
      this.armed=null;const entry=this.edge(c,a.last);this.begin(entry,e,c);const p=this.pos(s);this.stroke(this.prev,p);this.prev=p;if(this.liveStrokeId!==null)this.px()?.moveStroke(this.liveStrokeId,[[p.x,p.y]]);break;}
     e.preventDefault();});
   on(el,'pointermove',e=>{
+    if(this.inputSuspended)return;
     if(e.pointerId!==this.active)return;
     // Sin botón pulsado el trazo ya terminó aunque no llegara pointerup: la posición nueva no le pertenece. En lápiz se exige además
     // presión nula, porque algún controlador podría no informar buttons durante el contacto.
@@ -231,7 +236,7 @@ class Painter {
     if(exited){this.finishActive(false);e.preventDefault();return;}
     if(this.shapeFrom)this.drawShapePreview();else if(this.lassoPoints)this.drawLassoPreview();e.preventDefault();
   });
-  const stop=e=>{if(this.armed?.id===e.pointerId)this.armed=null;if(e.pointerId!==this.active)return;if(e.type==='pointerup'&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){const p=this.pos(e);if(this.shapeFrom)this.shapeTo=p;else if(this.lassoPoints)this.lassoPoints.push(p);else if(this.prev)this.release(e,p);}this.finishActive(e.type==='pointercancel');};
+  const stop=e=>{if(this.inputSuspended)return;if(this.armed?.id===e.pointerId)this.armed=null;if(e.pointerId!==this.active)return;if(e.type==='pointerup'&&Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){const p=this.pos(e);if(this.shapeFrom)this.shapeTo=p;else if(this.lassoPoints)this.lassoPoints.push(p);else if(this.prev)this.release(e,p);}this.finishActive(e.type==='pointercancel');};
   // Punto de soltar (D5): se pinta y se envía en el mismo trazo, recortado a la frontera si cae fuera, para que lo local y lo
   // enviado terminen igual. Un lápiz que informa (0,0) al soltar no aporta posición. Un trazo ya terminado no llega aquí.
   this.release=(e,p)=>{if(e.pointerType==='pen'&&e.clientX===0&&e.clientY===0)return;

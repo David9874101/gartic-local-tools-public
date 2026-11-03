@@ -58,7 +58,12 @@ function attach(){if(lifecycle)return;lifecycle=new AbortController();const o={s
 function detach(){if(!lifecycle)return;lifecycle.abort();lifecycle=null;observer?.disconnect();observer=null;pressedPhysical.clear();gear.hidden=true;container?.remove();container=null;enableBox=null;recording=null;fields.clear();delete document.documentElement.dataset.gltLienzo;}
 chrome.storage.local.get([storageKey,'gltCanvasShortcutsEnabled'],data=>{if(typeof data.gltCanvasShortcutsEnabled==='boolean')enabled=data.gltCanvasShortcutsEnabled;if(enableBox)enableBox.checked=enabled;const saved=data[storageKey];if(saved&&typeof saved==='object'){for(const key of Object.keys(defaults)){if(typeof saved[key]==='string'){const value=canonical(saved[key]);if(!saved[key]||value)bindings[key]=value;}}}refresh();});
 window.GLTCore?.events.addEventListener('glt:module-visibility',e=>{if(e.detail?.name==='Lienzo'){moduleEnabled=e.detail.enabled!==false;moduleEnabled?attach():detach();}});
-const pressedPhysical=new Set();function installKeys(o){const co={capture:true,signal:o.signal};window.addEventListener('blur',()=>pressedPhysical.clear(),o);document.addEventListener('keyup',e=>{pressedPhysical.delete(e.code);},co);document.addEventListener('keydown',e=>{pressedPhysical.add(e.code);
+const pressedPhysical=new Set();function installKeys(o){const co={capture:true,signal:o.signal};window.addEventListener('blur',()=>pressedPhysical.clear(),o);document.addEventListener('keyup',e=>{pressedPhysical.delete(e.code);},co);window.addEventListener('keydown',e=>{pressedPhysical.add(e.code);
+ // El filtro modal de Core debe decidir primero mientras se está confirmando, antes de suspender la entrada.
+ if(e.target?.closest?.('#glt-guard'))return;
+ if(moduleEnabled&&window.GLTNativeCanvas?.inputBlocked){
+  const typing=e.target?.isContentEditable||e.target?.matches?.('textarea,input:not([readonly]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=range]):not([type=color])');
+  if(!typing){e.preventDefault();e.stopImmediatePropagation();return;}}
  // Único despachador: con GLT Native Canvas activo, las teclas nativas de historial (Z/X) y vista (+/-/0) van al motor GLT
  // aunque los atajos personalizados estén desactivados (si llegasen a Gartic, desharían en remoto sin que GLT lo sepa).
  if(moduleEnabled&&!recording&&!isEditable(e.target)&&window.GLTNativeCanvas?.handleKey?.(e)){e.preventDefault();e.stopImmediatePropagation();return;}
