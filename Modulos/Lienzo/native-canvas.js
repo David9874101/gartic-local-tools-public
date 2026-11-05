@@ -408,8 +408,9 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
        if(t.hadStroke&&reason==='save-failed')window.GLTCore?.ui.notice('lienzo-preserved','No se desactivó Lienzo: se conservó y cerró el tramo dibujado. Inicia un contacto nuevo para seguir dibujando.');}}}
     finally{if(disableTransaction===t)disableTransaction=null;notice(null);schedule();}};
    t.endSession=()=>{if(t.phase==='SESSION_ENDED')return;t.phase='SESSION_ENDED';for(const p of ps)p.resolveSuspended(false);t.session=null;};
-   t.handle={commit:({reason}={})=>finish(true,reason),rollback:({reason}={})=>finish(false,reason),
-    abandon(){if(t.resolved)return;if(valid()){for(const p of ps)p.resolveSuspended(false);}else if(s&&session===s)t.endSession();t.resolved=true;if(disableTransaction===t)disableTransaction=null;notice(null);}};
+   // Extensión recargada antes de saber si se guardó: no se presume ni éxito ni fallo. La sesión vuelve a admitir entrada, igual
+   // que tras un rollback, y termina con su ronda (contextLost 'drain'); así Lienzo no queda bloqueado el resto de la ronda.
+   t.handle={commit:({reason}={})=>finish(true,reason),rollback:({reason}={})=>finish(false,reason),abandon:({reason}={})=>finish(false,reason||'context-lost')};
    disableTransaction=t;
    if(s){s.halted=true;s.host.style.pointerEvents='none';s.blockReady(true);for(const p of ps)p.suspendInput();}
    t.phase='WAITING_STORAGE';window.GLTCore?.ui.notice('lienzo-preserved',null);notice('Guardando desactivación de Lienzo… El dibujo está en pausa.');return t.handle;
