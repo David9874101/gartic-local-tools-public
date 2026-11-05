@@ -2,7 +2,7 @@
 // dice escritas en el socket durante el turno (GLT y nativas, en su orden) sobre un contexto 2D, como lo haría la lista del
 // servidor: pincel suavizado con puntos medios, borrador en blanco, formas por sus dos esquinas y relleno por rectángulos.
 // compose() separa las capas como el cliente nativo: fondo opaco abajo y, encima, una capa de dibujo propia donde el borrador
-// quita alfa (deja ver el fondo), con el dibujo heredado y después la lista del turno.
+// quita alfa (deja ver el fondo), con el dibujo heredado y después la lista del turno. job() hace lo mismo por tramos.
 // Solo dibuja: no transmite, no toca el historial del pintor ni la cola. Implementación propia (modelo de REA_FINDINGS, fase 3).
 (()=>{'use strict';if(window.GLTTurnRender)return;
  const pathOf=v=>{const pts=[[v[3],v[4]]];for(let i=5;i+1<v.length;i+=2){const q=pts[pts.length-1];pts.push([q[0]+v[i],q[1]+v[i+1]]);}return pts;};
@@ -26,8 +26,26 @@
  // Fondo + lista del turno sobre ctx (ya en blanco): el fondo directo; la lista (dibujo heredado incluido) en una capa transparente
  // aparte que se compone encima. La capa se reutiliza entre llamadas del mismo tamaño.
  let layer=null;
+ const clearLayer=(W,H)=>{if(!layer||layer.width!==W||layer.height!==H){layer=document.createElement('canvas');layer.width=W;layer.height=H;}const l=layer.getContext('2d');l.setTransform(1,0,0,1,0,0);l.clearRect(0,0,W,H);return l;};
  function compose(ctx,{background=[],items=[]}={}){const W=ctx.canvas.width,H=ctx.canvas.height;let n=draw(ctx,background);
-  if(!layer||layer.width!==W||layer.height!==H){layer=document.createElement('canvas');layer.width=W;layer.height=H;}const l=layer.getContext('2d');l.setTransform(1,0,0,1,0,0);l.clearRect(0,0,W,H);
+  const l=clearLayer(W,H);
   n+=draw(l,items,true);ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.drawImage(layer,0,0);ctx.restore();l.clearRect(0,0,W,H);return n;}
- window.GLTTurnRender=Object.freeze({draw,compose});
+ // Lo mismo que compose (con background) o draw (sin él), en el mismo orden y sobre el mismo contexto, pero por tramos para no
+ // bloquear el hilo principal con listas grandes. step(ms) avanza hasta agotar el presupuesto y devuelve true al terminar. Con flush,
+ // el ráster de CPU pendiente se fuerza con una lectura de 1 px cada pocas operaciones, para que su coste caiga dentro del tramo (la
+ // capa no se lee). Usa la misma capa que compose (otro ráster de GPU podría variar algún píxel de borde): un trabajo nuevo la limpia
+ // al empezar su fase de capa y la deja limpia al terminar; solo hay uno en curso. Sin temporizadores: avanza quien lo llama.
+ function job(ctx,{background=null,items=[]}={},{flush=false}={}){const W=ctx.canvas.width,H=ctx.canvas.height,layered=Array.isArray(background),lists=layered?[background,items]:[items];
+  let phase=0,i=0,n=0,l=null,done=false;
+  return {get count(){return n;},get done(){return done;},
+   step(ms=8){if(done)return true;const t0=performance.now();let vals=0,ops=0;
+    for(;;){const list=lists[phase]||[],cut=layered&&phase===1;
+     if(cut&&!l)l=clearLayer(W,H);
+     if(i>=list.length){if(phase<lists.length-1){phase++;i=0;continue;}
+      if(l){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.drawImage(l.canvas,0,0);ctx.restore();l.clearRect(0,0,W,H);l=null;}
+      done=true;return true;}
+     const x=list[i++],v=Array.isArray(x)?x:x?.v;
+     if(Array.isArray(v)){const c=cut?l:ctx;c.save();c.setTransform(1,0,0,1,0,0);try{one(c,v,cut);}finally{c.restore();}n++;vals+=v.length;ops++;}
+     if(vals>=4000||ops>=64){if(flush&&!cut)ctx.getImageData(0,0,1,1);vals=ops=0;if(performance.now()-t0>=ms)return false;}}}};}
+ window.GLTTurnRender=Object.freeze({draw,compose,job});
 })();

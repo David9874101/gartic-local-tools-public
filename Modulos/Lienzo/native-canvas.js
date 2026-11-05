@@ -156,7 +156,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // el servidor restaura tras recargar o reconectar). Ya está en el servidor: se pinta como base local, sin historial y
   // sin transmitir. Gartic no ve los trazos GLT, así que solo se reimporta mientras GLT no tenga cambios propios (el
   // dibujo anterior puede cargarse un momento después de montar).
-  const imports={count:0,layers:0,reference:0,last:0,rebuilt:null,repaints:0,skipped:0};
+  const imports={count:0,layers:0,reference:0,last:0,rebuilt:null,repaints:0,skipped:0,pending:false};
   // Huella barata de las capas nativas copiadas: miniatura compartida, sin conservar píxeles entre llamadas.
   const thumb=document.createElement('canvas');thumb.width=48;thumb.height=27;
   const layerSig=ls=>{const x=thumb.getContext('2d',{willReadFrequently:true});x.clearRect(0,0,48,27);for(const c of ls)try{x.drawImage(c,0,0,48,27);}catch{}
@@ -169,7 +169,20 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // Con el estado del turno del servidor (registro = su lista: dibujo heredado, lo anterior a una recarga y lo escrito después; y
   // el fondo aparte) la reconstrucción es solo de datos y respeta las capas nativas: fondo y, encima, la lista con el borrador
   // quitando alfa. Misma revisión: no se repinta.
-  const importNative=()=>{if(painter.undoStack.length||painter.redoStack.length||painter.active!==null)return false;
+  // Primer renderizado de listas grandes: la reconstrucción va por tramos (GLTTurnRender.job, ≈8 ms por fotograma) sobre un lienzo
+  // aparte con los mismos atributos que el pintor, y se copia entero al terminar: la imagen es la misma que haciéndolo de una vez.
+  // Si no cabe en el primer tramo, la superficie muestra mientras tanto las capas nativas y no admite trazos. Otro turno u otra
+  // revisión del registro reinician el trabajo; un trazo, deshacer o la sesión que termina lo descartan sin tocar la superficie.
+  const REBUILD_MS=8;let pending=null;
+  const paintBase=(ctx,layers)=>{ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
+   for(const c of layers)try{ctx.drawImage(c,0,0);}catch{}ctx.restore();};
+  const stepRebuild=()=>{const p=pending;if(!p)return true;
+   if(painter.undoStack.length||painter.redoStack.length||painter.active!==null){pending=null;imports.pending=false;return true;}
+   const t0=performance.now(),end=p.job.step(REBUILD_MS);p.ms+=performance.now()-t0;p.steps++;if(!end)return false;
+   pending=null;const ctx=painter.ctx;ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.drawImage(p.off,0,0);ctx.restore();p.off.width=0;
+   imports.rebuilt={items:p.job.count,...p.meta,key:p.key,sig:p.sig,ms:Math.round(p.ms),steps:p.steps};imports.repaints++;
+   imports.count++;imports.layers=p.layers;imports.last=Math.round(performance.now());imports.pending=false;return true;};
+  const importNative=()=>{if(painter.undoStack.length||painter.redoStack.length||painter.active!==null){pending=null;imports.pending=false;return false;}
    let log=null;try{log=window.GLTTurnRender?proto()?.turnLog?.():null;}catch{}
    const rebuild=!!log&&log.glt>0&&!log.overflow&&log.turn!==null&&log.turn===proto()?.status?.()?.turn;
    const base=rebuild&&log.base&&!log.base.overflow&&typeof window.GLTTurnRender.compose==='function'?log.base:null;
@@ -177,13 +190,18 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    // copia capas nativas (sin estado del servidor ni trazos nativos), además la misma huella de esas capas (miniatura 48×27).
    const layers=visibleLayers().filter(c=>Number(getComputedStyle(c).opacity)>=.99),copies=!base&&(!rebuild||!log.native);
    const key=rebuild?log.turn+'|'+log.rev+'|'+(base?'b':log.native?'n':'l'):null,sig=rebuild&&copies?layerSig(layers):'';
+   if(key&&pending?.key===key&&pending.sig===sig)return true;
    if(key&&imports.rebuilt?.key===key&&imports.rebuilt.sig===sig){imports.skipped++;return true;}
-   const ctx=painter.ctx;ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
-   if(copies)for(const c of layers)try{ctx.drawImage(c,0,0);}catch{}ctx.restore();
-   imports.rebuilt=!rebuild?null:base?{items:window.GLTTurnRender.compose(ctx,{background:base.background,items:log.items}),glt:log.glt,native:log.native,server:log.server,rev:log.rev,turn:log.turn,nativeLayers:false,base:{background:base.background.length,inherited:base.floor,marks:base.marks}}
-    :{items:window.GLTTurnRender.draw(ctx,log.items),glt:log.glt,native:log.native,rev:log.rev,turn:log.turn,nativeLayers:!log.native,base:null};
-   if(imports.rebuilt){imports.rebuilt.key=key;imports.rebuilt.sig=sig;imports.repaints++;}
-   imports.count++;imports.layers=layers.length;imports.last=Math.round(performance.now());return true;};
+   pending=null;imports.pending=false;
+   if(!rebuild){paintBase(painter.ctx,copies?layers:[]);imports.rebuilt=null;imports.count++;imports.layers=layers.length;imports.last=Math.round(performance.now());return true;}
+   const off=document.createElement('canvas');off.width=W;off.height=H;const ox=off.getContext('2d',{alpha:painter.ctx.getContextAttributes?.().alpha??true,willReadFrequently:true});
+   paintBase(ox,copies?layers:[]);
+   pending={key,sig,off,ms:0,steps:0,layers:layers.length,job:window.GLTTurnRender.job(ox,base?{background:base.background,items:log.items}:{items:log.items},{flush:true}),
+    meta:base?{glt:log.glt,native:log.native,server:log.server,rev:log.rev,turn:log.turn,nativeLayers:false,base:{background:base.background.length,inherited:base.floor,marks:base.marks}}
+     :{glt:log.glt,native:log.native,rev:log.rev,turn:log.turn,nativeLayers:!log.native,base:null}};
+   if(!stepRebuild()){paintBase(painter.ctx,layers);imports.pending=true;say('Reconstruyendo el dibujo de la ronda…',2000);}
+   return true;};
+  on(host,'pointerdown',e=>{if(!pending||e.target.closest?.('.glt-native-bar'))return;e.preventDefault();e.stopImmediatePropagation();say('Reconstruyendo el dibujo de la ronda: un momento',1500);},{capture:true});
   // Capa de referencia translúcida de Gartic (p. ej. el dibujo anterior como guía): se muestra encima, solo visual.
   const reference=mk('glt-native-reference');Object.assign(reference.style,{pointerEvents:'none'});
   const syncReference=()=>{const refs=visibleLayers().filter(c=>Number(getComputedStyle(c).opacity)<.99),x=reference.getContext('2d');x.clearRect(0,0,W,H);
@@ -306,7 +324,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    if(key!==last){last=key;Object.assign(host.style,{left:L+'px',top:T+'px',width:(R-L)+'px',height:(B-T)+'px'});
     Object.assign(stage.style,{left:(m.left-L)+'px',top:(m.top-T)+'px',width:m.width+'px',height:m.height+'px'});viewport.fit(m);}
    return true;};
-  const align=()=>{raf=requestAnimationFrame(align);if(!step())return;
+  const align=()=>{raf=requestAnimationFrame(align);if(!step())return;if(pending&&!session?.halted)stepRebuild();
    // Turno nuevo sin pasar por «Listo» (fin por tiempo): la sesión no se arrastra; se desmonta y se vuelve a montar limpia.
    if(frame%30===0){if(!session?.halted){controlsCheck?.();importNative();syncReference();syncEraser();}syncReady();
     // Aviso tras reconectar: qué se recuperó del turno o por qué no se pudo (lo decide ws-protocol-main).
