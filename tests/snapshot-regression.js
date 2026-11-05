@@ -1,6 +1,9 @@
 'use strict';
 const fs=require('fs'),vm=require('vm'),path=require('path'),assert=require('assert');
-const {createCanvas,ImageData}=require('@napi-rs/canvas');const root=path.resolve(__dirname,'..');
+// Dependencia de desarrollo declarada en tests/package.json (cd tests && npm install). Sin ella la prueba falla con este mensaje: no
+// se da por superada.
+let napi;try{napi=require('@napi-rs/canvas');}catch(e){if(e.code!=='MODULE_NOT_FOUND')throw e;throw Error('Dependencia de desarrollo ausente: @napi-rs/canvas. Instálala con «cd tests && npm install» (ver tests/package.json).');}
+const {createCanvas,ImageData}=napi;const root=path.resolve(__dirname,'..');
 class Bus{constructor(){this.handlers={};}addEventListener(n,f){(this.handlers[n]??=[]).push(f);}dispatchEvent(e){for(const f of this.handlers[e.type]||[])f(e);return true;}}
 class Event{constructor(type,init={}){this.type=type;Object.assign(this,init);}}
 function environment(){const window=new Bus(),document=new Bus();window.window=window;const writes=[];class WS extends Bus{constructor(){super();this.url='wss://test.invalid';this.readyState=1;}send(raw){if(this.fail||this.failAfter!=null&&writes.length>=this.failAfter)throw Error('simulated failure');writes.push(raw);}}

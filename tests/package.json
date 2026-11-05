@@ -1,0 +1,8 @@
+{
+  "name": "glt-tests",
+  "private": true,
+  "description": "Dependencias de desarrollo de las pruebas Node de GLT. No forman parte del paquete de la extensión, que se genera desde una lista explícita deducida de manifest.json. Instalar con: cd tests && npm install (requiere acceso al registro de npm; tras instalar, versionar el package-lock.json resultante para fijar la versión exacta).",
+  "devDependencies": {
+    "@napi-rs/canvas": "^0.1.0"
+  }
+}
