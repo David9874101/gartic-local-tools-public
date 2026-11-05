@@ -94,6 +94,13 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   stage.style.background='#8a8a93';
   stage.append(surface,preview,zoomLabel);host.append(stage,notice);document.documentElement.append(host);
   document.documentElement.dataset.gltNativeCanvas='on';
+  // Barrera de entrada con la sesión detenida. El lienzo y los controles de GLT, siempre: ni trazos nuevos ni entrada que
+  // contamine la cola. Los controles nativos de Gartic (herramientas, colores, opciones y Listo), solo durante la espera
+  // reversible del guardado; en el vaciado ya confirmado siguen disponibles, como en D6.
+  const blockInput=e=>{if(!session?.halted)return;const target=e.target,reversible=!!disableTransaction&&disableTransaction.session===session;
+   if(!host.contains(target)&&!container.contains(target)&&!target?.closest?.(reversible?'.tools,.options,.colors,.content-button,.glt-tool-group,.glt-ready':'.glt-tool-group,.glt-ready'))return;
+   e.preventDefault();e.stopImmediatePropagation();};
+  for(const type of ['pointerdown','pointermove','pointerup','pointercancel','mousedown','mousemove','mouseup','click','wheel','input','change'])on(window,type,blockInput,{capture:true,passive:false});
   const painter=new window.GLTPainter(surface);painter.preview=preview;
   // Pintor activo y destino de la entrada (la capa de boceto puede sustituirlos temporalmente).
   let activeP=painter,inputTarget=surface;const cur=()=>activeP;
@@ -217,7 +224,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   const nativeTool=()=>{const sel=document.querySelector('.tools .tool.sel');if(!sel||own(sel))return null;for(const k of [...Object.keys(ICONS),...Object.keys(UNSUPPORTED)])if(sel.classList.contains(k))return k;return null;};
   let disposed=false;
   // Una tarea tardía (setTimeout de un atajo o de un clic) no debe tocar una sesión ya destruida.
-  function applySync(){if(disposed)return;
+  function applySync(){if(disposed||session?.halted)return;
    const icon=nativeTool();
    // Botón nativo de cuentagotas pulsado directamente: se recuerda la herramienta a la que volver.
    if(icon==='dropper'&&sync.tool&&sync.tool!=='dropper'&&!picking)picking={tool:cur().tool,shape:cur().shapeKind,force:sync.forceTool,native:sync.tool};
@@ -271,7 +278,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    return true;};
   const align=()=>{raf=requestAnimationFrame(align);if(!step())return;
    // Turno nuevo sin pasar por «Listo» (fin por tiempo): la sesión no se arrastra; se desmonta y se vuelve a montar limpia.
-   if(frame%30===0){controlsCheck?.();importNative();syncReference();syncReady();
+   if(frame%30===0){if(!session?.halted){controlsCheck?.();importNative();syncReference();}syncReady();
     // Aviso tras reconectar: qué se recuperó del turno o por qué no se pudo (lo decide ws-protocol-main).
     const rs=proto()?.status?.()?.resync;if(rs&&rs.checks!==resyncSeen&&rs.state!=='pending'){resyncSeen=rs.checks;say(rs.state==='skipped'?'Reconectado: no se pudo restaurar automáticamente ('+rs.lastReason+')':rs.resent||rs.undoResent?'Reconectado: '+(rs.resent+rs.undoResent)+' operación(es) reenviadas al servidor':'Reconectado: el servidor ya tenía todo el dibujo',5000);}}
    if(!reference.hidden&&reference.style.transform!==surface.style.transform)Object.assign(reference.style,{transform:surface.style.transform,left:surface.style.left,top:surface.style.top});
@@ -280,7 +287,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   const ro=new ResizeObserver(()=>{last='';align.step?.();});ro.observe(main);ro.observe(container);on(window,'resize',()=>{last='';align.step?.();});
   align.step=step;align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
-  const s={host,surface,painter,viewport,sync,startPicker,colorSync,nativeInput,applySync,say,stepSize,setFineSize,features:[],active:cur,imports,importNative,ready,syncReady,
+  const s={host,nativeMain:main,surface,painter,viewport,sync,startPicker,colorSync,nativeInput,applySync,say,stepSize,setFineSize,features:[],active:cur,imports,importNative,ready,syncReady,
    blockReady(on){ready.blocked=!!on;readyLabel();},
    dispose(kind){disposed=true;unmountControls();ctl.abort();cancelAnimationFrame(raf);ro.disconnect();try{if(kind==='manual')cur().finishActive(true);painter.finishActive(kind==='manual');}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;delete document.documentElement.dataset.gltCustomSize;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
@@ -312,8 +319,8 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
  // Motivo del cierre: 'manual' (módulo desactivado en Core), 'round', 'exit', 'lab' o 'error'.
  // Solo 'manual' cancela el trazo en curso, sin enviar nada; los demás flujos terminan el trazo como siempre. Una desconexión
  // no cierra la sesión: la pausa la gestiona el Lienzo sin pasar por aquí.
- let lastEnd=null,draining=null;
- function release(why,kind='exit'){if(!session)return;const s=session;session=null;lastEnd={kind,why};if(kind==='manual'&&s.cancelledStroke)lastEnd.cancelledStroke=true;setState('DISPOSING',why);try{s.dispose(kind);}catch(err){lastEnd.error=String(err?.message||err).slice(0,160);console.warn('GLT Native Canvas: error al desmontar',err);}
+ let lastEnd=null,draining=null,disableTransaction=null;
+ function release(why,kind='exit'){if(!session)return;const s=session;if(disableTransaction?.session===s)disableTransaction.endSession();session=null;lastEnd={kind,why};if(kind==='manual'&&s.cancelledStroke)lastEnd.cancelledStroke=true;setState('DISPOSING',why);try{s.dispose(kind);}catch(err){lastEnd.error=String(err?.message||err).slice(0,160);console.warn('GLT Native Canvas: error al desmontar',err);}
   setState(moduleOn?'WAITING':'INACTIVE',why);schedule();}
  // Transiciones: un único montaje por superficie; sin semiactivaciones (si algo falla, se desmonta y pasa a ERROR).
  function tick(){scheduled=false;
@@ -321,6 +328,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // Con el contexto invalidado no se abre ninguna sesión: la que estaba en curso termina con su ronda.
   if(!session)window.GLTLifecycle?.checkContext();
   if(draining&&!session){const done=draining;draining=null;done();return;}
+  if(disableTransaction&&!session){setState('WAITING','Guardando desactivación');return;}
   if(labOpen()){if(session)release('laboratorio flotante abierto','lab');setState('WAITING','laboratorio flotante abierto');return;}
   if(session)return;
   const t=surfaceTarget();if(!t){setState('WAITING','sin superficie de dibujo');return;}
@@ -387,17 +395,40 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
  window.GLTNativeCanvas=Object.freeze({get active(){return state==='ACTIVE'},get mounted(){return !!session},get state(){return state},release:()=>release('laboratorio abierto','lab'),
   // Riesgo de desactivar ahora, para el aviso de Core. Un estado de transición no se da por seguro.
   guard(){const s=session;if(!s)return state==='INACTIVE'||state==='WAITING'?'none':'unknown';if(state!=='ACTIVE')return 'unknown';return s.active().active!==null?'stroke':'round';},
+  get inputBlocked(){return !!session?.halted;},
+  // Preparar no termina el trazo ni toca la cola. El resultado queda ligado a esta sesión y ronda,
+  // y cada resolución es idempotente: una respuesta tardía solo levanta la espera de nuevas sesiones.
+  prepareDisable({requestId}={}){
+   if(disableTransaction)return disableTransaction.handle;
+   const s=session,turn=proto()?.status?.()?.turn,ps=s?[...new Set([s.active(),s.painter])]:[];
+   const t={session:s,turn,requestId,phase:'PREPARING_DISABLE',resolved:false,hadStroke:ps.some(p=>p.active!==null)};
+   const valid=()=>!!s&&session===s&&s.host.isConnected&&s.nativeMain.isConnected&&window.GLTProtocolContract?.gameRoute(location.pathname).kind!=='other'&&proto()?.status?.()?.turn===turn;
+   const notice=text=>window.GLTCore?.ui.notice('lienzo-persist',text);
+   const finish=(cancel,reason)=>{if(t.resolved)return;t.resolved=true;
+    try{if(!valid()&&s&&session===s)t.endSession();if(valid()){t.phase=cancel?'COMMITTING_DISABLE':'ROLLING_BACK';if(cancel)s.cancelledStroke=t.hadStroke;
+      for(const p of ps)p.resolveSuspended(cancel);
+      if(!cancel){s.halted=false;s.host.style.pointerEvents='';s.blockReady(false);if(s.remountPending){s.remountPending=false;queueMicrotask(()=>{if(session===s&&!s.halted)window.GLTNativeCanvas.remountFeatures();});}
+       if(t.hadStroke&&reason==='save-failed')window.GLTCore?.ui.notice('lienzo-preserved','No se desactivó Lienzo: se conservó y cerró el tramo dibujado. Inicia un contacto nuevo para seguir dibujando.');}}}
+    finally{if(disableTransaction===t)disableTransaction=null;notice(null);schedule();}};
+   t.endSession=()=>{if(t.phase==='SESSION_ENDED')return;t.phase='SESSION_ENDED';for(const p of ps)p.resolveSuspended(false);t.session=null;};
+   // Extensión recargada antes de saber si se guardó: no se presume ni éxito ni fallo. La sesión vuelve a admitir entrada, igual
+   // que tras un rollback, y termina con su ronda (contextLost 'drain'); así Lienzo no queda bloqueado el resto de la ronda.
+   t.handle={commit:({reason}={})=>finish(true,reason),rollback:({reason}={})=>finish(false,reason),abandon:({reason}={})=>finish(false,reason||'context-lost')};
+   disableTransaction=t;
+   if(s){s.halted=true;s.host.style.pointerEvents='none';s.blockReady(true);for(const p of ps)p.suspendInput();}
+   t.phase='WAITING_STORAGE';window.GLTCore?.ui.notice('lienzo-preserved',null);notice('Guardando desactivación de Lienzo… El dibujo está en pausa.');return t.handle;
+  },
   // Primer paso de una desactivación confirmada: bloquea la entrada de la sesión y cancela el trazo a medias, sin enviar nada
   // más de él. Lo ya encolado sigue su curso; el resto lo hace el cierre con motivo 'manual'.
   halt(){const s=session;if(!s||s.halted)return;s.halted=true;s.host.style.pointerEvents='none';s.blockReady(true);try{s.cancelledStroke=s.active().active!==null;s.active().finishActive(true);s.painter.finishActive(true);}catch{}},
   // Reactivación pedida antes de terminar la desactivación: la misma sesión vuelve a admitir entrada.
-  resume(){const s=session;if(!s||!s.halted)return;s.halted=false;s.cancelledStroke=false;s.host.style.pointerEvents='';s.blockReady(false);},
+  resume(){const s=session;if(!s||!s.halted)return;s.halted=false;s.cancelledStroke=false;s.host.style.pointerEvents='';s.blockReady(false);if(s.remountPending){s.remountPending=false;queueMicrotask(()=>{if(session===s&&!s.halted)window.GLTNativeCanvas.remountFeatures();});}},
   // Avisa cuando no quede ninguna sesión abierta y deja de abrir otras. No interrumpe la ronda en curso.
   drain(done){draining=done;schedule();},get reason(){return reason},get lastEnd(){return lastEnd},execute,handleKey,yieldsToNative,
   registerFeature(f){if(!f||typeof f.mount!=='function'||features.includes(f))return false;features.push(f);if(session)mountFeature(session,f);return true;},
   registerAction(name,fn){if(typeof fn!=='function')return ()=>{};actions.set(name,fn);return ()=>{if(actions.get(name)===fn)actions.delete(name);};},
-  remountFeatures(){if(!session)return;for(const off of session.features.splice(0))try{off();}catch{}for(const f of features)mountFeature(session,f);},
-  diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {state,reason,moduleOn,errors,trace:trace.slice(),imports:session?{...session.imports}:null,controlsRemounts:session?.controlsRemounts??0,
+  remountFeatures(){if(!session)return;if(session.halted){session.remountPending=true;return;}for(const off of session.features.splice(0))try{off();}catch{}for(const f of features)mountFeature(session,f);},
+  diagnostics:()=>{const t=surfaceTarget(),p=session?.painter;return {disableTransition:disableTransaction?{requestId:disableTransaction.requestId,turn:disableTransaction.turn,phase:disableTransaction.phase}:null,state,reason,moduleOn,errors,trace:trace.slice(),imports:session?{...session.imports}:null,controlsRemounts:session?.controlsRemounts??0,
    colorSync:session?{...session.colorSync,native:session.nativeInput()?.value?.toUpperCase()??null,custom:document.documentElement.dataset.gltCustomColor||null}:null,
    surface:session?[session.surface.width,session.surface.height]:null,tool:p?.tool??null,shape:p?.tool==='shape'?p.shapeKind:null,brushSize:p?.size??null,opacity:p?.opacity??null,color:p?.color??null,
    view:session?{zoom:session.viewport.percent,rotation:session.viewport.rotation}:null,

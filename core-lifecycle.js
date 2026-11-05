@@ -60,7 +60,7 @@
   function settle(r){if(r.running)return r.running;
    // La primera espera garantiza que r.running quede asignado antes de que el finally lo limpie.
    r.running=(async()=>{await null;try{for(;;){const {state,desired,unload,restart}=r;
-      if(state==='ERROR')break;
+      if(state==='ERROR'||(r.pendingSets>0&&!invalidated))break;
       if(restart&&state==='ACTIVE'){r.restart=false;await doDisable(r,'reinicio');continue;}
       if(desired&&state==='UNLOADED'){await doLoad(r);continue;}
       if(desired&&state==='LOADED'){r.restart=false;await doEnable(r);continue;}
@@ -68,11 +68,44 @@
       if(unload&&!desired&&state==='LOADED'){r.unload=false;await doUnload(r);continue;}
       break;}}finally{r.running=null;}})();
    return r.running;}
+  // Preparación reversible opcional. La escritura y su reconciliación comparten una cola por módulo;
+  // la intención puede cambiar mientras se guarda, pero ninguna desactivación se confirma con escrituras pendientes.
+  function resolveTransaction(r,mode,reason){const t=r.transaction;if(!t)return;
+   t.phase=mode==='commit'?'COMMITTING_DISABLE':mode==='rollback'?'ROLLING_BACK':'SESSION_ENDED';
+   t.handle?.[mode]?.({requestId:t.requestId,reason});r.transaction=null;r.quiesced=false;}
+  async function transactionalSet(r,on,save,{restart=false,unload=false}={}){
+   const ticket=++r.ticket,retry=save&&on&&r.state==='ERROR';let saveFailed=false;r.desired=on;
+   if(!on&&r.state==='ENABLING')r.enableScope?.abort();
+   if(!on&&(r.state==='ACTIVE'||r.state==='ENABLING')&&!r.transaction){
+    try{r.transaction={requestId:ticket,phase:'PREPARING_DISABLE',persistence:save?'pending':'not-requested',handle:r.spec.prepareDisable({requestId:ticket})};r.transaction.phase='WAITING_STORAGE';}
+    catch(e){fail(r,e);return {...api.status(r.id),saveFailed:false};}}
+   r.pendingSets++;
+   const job=r.saving.then(async()=>{
+    try{if(save)await persist(r.id,on,r.spec.alsoSave?.(on));r.saved=on;}
+    catch(e){saveFailed=true;log('warn',r.id,'No se pudo guardar el cambio: '+String(e?.message||e).slice(0,120));
+     if(!api.checkContext()&&!invalidated&&ticket===r.ticket)r.desired=r.saved??!on;}
+    finally{r.pendingSets--;}
+    if(restart&&ticket===r.ticket&&!invalidated)r.restart=true;
+    if(unload&&ticket===r.ticket)r.unload=true;
+    if(!r.pendingSets){let resolutionFailed=false;
+     try{if(invalidated)resolveTransaction(r,'abandon','context-lost');
+      else resolveTransaction(r,r.desired?'rollback':'commit',saveFailed?'save-failed':r.desired?'superseded':'saved');}
+     catch(e){resolutionFailed=true;fail(r,e);}
+     if(!invalidated&&retry&&!saveFailed&&!resolutionFailed&&r.state==='ERROR'){r.error=null;r.cleanupFailures=[];setState(r,r.loadScope?'LOADED':'UNLOADED','reintento');}
+     if(!invalidated)await settle(r);
+    }
+   });
+   r.saving=job.catch(e=>{fail(r,e);});await r.saving;
+   while(r.pendingSets)await r.saving;
+   if(!invalidated)await settle(r);
+   return {...api.status(r.id),saveFailed};
+  }
   const api={
    define(spec){if(!spec||typeof spec.id!=='string'||!spec.id)throw Error('Módulo inválido');if(mods.has(spec.id))return api.status(spec.id);
-    mods.set(spec.id,{id:spec.id,spec,state:'UNLOADED',desired:false,unload:false,restart:false,quiesced:false,saved:undefined,saving:Promise.resolve(),ticket:0,generation:0,loadScope:null,enableScope:null,error:null,cleanupFailures:[],last:null,history:[],running:null});return api.status(spec.id);},
+    mods.set(spec.id,{id:spec.id,spec,state:'UNLOADED',desired:false,unload:false,restart:false,quiesced:false,transaction:null,pendingSets:0,saved:undefined,saving:Promise.resolve(),ticket:0,generation:0,loadScope:null,enableScope:null,error:null,cleanupFailures:[],last:null,history:[],running:null});return api.status(spec.id);},
    // persist=true cuando lo pide el usuario; el arranque aplica lo guardado sin volver a escribirlo.
    async set(id,on,{persist:save=false}={}){const r=get(id);api.checkContext();if(invalidated)return api.status(id);on=!!on;
+    if(r.spec.prepareDisable)return transactionalSet(r,on,save);
     const ticket=++r.ticket;let saveFailed=false;
     if(r.desired!==on){r.desired=on;if(!on&&r.state==='ENABLING')r.enableScope?.abort();
      // Corte inmediato, sin esperar a guardar ni a la cola de operaciones. Si se anula antes de desactivar, hay que rehacer la activación.
@@ -90,24 +123,24 @@
     if(save&&!saveFailed&&on&&r.state==='ERROR'){r.error=null;r.cleanupFailures=[];setState(r,r.loadScope?'LOADED':'UNLOADED','reintento');}
     await settle(r);return {...api.status(id),saveFailed};},
    // Reinicio de un módulo: solo a petición, sin bucles automáticos. También saca del estado ERROR.
-   async restart(id){const r=get(id);api.checkContext();if(invalidated)return api.status(id);r.ticket++;r.desired=true;r.cleanupFailures=[];
+   async restart(id){const r=get(id);api.checkContext();if(invalidated)return api.status(id);if(r.pendingSets&&r.spec.prepareDisable)return transactionalSet(r,true,false,{restart:true});r.ticket++;r.desired=true;r.cleanupFailures=[];
     if(r.state==='ERROR'){r.error=null;setState(r,r.loadScope?'LOADED':'UNLOADED','reintento');}else r.restart=true;await settle(r);return api.status(id);},
-   async unload(id){const r=get(id);r.ticket++;r.desired=false;r.unload=true;await settle(r);return api.status(id);},
+   async unload(id){const r=get(id);if(r.pendingSets&&r.spec.prepareDisable)return transactionalSet(r,false,false,{unload:true});r.ticket++;r.desired=false;r.unload=true;await settle(r);return api.status(id);},
    // Extensión recargada: esta página ya no puede hablar con la extensión. Nada vuelve a activarse ni se escribe, y cada
    // módulo decide con contextLost cómo termina: 'stop' (por defecto) al momento, 'drain' al acabar lo que tenga en curso
    // y 'keep' si no depende de la extensión, hasta que se recargue la página.
    checkContext(){if(invalidated||alive())return false;invalidated='contexto de la extensión invalidado';log('warn','Core','Extensión recargada: hace falta recargar la página de Gartic');
-    for(const r of mods.values()){const how=r.spec.contextLost||'stop',stop=()=>{r.desired=false;settle(r);};if(how==='keep')continue;
+    for(const r of mods.values()){try{resolveTransaction(r,'abandon','context-lost');}catch(e){log('error',r.id,String(e?.message||e).slice(0,120));}const how=r.spec.contextLost||'stop',stop=()=>{r.desired=false;settle(r);};if(how==='keep')continue;
      if(how==='drain'&&r.state==='ACTIVE'&&r.spec.drain){try{r.spec.drain(stop);}catch(e){log('error',r.id,String(e?.message||e).slice(0,200));stop();}}else stop();}
     try{onInvalid();}catch{}return true;},
    get invalidated(){return invalidated;},
-   whenIdle:async id=>{await get(id).running;},
+   whenIdle:async id=>{const r=get(id);while(r.pendingSets)await r.saving;await r.running;},
    // Riesgo de desactivar ahora, declarado por el módulo: none, round, stroke o unknown. Core solo lo muestra; si no se puede saber, no se supone seguro.
    guard(id){const r=get(id),text=l=>r.spec.guardText?.[l]||'';if(!r.spec.guard||r.state==='LOADED'||r.state==='UNLOADED')return {level:'none',text:text('none')};
     if(r.state!=='ACTIVE')return {level:'unknown',text:text('unknown')};
     let level='unknown';try{const g=r.spec.guard();if(['none','round','stroke','unknown'].includes(g))level=g;}catch{}return {level,text:text(level)};},
    status(id){const r=get(id);let detail=null;try{detail=r.spec.status?.()??null;}catch{detail={phase:'error de estado'};}
-    return {id,title:r.spec.title||id,state:r.state,desired:r.desired,generation:r.generation,error:r.error,cleanupFailures:[...r.cleanupFailures],last:r.last,detail,resources:{load:r.loadScope?.counts()||{},enable:r.enableScope?.counts()||{}}};},
+    return {id,title:r.spec.title||id,transition:r.transaction?{requestId:r.transaction.requestId,phase:r.transaction.phase,persistence:r.transaction.persistence}:null,state:r.state,desired:r.desired,generation:r.generation,error:r.error,cleanupFailures:[...r.cleanupFailures],last:r.last,detail,resources:{load:r.loadScope?.counts()||{},enable:r.enableScope?.counts()||{}}};},
    list:()=>[...mods.keys()].map(api.status),
    diagnostics:()=>({invalidated,modules:[...mods.values()].map(r=>({...api.status(r.id),history:r.history.slice()}))}),
   };
