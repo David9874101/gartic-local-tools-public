@@ -110,23 +110,32 @@
  // Lo que el servidor debería tener de GLT en este turno (último v de cada id, en orden, y si está deshecho). Se anota
  // aunque el socket esté caído, para recuperar tras reconectar lo que no llegó. Solo datos del propio usuario.
  const TURNLOG_MAX=4000;let turnLog=[],turnLogRev=0,turnLogOverflow=false;
+ // Modelo de la lista del servidor del turno: la última lista draw recibida del servidor (origen s; lo propio que ya estaba conserva
+ // g/n) y, después, las escrituras propias (d:1 añade, d:3 sustituye, d:2 retira por id). turnFloor: elementos anteriores a la
+ // última marca [11,id] (dibujo heredado), que ni el deshacer nativo ni GLT pueden retirar.
+ let turnFloor=0;
+ const sameItem=(x,o)=>x.o===o||x.o==='s';
  function wireLog(p,o){if(!p||!Number.isInteger(p.d))return;const v=p.v;
-  if(p.d===2){if(!Number.isInteger(v))return;for(let i=turnLog.length-1;i>=0;i--)if(turnLog[i].o===o&&turnLog[i].v[1]===v){turnLog.splice(i,1);turnLogRev++;return;}return;}
+  if(p.d===2){if(!Number.isInteger(v))return;for(let i=turnLog.length-1;i>=turnFloor;i--)if(sameItem(turnLog[i],o)&&turnLog[i].v[1]===v){turnLog.splice(i,1);turnLogRev++;return;}return;}
   if(!Array.isArray(v)||!Number.isInteger(v[0])||!Number.isInteger(v[1]))return;
-  if(p.d===3){for(let i=turnLog.length-1;i>=0;i--)if(turnLog[i].o===o&&turnLog[i].v[1]===v[1]){turnLog[i]={o,v:v.slice()};turnLogRev++;return;}}
+  if(p.d===3){for(let i=turnLog.length-1;i>=turnFloor;i--)if(sameItem(turnLog[i],o)&&turnLog[i].v[1]===v[1]){turnLog[i]={o,v:v.slice()};turnLogRev++;return;}}
   if(p.d!==1&&p.d!==3)return;if(turnLog.length>=TURNLOG_MAX){turnLogOverflow=true;return;}turnLog.push({o,v:v.slice()});turnLogRev++;}
- function clearTurnLog(){if(turnLog.length||turnLogOverflow||turnBase){turnLog=[];turnLogOverflow=false;turnBase=null;turnLogRev++;}}
- // Base heredada del turno (continuidad con fondos): lo que el servidor entrega al empezar el turno y el cliente nativo pinta bajo
- // los trazos nuevos. Bundle: la lista draw trae el dibujo anterior de KEEP DRAWING seguido de una marca [11,id] (no se puede
- // deshacer más allá de ella) y la lista background es el fondo de DIBUJOS CON FONDO, en su propio canvas bajo el de dibujo.
- // Solo lectura de datos del propio estado de la ronda: nunca se reenvía ni se escribe en los canvas de Gartic.
+ function clearTurnLog(){if(turnLog.length||turnLogOverflow||turnBase){turnLog=[];turnLogOverflow=false;turnBase=null;turnFloor=0;turnLogRev++;}}
+ // Estado del turno que envía el servidor (al empezarlo y al reconectar o recargar): la lista draw (con el dibujo anterior de KEEP
+ // DRAWING antes de una marca [11,id]; tras recargar, también lo ya dibujado en el turno) y la lista background (fondo de DIBUJOS
+ // CON FONDO, en su propio canvas bajo el de dibujo). Solo lectura: nunca se reenvía ni se escribe en los canvas de Gartic.
  const BASE_MAX=20000;let turnBase=null;
  const findState=(o,d)=>{if(!o||typeof o!=='object'||d>3)return undefined;if(Number.isInteger(o.turnNum)&&!Array.isArray(o))return o;for(const v of Object.values(o)){const r=findState(v,d+1);if(r!==undefined)return r;}return undefined;};
  const baseOps=a=>Array.isArray(a)?a.filter(v=>Array.isArray(v)&&Number.isInteger(v[0])&&v[0]>=1&&v[0]<=8&&Number.isInteger(v[1])).map(v=>v.slice()):[];
- function learnBase(st,turn){const lists=Array.isArray(st.draw)||Array.isArray(st.background);if(!lists&&turnBase?.turn===turn)return;
-  const draw=Array.isArray(st.draw)?st.draw:[];let cut=-1;for(let i=draw.length-1;i>=0;i--)if(Array.isArray(draw[i])&&draw[i][0]===11){cut=i;break;}
-  const inherited=baseOps(draw.slice(0,Math.max(0,cut))),background=baseOps(st.background),overflow=inherited.length+background.length>BASE_MAX;
-  turnBase={turn,overflow,marks:draw.filter(v=>Array.isArray(v)&&v[0]===11).length,inherited:overflow?[]:inherited,background:overflow?[]:background};turnLogRev++;}
+ // Solo el primer estado con listas del turno en cada socket (inicio, reconexión o recarga): otro posterior por la misma conexión
+ // no sustituye la lista (podría no incluir escrituras en vuelo).
+ function learnBase(st,turn,ws){const lists=Array.isArray(st.draw)||Array.isArray(st.background);if(turnBase?.turn===turn&&(!lists||(turnBase.ws===ws&&turnBase.lists)))return;
+  const background=baseOps(st.background),bgOver=background.length>BASE_MAX;turnBase={turn,ws,lists,overflow:bgOver,marks:0,background:bgOver?[]:background};
+  if(Array.isArray(st.draw)){const draw=st.draw;let cut=-1;for(let i=draw.length-1;i>=0;i--)if(Array.isArray(draw[i])&&draw[i][0]===11){cut=i;break;}
+   const floor=baseOps(draw.slice(0,Math.max(0,cut))).length,list=baseOps(draw);turnBase.marks=draw.filter(v=>Array.isArray(v)&&v[0]===11).length;
+   if(list.length>TURNLOG_MAX){turnLogOverflow=true;turnBase.overflow=true;}
+   else{const own=new Map(turnLog.filter(x=>x.o!=='s').map(x=>[JSON.stringify(x.v),x.o]));turnLog=list.map(v=>({o:own.get(JSON.stringify(v))||'s',v}));turnFloor=floor;turnLogOverflow=false;}}
+  turnLogRev++;}
  const intended=new Map(),droppedGroups=new Set();let intendedTurn=null,pendingResync=null;const resync={state:'idle',checks:0,missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null};
  function intend(d,v,meta){intendedTurn=observed?.turn??intendedTurn;if(!Array.isArray(v)||!Number.isInteger(v[1])||meta?.snapshot)return;if(d!==1&&d!==3)return;const e=intended.get(v[1]);
   if(e){e.v=v.slice();e.undone=false;}else intended.set(v[1],{id:v[1],v:v.slice(),undone:false,key:groupKey(meta),meta:meta?{sourceStrokeId:meta.sourceStrokeId,actionId:meta.actionId,bucketFill:meta.bucketFill}:null});}
@@ -181,7 +190,7 @@
   if(!observed){selected=ws;roundSource='servidor';observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};if(intended.size&&turn===intendedTurn){awaitingResync=ws;resyncLog('socket nuevo tras cierre, mismo turno '+turn+'; '+intended.size+' trazos GLT en el registro');}else if(intended.size){intended.clear();}}
   else if(observed.turn!==turn){changeTurn(turn);observed={...observed,turn};if(observed.inferred)selected=ws;}
   else if(ws!==selected&&selected?.readyState!==1)switchSocket(ws);
-  if(observed?.turn===turn){const st=findState(data,0);if(st)learnBase(st,turn);}
+  if(observed?.turn===turn){const st=findState(data,0);if(st)learnBase(st,turn,ws);}
   // Primer estado del servidor en el socket nuevo: se compara su lista de trazos con lo que GLT envió en este turno.
   if(awaitingResync)resyncLog('estado del servidor: socket '+(ws===awaitingResync?'nuevo':'otro')+', turno '+turn+'/'+observed?.turn+', envío '+(enabled?'activo':'inactivo'));
   if(ws===awaitingResync&&ws===selected&&observed?.turn===turn){awaitingResync=null;const list=findDraw(data,0);if(!Array.isArray(list)){resync.state='skipped';resync.lastReason='reconexión sin lista de trazos del servidor';}else if(enabled)resyncWith(list);else{pendingResync=list;resync.state='pending';}}
@@ -351,7 +360,7 @@
   if(op.kind==='mode')return false;
   // Consulta de solo lectura del registro del turno. rev permite no repetir la copia si nada cambió.
   if(op.kind==='turnlog'){if(typeof op.requestId!=='string'||!/^[\w-]{1,64}$/.test(op.requestId))return false;const same=Number.isInteger(op.rev)&&op.rev===turnLogRev;
-   const base=!same&&turnBase&&turnBase.turn===observed?.turn?{overflow:turnBase.overflow,marks:turnBase.marks,inherited:turnBase.inherited.map(v=>v.slice()),background:turnBase.background.map(v=>v.slice())}:null;
+   const base=!same&&turnBase&&turnBase.turn===observed?.turn?{overflow:turnBase.overflow,marks:turnBase.marks,floor:turnFloor,background:turnBase.background.map(v=>v.slice())}:null;
    toIso('turnlog',{requestId:op.requestId,turn:observed?.turn??null,rev:turnLogRev,overflow:turnLogOverflow,same,items:same?[]:turnLog.map(x=>({o:x.o,v:x.v.slice()})),base});return true;}
  // Tamaño del lienzo local que emite los puntos (laboratorio 800×480 o lienzo integrado). Solo con la cola vacía.
  if(op.kind==='space'){const w=Number(op.w),h=Number(op.h);if(!Number.isInteger(w)||!Number.isInteger(h)||w<100||h<100||w>4096||h>4096||queued||live.size)return false;

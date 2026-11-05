@@ -23,11 +23,11 @@
   }finally{c.restore();}}
  // Dibuja la lista en orden sobre lo que ya tenga el contexto (normalmente blanco). Devuelve cuántas operaciones pintó.
  function draw(ctx,items,cut=false){let n=0;ctx.save();ctx.setTransform(1,0,0,1,0,0);try{for(const x of items||[]){const v=Array.isArray(x)?x:x?.v;if(Array.isArray(v)){one(ctx,v,cut);n++;}}}finally{ctx.restore();}return n;}
- // Base heredada + turno sobre ctx (ya en blanco): fondo directo; dibujo heredado y lista del turno en una capa transparente aparte
- // que se compone encima. La capa se reutiliza entre llamadas del mismo tamaño.
+ // Fondo + lista del turno sobre ctx (ya en blanco): el fondo directo; la lista (dibujo heredado incluido) en una capa transparente
+ // aparte que se compone encima. La capa se reutiliza entre llamadas del mismo tamaño.
  let layer=null;
- function compose(ctx,{background=[],inherited=[],items=[]}={}){const W=ctx.canvas.width,H=ctx.canvas.height;let n=draw(ctx,background);
+ function compose(ctx,{background=[],items=[]}={}){const W=ctx.canvas.width,H=ctx.canvas.height;let n=draw(ctx,background);
   if(!layer||layer.width!==W||layer.height!==H){layer=document.createElement('canvas');layer.width=W;layer.height=H;}const l=layer.getContext('2d');l.setTransform(1,0,0,1,0,0);l.clearRect(0,0,W,H);
-  n+=draw(l,inherited,true)+draw(l,items,true);ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.drawImage(layer,0,0);ctx.restore();l.clearRect(0,0,W,H);return n;}
+  n+=draw(l,items,true);ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.drawImage(layer,0,0);ctx.restore();l.clearRect(0,0,W,H);return n;}
  window.GLTTurnRender=Object.freeze({draw,compose});
 })();

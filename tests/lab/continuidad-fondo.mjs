@@ -48,11 +48,12 @@ try{
    else if(t===3){x.strokeStyle=v[2][0];x.lineWidth=v[2][1];x.globalAlpha=(v[2][2]??10)/10;x.beginPath();x.moveTo(v[3],v[4]);x.lineTo(v[5],v[6]);x.stroke();}
    else if(t===8){x.fillStyle=v[2][0];x.globalAlpha=(v[2][1]??10)/10;x.beginPath();for(let k=3;k+3<v.length;k+=5)x.rect(v[k],v[k+1],v[k+2],v[k+3]);x.fill();}
    x.restore();}};true`;
+ // Como en Gartic real, la ruta /draw?N lleva turnNum+1.
  let turnNo=0;
- const roundBg=async({background=[],inherited=null,lists=true,fmt=null}={})=>{await page.main("window.__screen('/es/lobby')");await sleep(350);if(await lc()!=='ACTIVE'){await I(SW+'.click()');await until(async()=>await lc()==='ACTIVE');}
-  const n=++round;await page.main(fmt?`window.__drawFmt('/es/draw?${n}',${fmt[0]},${fmt[1]})`:`window.__draw('/es/draw?${n}')`);await sleep(250);await page.main(PAINT);
-  const st={screen:5,turnNum:n};if(lists&&inherited)st.draw=[...inherited,[11,900+n]];if(lists&&background.length)st.background=background;game.send('42'+JSON.stringify([2,11,st]));
-  if(background.length)await page.main(`window.__paint(0,${JSON.stringify(background)},{white:true})`);if(inherited)await page.main(`window.__paint(1,${JSON.stringify(inherited)},{cut:true})`);
+ const roundBg=async({background=[],inherited=null,extra=[],lists=true,fmt=null}={})=>{await page.main("window.__screen('/es/lobby')");await sleep(350);if(await lc()!=='ACTIVE'){await I(SW+'.click()');await until(async()=>await lc()==='ACTIVE');}
+  const n=++round;await page.main(fmt?`window.__drawFmt('/es/draw?${n+1}',${fmt[0]},${fmt[1]})`:`window.__draw('/es/draw?${n+1}')`);await sleep(250);await page.main(PAINT);
+  const st={screen:5,turnNum:n};if(lists&&inherited)st.draw=[...inherited,[11,900+n],...extra];if(lists&&background.length)st.background=background;game.send('42'+JSON.stringify([2,11,st]));
+  if(background.length)await page.main(`window.__paint(0,${JSON.stringify(background)},{white:true})`);if(inherited)await page.main(`window.__paint(1,${JSON.stringify([...inherited,...extra])},{cut:true})`);
   turnNo=n;await mounted();await sleep(700);G=await center();};
  // Trazo nativo: el cliente falso lo envía por su socket (GLT lo registra como nativo) y lo pinta en su capa de dibujo.
  const nat=v=>page.main(`ws.send('42'+JSON.stringify([2,7,{t:${turnNo},d:1,v:${JSON.stringify(v)}}]));window.__paint(1,[${JSON.stringify(v)}],{cut:true})`);
@@ -105,6 +106,18 @@ try{
  await page.main("window.__screen('/es/lobby')");await sleep(600);const lg=await I('(()=>{const l=window.GLTStrokeProtocol.turnLog();return l?{items:l.items.length,base:l.base}:null})()');
  await roundBg({lists:false});await set("p.setTool('brush');p.setColor('#d00000');p.setSize(18);p.setOpacity(1)");await line([[100,500],[700,520]]);await queueEmpty();await off();await on();const z1=await img(),zi=await imports(),zOut=await px(z1.k,50,50);
  check('10 limpieza: sin base en el vestíbulo y la ronda siguiente no arrastra el fondo',(!lg||(lg.items===0&&!lg.base))&&near(zOut,[255,255,255]),{vestibulo:lg,pixelFondoAnterior:zOut,base:zi?.rebuilt?.base??null});
+ // 11) Estado tras recarga: la lista del turno trae lo ya dibujado (sin marca). Entra en la reconstrucción; el deshacer
+ // nativo retira lo posterior a la marca y nunca lo heredado.
+ const PRE=[[1,51,['#ff8800',22,10],100,250,400,0],[1,52,['#8800ff',22,10],100,300,400,0]];
+ // Como una página recién cargada: el primer estado del turno ya trae lo dibujado antes (tras la marca).
+ await roundBg({inherited:INH,extra:PRE});
+ await set("p.setTool('brush');p.setColor('#009000');p.setSize(14);p.setOpacity(1)");await line([[600,600],[900,600]]);await queueEmpty();
+ await page.main(`ws.send('42'+JSON.stringify([2,7,{t:${turnNo},d:2,v:52}]));ws.send('42'+JSON.stringify([2,7,{t:${turnNo},d:2,v:301}]));true`);await sleep(300);
+ await off();await on();const p1=await img(),pi=await imports(),pre1=await px(p1.k,300,250),pre2=await px(p1.k,300,300),inh=await px(p1.k,230,362),lg11=await I('(()=>{const l=window.GLTStrokeProtocol.turnLog();return {s:l.server,g:l.glt,n:l.native,floor:l.base?.floor}})()');
+ check('11 recarga: lo dibujado antes entra; el deshacer nativo retira lo posterior a la marca y no lo heredado',near(pre1,[255,136,0])&&near(pre2,[255,255,255])&&near(inh,kRef),{naranja:pre1,moradoDeshecho:pre2,heredado:inh,registro:lg11,rebuilt:pi?.rebuilt});
+ // 12) Un estado posterior por el mismo socket no sustituye la lista (escrituras en vuelo).
+ game.send('42'+JSON.stringify([2,11,{screen:5,turnNum:turnNo,draw:[[1,61,['#000000',40,10],100,100,1300,0]]}]));await sleep(300);const lg12=await I('(()=>{const l=window.GLTStrokeProtocol.turnLog();return {s:l.server,g:l.glt,floor:l.base?.floor}})()');
+ check('12 estado repetido por el mismo socket: lista sin cambios',lg12.s===lg11.s&&lg12.g===lg11.g&&lg12.floor===lg11.floor,{antes:lg11,despues:lg12});
  check('sin excepciones de ejecución',page.errors.length===0,page.errors);
 }catch(e){check('arnés completado',false,String(e.stack||e));}
 finally{page?.close();await chrome?.close();game.close();fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify({glt,elapsedMs:Date.now()-started,rows},null,2));fs.rmSync(T,{recursive:true,force:true});console.log(`${rows.filter(x=>x.ok).length}/${rows.length} correctas (${Math.round((Date.now()-started)/1000)} s)`);process.exitCode=rows.some(x=>!x.ok)?1:0;}

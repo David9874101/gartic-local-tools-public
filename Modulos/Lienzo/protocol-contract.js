@@ -33,10 +33,11 @@
     if(!isInt(v[0])||v[0]<1||v[0]>8||!isInt(v[1]))throw Error('registro: herramienta');total+=v.length;if(total>2000000)throw Error('registro demasiado grande');
     const c=v[2];let cfg;if(isArr(c)){if(c.length>4)throw Error('registro: config');cfg=c.map(y=>typeof y==='string'?(/^#[0-9a-f]{6}$/i.test(y)?y:(()=>{throw Error('registro: color')})()):fin(y)?y:(()=>{throw Error('registro: config')})());}else if(fin(c))cfg=c;else throw Error('registro: config');
     const out=[v[0],v[1],cfg];for(let i=3;i<v.length;i++){if(!fin(v[i]))throw Error('registro: coordenada');out.push(v[i]);}return out;};
-   const items=d.items.map(x=>{if(!x||(x.o!=='g'&&x.o!=='n'))throw Error('registro: elemento');return {o:x.o,v:op(x.v)};});
-   // Base heredada (dibujo anterior y fondo que el servidor entregó al empezar el turno): opcional, hasta 20 000 operaciones.
-   let base=null;if(d.base!=null){const b=d.base;if(typeof b!=='object'||typeof b.overflow!=='boolean'||!isInt(b.marks)||!isArr(b.inherited)||!isArr(b.background)||b.inherited.length+b.background.length>20000)throw Error('registro: base');
-    total=0;base={overflow:b.overflow,marks:b.marks,inherited:b.inherited.map(op),background:b.background.map(op)};}
+   // Origen: g (GLT), n (cliente nativo) o s (lista del servidor: dibujo heredado o anterior a una recarga).
+   const items=d.items.map(x=>{if(!x||(x.o!=='g'&&x.o!=='n'&&x.o!=='s'))throw Error('registro: elemento');return {o:x.o,v:op(x.v)};});
+   // Base del turno según el servidor: fondo (hasta 20 000 operaciones), marcas [11] y cuántos elementos son dibujo heredado.
+   let base=null;if(d.base!=null){const b=d.base;if(typeof b!=='object'||typeof b.overflow!=='boolean'||!isInt(b.marks)||!isInt(b.floor)||b.floor<0||b.floor>items.length||!isArr(b.background)||b.background.length>20000)throw Error('registro: base');
+    total=0;base={overflow:b.overflow,marks:b.marks,floor:b.floor,background:b.background.map(op)};}
    return {requestId:d.requestId,turn:d.turn??null,rev:d.rev,overflow:d.overflow,same:d.same,items,base};},
   history(d){if(!d||typeof d!=='object'||d.stage!=='written'||(d.kind!=='undo'&&d.kind!=='redo')||typeof d.key!=='string'||d.key.length>64||!isInt(d.packetId)||!optInt(d.actionId)||!optInt(d.sourceStrokeId))throw Error('historial no válido');
    return {stage:'written',kind:d.kind,key:d.key,packetId:d.packetId,actionId:d.actionId??null,sourceStrokeId:d.sourceStrokeId??null};},
