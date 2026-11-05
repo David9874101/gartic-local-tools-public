@@ -30,8 +30,9 @@
   // Registro del turno para la reconstrucción visual: operaciones del protocolo de dibujo, sin otros campos.
   turnlog(d){if(!d||typeof d!=='object'||typeof d.requestId!=='string'||!/^[\w-]{1,64}$/.test(d.requestId)||!optInt(d.turn)||!isInt(d.rev)||typeof d.overflow!=='boolean'||typeof d.same!=='boolean'||!isArr(d.items)||d.items.length>4000)throw Error('registro no válido');
    let total=0;const op=v=>{if(!isArr(v)||v.length<3||v.length>40000)throw Error('registro: elemento');
-    if(!isInt(v[0])||v[0]<1||v[0]>8||!isInt(v[1]))throw Error('registro: herramienta');total+=v.length;if(total>2000000)throw Error('registro demasiado grande');
-    const c=v[2];let cfg;if(isArr(c)){if(c.length>4)throw Error('registro: config');cfg=c.map(y=>typeof y==='string'?(/^#[0-9a-f]{6}$/i.test(y)?y:(()=>{throw Error('registro: color')})()):fin(y)?y:(()=>{throw Error('registro: config')})());}else if(fin(c))cfg=c;else throw Error('registro: config');
+    // Herramientas 1–8 y la nota (10) del modo animación: trazo libre con configuración null (medido en real; el servidor la guarda).
+    if(!isInt(v[0])||(v[0]<1||v[0]>8)&&v[0]!==10||!isInt(v[1]))throw Error('registro: herramienta');total+=v.length;if(total>2000000)throw Error('registro demasiado grande');
+    const c=v[2];let cfg;if(isArr(c)){if(c.length>4)throw Error('registro: config');cfg=c.map(y=>typeof y==='string'?(/^#[0-9a-f]{6}$/i.test(y)?y:(()=>{throw Error('registro: color')})()):fin(y)?y:(()=>{throw Error('registro: config')})());}else if(fin(c))cfg=c;else if(c===null&&v[0]===10)cfg=null;else throw Error('registro: config');
     const out=[v[0],v[1],cfg];for(let i=3;i<v.length;i++){if(!fin(v[i]))throw Error('registro: coordenada');out.push(v[i]);}return out;};
    // Origen: g (GLT), n (cliente nativo) o s (lista del servidor: dibujo heredado o anterior a una recarga).
    const items=d.items.map(x=>{if(!x||(x.o!=='g'&&x.o!=='n'&&x.o!=='s'))throw Error('registro: elemento');return {o:x.o,v:op(x.v)};});

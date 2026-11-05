@@ -1,6 +1,7 @@
 // Lienzo · Reconstrucción visual del turno (prototipo de continuidad, P1). Pinta la lista de operaciones que el registro de MAIN
 // dice escritas en el socket durante el turno (GLT y nativas, en su orden) sobre un contexto 2D, como lo haría la lista del
-// servidor: pincel suavizado con puntos medios, borrador en blanco, formas por sus dos esquinas y relleno por rectángulos.
+// servidor: pincel suavizado con puntos medios, borrador en blanco, formas por sus dos esquinas y relleno por rectángulos. Las notas
+// del modo animación (10) no se pintan: en Gartic van en su propia capa de notas, no en el dibujo.
 // compose() separa las capas como el cliente nativo: fondo opaco abajo y, encima, una capa de dibujo propia donde el borrador
 // quita alfa (deja ver el fondo), con el dibujo heredado y después la lista del turno. job() hace lo mismo por tramos.
 // Solo dibuja: no transmite, no toca el historial del pintor ni la cola. Implementación propia (modelo de REA_FINDINGS, fase 3).
