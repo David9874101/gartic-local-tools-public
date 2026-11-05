@@ -63,7 +63,14 @@ const pressedPhysical=new Set();function installKeys(o){const co={capture:true,s
  if(e.target?.closest?.('#glt-guard'))return;
  if(moduleEnabled&&window.GLTNativeCanvas?.inputBlocked){
   const typing=e.target?.isContentEditable||e.target?.matches?.('textarea,input:not([readonly]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=range]):not([type=color])');
-  if(!typing){e.preventDefault();e.stopImmediatePropagation();return;}}
+  if(!typing){
+   // Con la entrada suspendida siguen funcionando la navegación (Tab), las teclas del navegador (F1–F12), Escape para los
+   // diálogos y Enter/Espacio sobre los botones de los avisos de Core («Desactivar ya»). Salvo Escape, no llegan a Gartic
+   // ni a los atajos; cualquier otra tecla se descarta.
+   if(e.key==='Escape')return;
+   const plain=!e.ctrlKey&&!e.metaKey&&!e.altKey,coreButton=!!e.target?.closest?.('#glt-notices button:not([disabled])');
+   if(e.key==='Tab'&&plain||/^F([1-9]|1[0-2])$/.test(e.key)||(e.key==='Enter'||e.key===' ')&&plain&&!e.shiftKey&&coreButton){e.stopImmediatePropagation();return;}
+   e.preventDefault();e.stopImmediatePropagation();return;}}
  // Único despachador: con GLT Native Canvas activo, las teclas nativas de historial (Z/X) y vista (+/-/0) van al motor GLT
  // aunque los atajos personalizados estén desactivados (si llegasen a Gartic, desharían en remoto sin que GLT lo sepa).
  if(moduleEnabled&&!recording&&!isEditable(e.target)&&window.GLTNativeCanvas?.handleKey?.(e)){e.preventDefault();e.stopImmediatePropagation();return;}
