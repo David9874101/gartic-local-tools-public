@@ -115,7 +115,18 @@
   if(!Array.isArray(v)||!Number.isInteger(v[0])||!Number.isInteger(v[1]))return;
   if(p.d===3){for(let i=turnLog.length-1;i>=0;i--)if(turnLog[i].o===o&&turnLog[i].v[1]===v[1]){turnLog[i]={o,v:v.slice()};turnLogRev++;return;}}
   if(p.d!==1&&p.d!==3)return;if(turnLog.length>=TURNLOG_MAX){turnLogOverflow=true;return;}turnLog.push({o,v:v.slice()});turnLogRev++;}
- function clearTurnLog(){if(turnLog.length||turnLogOverflow){turnLog=[];turnLogOverflow=false;turnLogRev++;}}
+ function clearTurnLog(){if(turnLog.length||turnLogOverflow||turnBase){turnLog=[];turnLogOverflow=false;turnBase=null;turnLogRev++;}}
+ // Base heredada del turno (continuidad con fondos): lo que el servidor entrega al empezar el turno y el cliente nativo pinta bajo
+ // los trazos nuevos. Bundle: la lista draw trae el dibujo anterior de KEEP DRAWING seguido de una marca [11,id] (no se puede
+ // deshacer más allá de ella) y la lista background es el fondo de DIBUJOS CON FONDO, en su propio canvas bajo el de dibujo.
+ // Solo lectura de datos del propio estado de la ronda: nunca se reenvía ni se escribe en los canvas de Gartic.
+ const BASE_MAX=20000;let turnBase=null;
+ const findState=(o,d)=>{if(!o||typeof o!=='object'||d>3)return undefined;if(Number.isInteger(o.turnNum)&&!Array.isArray(o))return o;for(const v of Object.values(o)){const r=findState(v,d+1);if(r!==undefined)return r;}return undefined;};
+ const baseOps=a=>Array.isArray(a)?a.filter(v=>Array.isArray(v)&&Number.isInteger(v[0])&&v[0]>=1&&v[0]<=8&&Number.isInteger(v[1])).map(v=>v.slice()):[];
+ function learnBase(st,turn){const lists=Array.isArray(st.draw)||Array.isArray(st.background);if(!lists&&turnBase?.turn===turn)return;
+  const draw=Array.isArray(st.draw)?st.draw:[];let cut=-1;for(let i=draw.length-1;i>=0;i--)if(Array.isArray(draw[i])&&draw[i][0]===11){cut=i;break;}
+  const inherited=baseOps(draw.slice(0,Math.max(0,cut))),background=baseOps(st.background),overflow=inherited.length+background.length>BASE_MAX;
+  turnBase={turn,overflow,marks:draw.filter(v=>Array.isArray(v)&&v[0]===11).length,inherited:overflow?[]:inherited,background:overflow?[]:background};turnLogRev++;}
  const intended=new Map(),droppedGroups=new Set();let intendedTurn=null,pendingResync=null;const resync={state:'idle',checks:0,missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null};
  function intend(d,v,meta){intendedTurn=observed?.turn??intendedTurn;if(!Array.isArray(v)||!Number.isInteger(v[1])||meta?.snapshot)return;if(d!==1&&d!==3)return;const e=intended.get(v[1]);
   if(e){e.v=v.slice();e.undone=false;}else intended.set(v[1],{id:v[1],v:v.slice(),undone:false,key:groupKey(meta),meta:meta?{sourceStrokeId:meta.sourceStrokeId,actionId:meta.actionId,bucketFill:meta.bucketFill}:null});}
@@ -170,6 +181,7 @@
   if(!observed){selected=ws;roundSource='servidor';observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};if(intended.size&&turn===intendedTurn){awaitingResync=ws;resyncLog('socket nuevo tras cierre, mismo turno '+turn+'; '+intended.size+' trazos GLT en el registro');}else if(intended.size){intended.clear();}}
   else if(observed.turn!==turn){changeTurn(turn);observed={...observed,turn};if(observed.inferred)selected=ws;}
   else if(ws!==selected&&selected?.readyState!==1)switchSocket(ws);
+  if(observed?.turn===turn){const st=findState(data,0);if(st)learnBase(st,turn);}
   // Primer estado del servidor en el socket nuevo: se compara su lista de trazos con lo que GLT envió en este turno.
   if(awaitingResync)resyncLog('estado del servidor: socket '+(ws===awaitingResync?'nuevo':'otro')+', turno '+turn+'/'+observed?.turn+', envío '+(enabled?'activo':'inactivo'));
   if(ws===awaitingResync&&ws===selected&&observed?.turn===turn){awaitingResync=null;const list=findDraw(data,0);if(!Array.isArray(list)){resync.state='skipped';resync.lastReason='reconexión sin lista de trazos del servidor';}else if(enabled)resyncWith(list);else{pendingResync=list;resync.state='pending';}}
@@ -339,7 +351,8 @@
   if(op.kind==='mode')return false;
   // Consulta de solo lectura del registro del turno. rev permite no repetir la copia si nada cambió.
   if(op.kind==='turnlog'){if(typeof op.requestId!=='string'||!/^[\w-]{1,64}$/.test(op.requestId))return false;const same=Number.isInteger(op.rev)&&op.rev===turnLogRev;
-   toIso('turnlog',{requestId:op.requestId,turn:observed?.turn??null,rev:turnLogRev,overflow:turnLogOverflow,same,items:same?[]:turnLog.map(x=>({o:x.o,v:x.v.slice()}))});return true;}
+   const base=!same&&turnBase&&turnBase.turn===observed?.turn?{overflow:turnBase.overflow,marks:turnBase.marks,inherited:turnBase.inherited.map(v=>v.slice()),background:turnBase.background.map(v=>v.slice())}:null;
+   toIso('turnlog',{requestId:op.requestId,turn:observed?.turn??null,rev:turnLogRev,overflow:turnLogOverflow,same,items:same?[]:turnLog.map(x=>({o:x.o,v:x.v.slice()})),base});return true;}
  // Tamaño del lienzo local que emite los puntos (laboratorio 800×480 o lienzo integrado). Solo con la cola vacía.
  if(op.kind==='space'){const w=Number(op.w),h=Number(op.h);if(!Number.isInteger(w)||!Number.isInteger(h)||w<100||h<100||w>4096||h>4096||queued||live.size)return false;
   // game: tamaño intrínseco del canvas de juego medido en la página (1516×848, 848×848 o 1272×848 según el modo).

@@ -162,12 +162,17 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // la misma ronda), la base se reconstruye desde esa lista en su orden, sin historial ni transmisión. Si la lista incluye trazos
   // nativos no se copian las capas nativas (ya están en la lista y se pintarían dos veces); si no, se copian debajo. Sin registro,
   // de otro turno o desbordado, se mantiene la copia de las capas nativas.
+  // Con la base heredada del servidor (dibujo anterior y fondo) la reconstrucción es solo de datos y respeta las capas nativas:
+  // fondo, dibujo heredado y lista del turno, con el borrador quitando alfa sobre el fondo. Misma revisión: no se repinta.
   const importNative=()=>{if(painter.undoStack.length||painter.redoStack.length||painter.active!==null)return false;
    let log=null;try{log=window.GLTTurnRender?proto()?.turnLog?.():null;}catch{}
    const rebuild=!!log&&log.glt>0&&!log.overflow&&log.turn!==null&&log.turn===proto()?.status?.()?.turn;
+   const base=rebuild&&log.base&&!log.base.overflow&&typeof window.GLTTurnRender.compose==='function'?log.base:null;
+   if(base&&imports.rebuilt?.base&&imports.rebuilt.rev===log.rev&&imports.rebuilt.turn===log.turn)return true;
    const ctx=painter.ctx,layers=visibleLayers().filter(c=>Number(getComputedStyle(c).opacity)>=.99);ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
-   if(!rebuild||!log.native)for(const c of layers)try{ctx.drawImage(c,0,0);}catch{}ctx.restore();
-   imports.rebuilt=rebuild?{items:window.GLTTurnRender.draw(ctx,log.items),glt:log.glt,native:log.native,rev:log.rev,nativeLayers:!log.native}:null;
+   if(!base&&(!rebuild||!log.native))for(const c of layers)try{ctx.drawImage(c,0,0);}catch{}ctx.restore();
+   imports.rebuilt=!rebuild?null:base?{items:window.GLTTurnRender.compose(ctx,{background:base.background,inherited:base.inherited,items:log.items}),glt:log.glt,native:log.native,rev:log.rev,turn:log.turn,nativeLayers:false,base:{background:base.background.length,inherited:base.inherited.length,marks:base.marks}}
+    :{items:window.GLTTurnRender.draw(ctx,log.items),glt:log.glt,native:log.native,rev:log.rev,turn:log.turn,nativeLayers:!log.native,base:null};
    imports.count++;imports.layers=layers.length;imports.last=Math.round(performance.now());return true;};
   // Capa de referencia translúcida de Gartic (p. ej. el dibujo anterior como guía): se muestra encima, solo visual.
   const reference=mk('glt-native-reference');Object.assign(reference.style,{pointerEvents:'none'});
