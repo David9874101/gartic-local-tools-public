@@ -111,7 +111,14 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // Cuentagotas propio solo cuando Gartic no tiene el suyo (en su modo normal el botón no existe; solo aparece en el modo
   // con «fillBlock», como la animación, en lugar de la cubeta).
   const nativeDropper=()=>[...document.querySelectorAll('.tools .tool.dropper')].find(e=>!own(e)&&!e.classList.contains('glt-extra'))||null;
-  const mountCore=()=>{lassoBtn=addToolButton('lasso','Lazo con relleno (GLT)',()=>{cur().setTool('lasso');sync.forceTool='lasso';});
+  // Modo con «fillBlock» (animación): Gartic oculta el rectángulo y la elipse rellenos y la cubeta, y el servidor descarta esas
+  // operaciones (6, 7 y 8; medido en real: el álbum solo conserva el resto). El lazo y la cubeta de GLT se envían como 8, así que
+  // en ese modo no se ofrecen: se verían en local y no en Gartic. Se detecta por la barra nativa, que ya refleja el modo y el turno.
+  const fillBlocked=()=>{const t=[...document.querySelectorAll('.tools .tool')].filter(e=>!own(e)&&!e.classList.contains('glt-extra'));
+   return t.some(e=>e.classList.contains('pen'))&&!t.some(e=>e.classList.contains('fil')||e.classList.contains('rec')||e.classList.contains('ell'));};
+  const FILL_BLOCKED='Relleno y lazo no disponibles: en este modo Gartic no guarda los rellenos';
+  const allowFill=()=>{if(!fillBlocked())return true;say(FILL_BLOCKED,3000);return false;};
+  const mountCore=()=>{lassoBtn=addToolButton('lasso','Lazo con relleno (GLT)',()=>{if(!allowFill())return;cur().setTool('lasso');sync.forceTool='lasso';});
    pickerBtn=nativeDropper()?null:addToolButton('picker','Cuentagotas (GLT) · I · Esc cancela',()=>startPicker());if(pickerBtn)pickerBtn.dataset.gltTool='picker';
   addToolButton('rotl','Girar 15° a la izquierda',()=>viewport.rotate(-15));addToolButton('rotr','Girar 15° a la derecha',()=>viewport.rotate(15));addToolButton('fit','Restablecer vista (100 %, 0°)',()=>viewport.reset());};
   const say=(msg,ms=2500)=>{notice.textContent=msg;notice.hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>notice.hidden=true,ms);};
@@ -330,12 +337,14 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
     // Aviso tras reconectar: qué se recuperó del turno o por qué no se pudo (lo decide ws-protocol-main).
     const rs=proto()?.status?.()?.resync;if(rs&&rs.checks!==resyncSeen&&rs.state!=='pending'){resyncSeen=rs.checks;say(rs.state==='skipped'?'Reconectado: no se pudo restaurar automáticamente ('+rs.lastReason+')':rs.resent||rs.undoResent?'Reconectado: '+(rs.resent+rs.undoResent)+' operación(es) reenviadas al servidor':'Reconectado: el servidor ya tenía todo el dibujo',5000);}}
    if(!reference.hidden&&reference.style.transform!==surface.style.transform)Object.assign(reference.style,{transform:surface.style.transform,left:surface.style.left,top:surface.style.top});
-   if(++frame%6===0){const tn=proto()?.status?.()?.turn;if(Number.isInteger(tn)){if(mountTurn===null)mountTurn=tn;else if(tn!==mountTurn){release('ronda nueva','round');return;}}applySync();lassoBtn?.classList.toggle('sel',cur().tool==='lasso');pickerBtn?.classList.toggle('sel',cur().tool==='picker');}zoomLabel.textContent=viewport.percent!==100||viewport.rotation?`${viewport.percent}%${viewport.rotation?' · '+viewport.rotation+'°':''}`:'';};
+   if(++frame%6===0){const tn=proto()?.status?.()?.turn;if(Number.isInteger(tn)){if(mountTurn===null)mountTurn=tn;else if(tn!==mountTurn){release('ronda nueva','round');return;}}applySync();const fb=fillBlocked();if(lassoBtn)lassoBtn.hidden=fb;
+    if(fb){const p=cur();if(p.tool==='lasso'||p.tool==='fill'||p.tool==='shape'&&(p.shapeKind===6||p.shapeKind===7)){p.setTool('brush');sync.forceTool=null;say(FILL_BLOCKED,3000);}}
+    lassoBtn?.classList.toggle('sel',cur().tool==='lasso');pickerBtn?.classList.toggle('sel',cur().tool==='picker');}zoomLabel.textContent=viewport.percent!==100||viewport.rotation?`${viewport.percent}%${viewport.rotation?' · '+viewport.rotation+'°':''}`:'';};
   // Además del bucle por frame (que el navegador pausa con la pestaña oculta), se realinea ante cambios de tamaño.
   const ro=new ResizeObserver(()=>{last='';align.step?.();});ro.observe(main);ro.observe(container);on(window,'resize',()=>{last='';align.step?.();});
   align.step=step;align();applySync();
   proto()?.setSpace?.(W,H,W,H);proxy()?.setMirrorEnabled?.(true);
-  const s={host,nativeMain:main,surface,painter,viewport,sync,startPicker,colorSync,nativeInput,applySync,say,stepSize,setFineSize,features:[],active:cur,imports,importNative,ready,syncReady,
+  const s={host,nativeMain:main,surface,painter,viewport,sync,startPicker,colorSync,nativeInput,applySync,say,stepSize,setFineSize,features:[],active:cur,imports,importNative,ready,syncReady,allowFill,
    blockReady(on){ready.blocked=!!on;readyLabel();},
    dispose(kind){disposed=true;unmountControls();ctl.abort();cancelAnimationFrame(raf);ro.disconnect();try{if(kind==='manual')cur().finishActive(true);painter.finishActive(kind==='manual');}catch{}painter.dispose?.();viewport.dispose?.();ac.abort();host.remove();delete document.documentElement.dataset.gltNativeCanvas;delete document.documentElement.dataset.gltCustomColor;delete document.documentElement.dataset.gltCustomSize;
     proxy()?.setMirrorEnabled?.(false);proto()?.setSpace?.(800,480);}};
@@ -400,8 +409,8 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
  function execute(action){const s=session;if(!s||state!=='ACTIVE'||s.halted)return false;const p=s.active();
   const tools={brush:'.tools .tool.pen',eraser:'.tools .tool.ers',fill:'.tools .tool.fil',picker:'.tools .tool.dropper'};
   if(action==='picker')return s.startPicker();
-  if(tools[action]){if(!clickNative(tools[action]))p.setTool(action);s.sync.tool=null;setTimeout(s.applySync,30);return true;}
-  if(action==='lasso'){p.setTool('lasso');s.sync.forceTool='lasso';return true;}
+  if(tools[action]){if(!clickNative(tools[action])){if(action==='fill'&&!s.allowFill())return true;p.setTool(action);}s.sync.tool=null;setTimeout(s.applySync,30);return true;}
+  if(action==='lasso'){if(!s.allowFill())return true;p.setTool('lasso');s.sync.forceTool='lasso';return true;}
   if(action==='undo')return p.undo();if(action==='redo')return p.redo();
   const th=[...document.querySelectorAll('.thickness')].filter(e=>!own(e));const cur=th.findIndex(e=>e.classList.contains('sel'));
   // Grosor 1–5: los cinco nativos. Disminuir/Aumentar: la escala fina de GLT (también para TourBox, que envía teclas).
