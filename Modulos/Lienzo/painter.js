@@ -81,10 +81,11 @@ class Painter {
   this.strokeOpacity=this.tool==='eraser'?1:this.opacity;
   this.preview.style.opacity=String(this.strokeOpacity);
  }
+ // eraserPaint (opcional): imagen que deja ver el borrador en una superficie opaca (fondo de DIBUJOS CON FONDO); sin ella, blanco.
  stroke(a,b){
   const c=(this.preview||this.canvas).getContext('2d'),k=this.use;
   c.save();c.globalAlpha=1;
-  c.strokeStyle=k.tool==='eraser'?'#ffffff':k.color;c.fillStyle=c.strokeStyle;
+  c.strokeStyle=k.tool==='eraser'?(this.eraserPaint&&c.createPattern(this.eraserPaint,'no-repeat'))||'#ffffff':k.color;c.fillStyle=c.strokeStyle;
   c.lineWidth=k.size;c.lineCap='round';c.lineJoin='round';
   c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();
   if(a.x===b.x&&a.y===b.y){c.beginPath();c.arc(a.x,a.y,k.size/2,0,Math.PI*2);c.fill();}

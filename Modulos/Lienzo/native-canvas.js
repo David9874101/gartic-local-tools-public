@@ -189,7 +189,14 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   const syncReference=()=>{const refs=visibleLayers().filter(c=>Number(getComputedStyle(c).opacity)<.99),x=reference.getContext('2d');x.clearRect(0,0,W,H);
    for(const c of refs){x.globalAlpha=Number(getComputedStyle(c).opacity)||0;try{x.drawImage(c,0,0);}catch{}}x.globalAlpha=1;reference.hidden=!refs.length;imports.reference=refs.length;};
   // Va tras la vista previa del lazo (que debe seguir siendo el hermano siguiente de la superficie) y copia su transformación.
-  stage.insertBefore(reference,zoomLabel);importNative();syncReference();
+  // Borrador sobre fondo (DIBUJOS CON FONDO): en Gartic el borrador quita alfa de la capa de dibujo y deja ver el fondo, que vive
+  // en su propia capa. La superficie GLT es opaca: el borrador pinta con la imagen del fondo (blanco + lista background del estado
+  // del servidor) en vez de blanco. Solo local: lo transmitido no cambia. Sin fondo, blanco como siempre.
+  let eraserKey='';const eraserBase=document.createElement('canvas');
+  const syncEraser=()=>{let log=null;try{log=proto()?.turnLog?.();}catch{}const bg=log?.base&&!log.base.overflow?log.base.background:null,key=bg?.length?log.turn+'|'+bg.length+'|'+W+'x'+H:'';
+   if(key===eraserKey)return;eraserKey=key;if(!key||!window.GLTTurnRender){painter.eraserPaint=null;return;}
+   eraserBase.width=W;eraserBase.height=H;const x=eraserBase.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);window.GLTTurnRender.draw(x,bg);painter.eraserPaint=eraserBase;};
+  stage.insertBefore(reference,zoomLabel);importNative();syncReference();syncEraser();
   // Entrada fuera del canvas pero dentro del área interactiva: se reenvía al lienzo GLT (el pintor recorta al borde).
   for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])on(host,type,e=>{if(e.target!==host&&e.target!==stage)return;if(type==='pointerdown'&&e.button!==0&&e.pointerType==='mouse')return;
    inputTarget.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary,button:e.button,buttons:e.buttons,clientX:e.clientX,clientY:e.clientY,pressure:e.pressure}));e.preventDefault();},{capture:true});
@@ -301,7 +308,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    return true;};
   const align=()=>{raf=requestAnimationFrame(align);if(!step())return;
    // Turno nuevo sin pasar por «Listo» (fin por tiempo): la sesión no se arrastra; se desmonta y se vuelve a montar limpia.
-   if(frame%30===0){if(!session?.halted){controlsCheck?.();importNative();syncReference();}syncReady();
+   if(frame%30===0){if(!session?.halted){controlsCheck?.();importNative();syncReference();syncEraser();}syncReady();
     // Aviso tras reconectar: qué se recuperó del turno o por qué no se pudo (lo decide ws-protocol-main).
     const rs=proto()?.status?.()?.resync;if(rs&&rs.checks!==resyncSeen&&rs.state!=='pending'){resyncSeen=rs.checks;say(rs.state==='skipped'?'Reconectado: no se pudo restaurar automáticamente ('+rs.lastReason+')':rs.resent||rs.undoResent?'Reconectado: '+(rs.resent+rs.undoResent)+' operación(es) reenviadas al servidor':'Reconectado: el servidor ya tenía todo el dibujo',5000);}}
    if(!reference.hidden&&reference.style.transform!==surface.style.transform)Object.assign(reference.style,{transform:surface.style.transform,left:surface.style.left,top:surface.style.top});
