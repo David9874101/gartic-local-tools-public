@@ -156,11 +156,19 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // el servidor restaura tras recargar o reconectar). Ya está en el servidor: se pinta como base local, sin historial y
   // sin transmitir. Gartic no ve los trazos GLT, así que solo se reimporta mientras GLT no tenga cambios propios (el
   // dibujo anterior puede cargarse un momento después de montar).
-  const imports={count:0,layers:0,reference:0,last:0};
+  const imports={count:0,layers:0,reference:0,last:0,rebuilt:null};
   const visibleLayers=()=>t.layers.filter(c=>c.isConnected&&c.width===W&&c.height===H&&!own(c)&&getComputedStyle(c).display!=='none');
+  // Continuidad visual (P1, prototipo): si el registro del turno de MAIN tiene trazos GLT (Lienzo se desactivó y se reactiva en
+  // la misma ronda), la base se reconstruye desde esa lista en su orden, sin historial ni transmisión. Si la lista incluye trazos
+  // nativos no se copian las capas nativas (ya están en la lista y se pintarían dos veces); si no, se copian debajo. Sin registro,
+  // de otro turno o desbordado, se mantiene la copia de las capas nativas.
   const importNative=()=>{if(painter.undoStack.length||painter.redoStack.length||painter.active!==null)return false;
+   let log=null;try{log=window.GLTTurnRender?proto()?.turnLog?.():null;}catch{}
+   const rebuild=!!log&&log.glt>0&&!log.overflow&&log.turn!==null&&log.turn===proto()?.status?.()?.turn;
    const ctx=painter.ctx,layers=visibleLayers().filter(c=>Number(getComputedStyle(c).opacity)>=.99);ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
-   for(const c of layers)try{ctx.drawImage(c,0,0);}catch{}ctx.restore();imports.count++;imports.layers=layers.length;imports.last=Math.round(performance.now());return true;};
+   if(!rebuild||!log.native)for(const c of layers)try{ctx.drawImage(c,0,0);}catch{}ctx.restore();
+   imports.rebuilt=rebuild?{items:window.GLTTurnRender.draw(ctx,log.items),glt:log.glt,native:log.native,rev:log.rev,nativeLayers:!log.native}:null;
+   imports.count++;imports.layers=layers.length;imports.last=Math.round(performance.now());return true;};
   // Capa de referencia translúcida de Gartic (p. ej. el dibujo anterior como guía): se muestra encima, solo visual.
   const reference=mk('glt-native-reference');Object.assign(reference.style,{pointerEvents:'none'});
   const syncReference=()=>{const refs=visibleLayers().filter(c=>Number(getComputedStyle(c).opacity)<.99),x=reference.getContext('2d');x.clearRect(0,0,W,H);
