@@ -415,6 +415,11 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   if(tools[action]){if(!clickNative(tools[action])){if(action==='fill'&&!s.allowFill())return true;p.setTool(action);}s.sync.tool=null;setTimeout(s.applySync,30);return true;}
   if(action==='lasso'){if(!s.allowFill())return true;p.setTool('lasso');s.sync.forceTool='lasso';return true;}
   if(action==='undo')return p.undo();if(action==='redo')return p.redo();
+  // Formas: el botón nativo si existe (un único estado); las rellenas no existen en el modo «fillBlock» (animación).
+  const shapes={shapeLine:['lin',3],shapeRect:['reb',4],shapeEllipse:['ellb',5],shapeRectFill:['rec',6],shapeEllipseFill:['ell',7]};
+  if(shapes[action]){const [cls,kind]=shapes[action];if(clickNative('.tools .tool.'+cls)){s.sync.tool=null;setTimeout(s.applySync,30);return true;}
+   if(kind>=6&&!s.allowFill())return true;p.setShape(kind);return true;}
+  if(action==='zoomIn'||action==='zoomOut'){const r=s.viewport.viewport.getBoundingClientRect();s.viewport.zoomAt(action==='zoomIn'?1.25:.8,r.left+r.width/2,r.top+r.height/2);return true;}
   const th=[...document.querySelectorAll('.thickness')].filter(e=>!own(e));const cur=th.findIndex(e=>e.classList.contains('sel'));
   // Grosor 1–5: los cinco nativos. Disminuir/Aumentar: la escala fina de GLT (también para TourBox, que envía teclas).
   if(/^size[1-5]$/.test(action)){if(!th[Number(action.at(-1))-1])return false;s.setFineSize(THICKNESS[Number(action.at(-1))-1]);return true;}
@@ -426,7 +431,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
  // sobre un atajo GLT distinto (p. ej. L=lazo o R=girar en GLT frente a línea y rectángulo en Gartic); si la acción GLT
  // es la misma herramienta, se ejecuta pulsando el botón nativo y no hay conflicto.
  const NATIVE_LETTERS={KeyB:'brush',KeyE:'eraser',KeyR:'shape',KeyO:'shape',KeyU:'shape',KeyC:'shape',KeyL:'shape',KeyF:'fill',KeyI:'picker',KeyN:'note',KeyH:'hide'};
- function yieldsToNative(chord,action){if(state!=='ACTIVE')return false;const tool=NATIVE_LETTERS[chord];return !!tool&&tool!==action;}
+ function yieldsToNative(chord,action){if(state!=='ACTIVE')return false;const tool=NATIVE_LETTERS[chord];return !!tool&&tool!==action&&!(tool==='shape'&&shapeCode(action)===chord);}
  // Teclas nativas que actuarían sobre el historial o la vista de Gartic (que no conoce los trazos GLT).
  // Se llama desde el único despachador de atajos (canvas-shortcuts.js). Devuelve true si la tecla se consumió.
  function handleKey(e){const s=session;
@@ -441,6 +446,15 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   if(k===189||k===109){s.viewport.zoomAt(.8,cx,cy);return true;}   // -
   if(k===48||k===96){s.viewport.reset();return true;}               // 0
   return false;}
+ // Para el configurador de atajos (canvas-shortcuts.js): qué haría el despachador con una combinación, con la misma lógica que
+ // handleKey (keyCode, como Gartic: depende de la distribución del teclado; Shift no cuenta) y yieldsToNative (letra sin modificadores). Devuelve null si la
+ // acción se ejecutaría, o el motivo si la tecla la consume GLT para Gartic o se cede a una herramienta nativa distinta.
+ const HANDLED={90:['undo','deshacer de Gartic (Z)'],88:['redo','rehacer de Gartic (X)'],187:['zoomIn','acercar de Gartic (+)'],107:['zoomIn','acercar de Gartic (Num +)'],
+  189:['zoomOut','alejar de Gartic (−)'],109:['zoomOut','alejar de Gartic (Num −)'],48:['resetView','vista 100 % de Gartic (0)'],96:['resetView','vista 100 % de Gartic (Num 0)']};
+ const NATIVE_NAMES={brush:'lápiz',eraser:'borrador',shape:'una forma',fill:'cubeta',picker:'cuentagotas',note:'notas',hide:'ocultar'};
+ function keyConflict({code,keyCode,ctrl,shift,alt,meta},action){if(ctrl||alt||meta)return null;const h=HANDLED[keyCode];
+  if(h&&h[0]!==action)return 'GLT la reserva para el '+h[1];const tool=!shift&&NATIVE_LETTERS[code];if(tool&&tool!==action&&!(tool==='shape'&&/^shape/.test(action)&&shapeCode(action)===code))return 'Gartic la usa para '+NATIVE_NAMES[tool]+' con el lienzo nativo';return null;}
+ const shapeCode=a=>({shapeLine:'KeyL',shapeRect:'KeyR',shapeEllipse:'KeyO',shapeRectFill:'KeyU',shapeEllipseFill:'KeyC'})[a];
  // Estado visible en la sección de ajustes del lienzo: si GLT no se activa, se sabe (y Gartic conserva su lienzo).
  function mountStatus(){const h=document.getElementById('glt-canvas-module-settings');if(!h||!moduleOn||h.querySelector('#glt-native-canvas-status'))return;
   const st=document.createElement('small');st.id='glt-native-canvas-status';st.style.display='block';st.style.opacity='.8';h.append(st);showState();}
@@ -484,7 +498,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // Reactivación pedida antes de terminar la desactivación: la misma sesión vuelve a admitir entrada.
   resume(){const s=session;if(!s||!s.halted)return;s.halted=false;s.cancelledStroke=false;s.host.style.pointerEvents='';s.blockReady(false);if(s.remountPending){s.remountPending=false;queueMicrotask(()=>{if(session===s&&!s.halted)window.GLTNativeCanvas.remountFeatures();});}},
   // Avisa cuando no quede ninguna sesión abierta y deja de abrir otras. No interrumpe la ronda en curso.
-  drain(done){draining=done;schedule();},get reason(){return reason},get lastEnd(){return lastEnd},execute,handleKey,yieldsToNative,
+  drain(done){draining=done;schedule();},get reason(){return reason},get lastEnd(){return lastEnd},execute,handleKey,yieldsToNative,keyConflict,
   registerFeature(f){if(!f||typeof f.mount!=='function'||features.includes(f))return false;features.push(f);if(session)mountFeature(session,f);return true;},
   registerAction(name,fn){if(typeof fn!=='function')return ()=>{};actions.set(name,fn);return ()=>{if(actions.get(name)===fn)actions.delete(name);};},
   remountFeatures(){if(!session)return;if(session.halted){session.remountPending=true;return;}for(const off of session.features.splice(0))try{off();}catch{}for(const f of features)mountFeature(session,f);},

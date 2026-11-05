@@ -263,6 +263,10 @@ html[data-glt-lienzo="on"]:not([data-glt-native-canvas]) .drawingContainer:not(.
 #glt-root .glt-canvas-shortcuts-toggle{display:flex;align-items:center;gap:8px;font-weight:600}
 #glt-root .glt-canvas-shortcuts-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
 #glt-root .glt-canvas-shortcuts-status{display:block;min-height:21px;color:var(--glt-muted)}
+/* Conflictos de atajos: nota bajo la fila y campo con borde discontinuo; solo tokens de Core (temas personalizados incluidos). */
+#glt-root .glt-canvas-core-row{flex-wrap:wrap}
+#glt-root .glt-canvas-core-row .glt-shortcut-note{flex-basis:100%;color:var(--glt-muted);font-size:11px;padding:0 0 6px}
+#glt-root .glt-canvas-core-row.glt-shortcut-conflict input{border-style:dashed;border-color:var(--glt-accent)}
 
 /* v3.9.7: panel separado de la configuración global */
 #glt-canvas-settings-panel{display:block;left:12px;top:70px;width:350px;box-sizing:border-box;}

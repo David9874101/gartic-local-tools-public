@@ -36,6 +36,8 @@
  // 1. Cuadrícula de referencia: solo visual, sigue la transformación de la vista (zoom/rotación) y nunca se transmite.
  NC.registerFeature({id:'grid',mount(api){
   const btn=nativeButton(api,'grid','Cuadrícula de referencia (GLT, no se envía)',()=>update({grid:!settings.grid}));
+  // Acción «grid» para los atajos (canvas-shortcuts.js); se libera con la función.
+  const offAction=NC.registerAction?.('grid',()=>{update({grid:!settings.grid});return true;});if(offAction)api.signal.addEventListener('abort',offAction,{once:true});
   if(btn)btn.classList.toggle('sel',settings.grid);
   if(!settings.grid)return()=>btn?.remove();
   const g=document.createElement('div');g.className='glt-native-grid';const px=Math.max(4,Math.min(400,Number(settings.gridSize)||50));
