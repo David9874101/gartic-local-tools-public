@@ -1,8 +1,9 @@
 {
   "name": "glt-tests",
   "private": true,
-  "description": "Dependencias de desarrollo de las pruebas Node de GLT. No forman parte del paquete de la extensión, que se genera desde una lista explícita deducida de manifest.json. Instalar con: cd tests && npm install (requiere acceso al registro de npm; tras instalar, versionar el package-lock.json resultante para fijar la versión exacta).",
+  "description": "Dependencias de desarrollo de las pruebas Node de GLT (versiones exactas, registro oficial de npm). No forman parte del paquete de la extensión, que se genera desde una lista explícita deducida de manifest.json. Instalar con: cd tests && npm ci --ignore-scripts. Playwright no descarga navegadores al instalarse; browser-smoke usa el Chrome del sistema (CHROME_PATH o la ruta estándar).",
   "devDependencies": {
-    "@napi-rs/canvas": "^0.1.0"
+    "@napi-rs/canvas": "1.0.13",
+    "playwright": "1.64.1"
   }
 }
