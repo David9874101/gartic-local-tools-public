@@ -83,6 +83,10 @@ try{
  check('superficie idéntica a la lista (la nota no se pinta)',s1.hash===l1?.hash,{superficie:s1.hash,lista:l1?.hash});
  check('reconstruir no emite tramas',frames().length-f0===2,{tramas:frames().length-f0});
  await sleep(2000);check('sin rechazos repetidos en reposo',await rejected()===r0,{rechazos:await rejected()});
+ // Herramienta nativa «notas» elegida con Lienzo activo: aviso de limitación visible y nada se dibuja ni se transmite.
+ await page.main(`(()=>{const t=document.querySelector('.tools');document.querySelectorAll('.tools .tool.sel').forEach(e=>e.classList.remove('sel'));let n=t.querySelector('.tool.note');if(!n){n=document.createElement('div');n.className='tool note';t.querySelector('.tool.ers').after(n);}n.classList.add('sel');return true})()`);await sleep(600);
+ const avisoNota=await I("[...document.querySelectorAll('#glt-native-canvas *')].map(e=>e.childElementCount===0?e.textContent:'').find(t=>/^Notas:/.test(t))||null"),fn=frames().length;G=await center();await line([[300,650],[800,650]]);await sleep(500);
+ check('notas elegidas: aviso de limitación visible y nada se transmite',/no las dibuja ni las muestra/.test(avisoNota||'')&&/álbum/.test(avisoNota||'')&&frames().length===fn,{aviso:avisoNota,tramas:frames().length-fn});
  check('sin excepciones de ejecución',page.errors.length===0,page.errors);
 }catch(e){check('arnés completado',false,String(e.stack||e));}
 finally{page?.close();await chrome?.close();game.close();fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify({glt,elapsedMs:Date.now()-started,rows},null,2));fs.rmSync(T,{recursive:true,force:true});console.log(`${rows.filter(x=>x.ok).length}/${rows.length} correctas (${Math.round((Date.now()-started)/1000)} s)`);process.exitCode=rows.some(x=>!x.ok)?1:0;}
