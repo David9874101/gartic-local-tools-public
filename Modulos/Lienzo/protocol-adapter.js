@@ -5,6 +5,9 @@
  channel?.on('status',s=>{state=s;enabled=!!state.enabled;for(const fn of listeners){try{fn({...state})}catch{}}});
  let requestSequence=0;const results=new Map();
  channel?.on('result',r=>{if(results.has(r.requestId))results.set(r.requestId,r.ok);});
+ // Registro del turno (continuidad visual): respuesta síncrona al despacho; se guarda la última copia por revisión.
+ const logs=new Map();let lastLog=null;
+ channel?.on('turnlog',r=>{if(logs.has(r.requestId))logs.set(r.requestId,r);});
  const send=detail=>channel?.command(detail);
  function event(op){if(!enabled||!op)return false;
   if(op.type==='stroke:start')send({kind:'start',strokeId:op.strokeId,tool:op.tool,color:op.color,size:op.size,opacity:op.opacity,point:op.point,sourceStrokeId:op.strokeId});
@@ -16,6 +19,9 @@ else if(op.type==='shape')send({kind:'shape',tool:op.tool,points:op.points,color
   else return false;
   return true;
  }
- window.GLTStrokeProtocol=Object.freeze({event,bootstrapWhite(noLocalDrawing){send({kind:'bootstrap',noLocalDrawing:!!noLocalDrawing});return !!state.observed;},enable(value){send({kind:'enable',value:!!value});},ready(value){send({kind:'ready',value:!!value});},setSpace(w,h,gameW,gameH){send({kind:'space',w,h,gameW,gameH});},snapshot(payload){if(!enabled||!payload)return false;const requestId='snapshot-'+(++requestSequence);results.set(requestId,false);send({kind:'snapshot',payload,requestId});const ok=results.get(requestId);results.delete(requestId);return ok;},nativeHistory(kind,target){if(!target||!['undo','redo'].includes(kind))return false;send({kind:'remote-'+kind,actionId:target.actionId,sourceStrokeId:target.sourceStrokeId,expectedWritten:target.expectedWritten??0});return true;},cancelPending(target){if(target)send({kind:'cancel-pending',actionId:target.actionId,sourceStrokeId:target.sourceStrokeId});},setMode(value){send({kind:'mode',value});},status(){return {...state}},subscribe(fn){listeners.add(fn);fn({...state});return()=>listeners.delete(fn)}});
+ window.GLTStrokeProtocol=Object.freeze({event,bootstrapWhite(noLocalDrawing){send({kind:'bootstrap',noLocalDrawing:!!noLocalDrawing});return !!state.observed;},enable(value){send({kind:'enable',value:!!value});},ready(value){send({kind:'ready',value:!!value});},setSpace(w,h,gameW,gameH){send({kind:'space',w,h,gameW,gameH});},snapshot(payload){if(!enabled||!payload)return false;const requestId='snapshot-'+(++requestSequence);results.set(requestId,false);send({kind:'snapshot',payload,requestId});const ok=results.get(requestId);results.delete(requestId);return ok;},nativeHistory(kind,target){if(!target||!['undo','redo'].includes(kind))return false;send({kind:'remote-'+kind,actionId:target.actionId,sourceStrokeId:target.sourceStrokeId,expectedWritten:target.expectedWritten??0});return true;},turnLog(){const requestId='turnlog-'+(++requestSequence);logs.set(requestId,null);send({kind:'turnlog',requestId,rev:lastLog?.rev??null});const r=logs.get(requestId);logs.delete(requestId);if(!r)return null;
+  if(!r.same)lastLog={turn:r.turn,rev:r.rev,overflow:r.overflow,items:r.items};const l=lastLog;if(!l||l.turn!==r.turn)return null;
+  let g=0,n=0;for(const x of l.items)x.o==='g'?g++:n++;return {turn:l.turn,rev:l.rev,overflow:l.overflow,items:l.items,glt:g,native:n};},
+ cancelPending(target){if(target)send({kind:'cancel-pending',actionId:target.actionId,sourceStrokeId:target.sourceStrokeId});},setMode(value){send({kind:'mode',value});},status(){return {...state}},subscribe(fn){listeners.add(fn);fn({...state});return()=>listeners.delete(fn)}});
  channel?.query();
 })();

@@ -13,7 +13,7 @@
  const GAME_SCREENS=new Set(['','book','draw','lobby','memory','mod','rank','redirecting','reply','start','waiting','write']);
  const gameRoute=p=>{const m=/^(?:\/([a-z]{2}(?:-[a-z]{2})?))?(?:\/([a-z]*))?\/?$/i.exec(String(p||'')),screen=(m?.[2]||'').toLowerCase(),known=!!m&&GAME_SCREENS.has(screen);return {locale:m?.[1]||null,screen:known?screen:null,kind:!known?'unknown':screen==='draw'||screen==='memory'?'round':'other'};};
  const CONTRACT={V:1,EVENTS:{offer:'glt-protocol:offer',hello:'glt-protocol:hello',toMain:'glt-protocol:to-main',toIso:'glt-protocol:to-iso'},
-  COMMANDS:new Set(['start','move','end','lasso','fill','shape','bootstrap','enable','ready','space','scheduler','snapshot','remote-undo','remote-redo','cancel-pending','mode'])};
+  COMMANDS:new Set(['start','move','end','lasso','fill','shape','bootstrap','enable','ready','space','scheduler','snapshot','remote-undo','remote-redo','cancel-pending','mode','turnlog'])};
  const isIntC=Number.isInteger,isArrC=Array.isArray,optIntC=x=>x===null||x===undefined||isIntC(x),reqIdC=/^[\w-]{1,64}$/;
  // Sobre (versión, secuencia creciente y tipo) y cabecera de la orden; los campos de cada orden los valida command().
  const envelopeIn=m=>!!m&&typeof m==='object'&&m.v===CONTRACT.V&&isIntC(m.seq)&&m.seq>inSeq&&(m.kind==='command'||m.kind==='query');
@@ -67,7 +67,7 @@
       const delay=Math.max(0,35-(Date.now()-lastSendAt));if(delay)await new Promise(r=>setTimeout(r,delay));
       if(!enabled||epoch!==sendEpoch||socket!==selected||socket?.readyState!==1||turn!==observed?.turn)throw new Error('Conexión cambió durante la reversión');
       const payload={t:turn,d:packet.d,v:packet.v};
-      Native.prototype.send.call(socket,prefix+JSON.stringify([...observed.packet.slice(0,2),payload]));sent++;confirmedSocketWrites++;lastSendAt=Date.now();
+      Native.prototype.send.call(socket,prefix+JSON.stringify([...observed.packet.slice(0,2),payload]));sent++;confirmedSocketWrites++;lastSendAt=Date.now();wireLog(payload,'g');
      }entry.undone=undo;
      if(undo)historyAudit.undoWritten++;else historyAudit.redoWritten++;
      if(historyAudit.samples.length<16)historyAudit.samples.push({kind:undo?'undo':'redo',tool:entry.tool,strokeId:entry.id,d:undo?2:1,fieldType:undo?'number':'object'});
@@ -84,7 +84,7 @@
  function onOutbound(ws,raw){const parsed=parseFrame(raw);if(!parsed){if(typeof raw==='string'&&raw.includes('['))invalidFrames++;return;}
   if(!/^wss?:/.test(ws.url))return;
   if(snapshotTransfer?.state==='sending'){snapshotTransfer.state='failed';snapshotTransfer.error='Operación nativa durante el envío';sendEpoch++;}
-  selected=ws;captured++;if(samples.length<8)samples.push({kind:'native',prefix:parsed.prefix,packetHeader:parsed.packet.slice(0,2),payloadKeys:Object.keys(parsed.payload),d:parsed.payload.d,tool:parsed.payload.v[0],fields:parsed.payload.v.slice(0,9).map((x,i)=>i===2&&Array.isArray(x)?'array('+x.length+')':x),length:parsed.payload.v.length});
+  selected=ws;captured++;if(parsed.packet?.[1]===7)wireLog(parsed.payload,'n');if(samples.length<8)samples.push({kind:'native',prefix:parsed.prefix,packetHeader:parsed.packet.slice(0,2),payloadKeys:Object.keys(parsed.payload),d:parsed.payload.d,tool:parsed.payload.v[0],fields:parsed.payload.v.slice(0,9).map((x,i)=>i===2&&Array.isArray(x)?'array('+x.length+')':x),length:parsed.payload.v.length});
   // Capturar solamente la forma y muestras acotadas de operaciones reales de la cubeta.
   // No guardar WebSocket íntegro, identificadores de sala ni información personal.
   if(parsed.payload.v?.[0]===8&&fillCapture.length<12){
@@ -109,6 +109,13 @@
  const READY_CODE=15;const readyState={value:false,requested:0,sent:0,lastSentAt:0,turn:null,lastAck:null,lastError:''};
  // Lo que el servidor debería tener de GLT en este turno (último v de cada id, en orden, y si está deshecho). Se anota
  // aunque el socket esté caído, para recuperar tras reconectar lo que no llegó. Solo datos del propio usuario.
+ const TURNLOG_MAX=4000;let turnLog=[],turnLogRev=0,turnLogOverflow=false;
+ function wireLog(p,o){if(!p||!Number.isInteger(p.d))return;const v=p.v;
+  if(p.d===2){if(!Number.isInteger(v))return;for(let i=turnLog.length-1;i>=0;i--)if(turnLog[i].o===o&&turnLog[i].v[1]===v){turnLog.splice(i,1);turnLogRev++;return;}return;}
+  if(!Array.isArray(v)||!Number.isInteger(v[0])||!Number.isInteger(v[1]))return;
+  if(p.d===3){for(let i=turnLog.length-1;i>=0;i--)if(turnLog[i].o===o&&turnLog[i].v[1]===v[1]){turnLog[i]={o,v:v.slice()};turnLogRev++;return;}}
+  if(p.d!==1&&p.d!==3)return;if(turnLog.length>=TURNLOG_MAX){turnLogOverflow=true;return;}turnLog.push({o,v:v.slice()});turnLogRev++;}
+ function clearTurnLog(){if(turnLog.length||turnLogOverflow){turnLog=[];turnLogOverflow=false;turnLogRev++;}}
  const intended=new Map(),droppedGroups=new Set();let intendedTurn=null,pendingResync=null;const resync={state:'idle',checks:0,missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null};
  function intend(d,v,meta){intendedTurn=observed?.turn??intendedTurn;if(!Array.isArray(v)||!Number.isInteger(v[1])||meta?.snapshot)return;if(d!==1&&d!==3)return;const e=intended.get(v[1]);
   if(e){e.v=v.slice();e.undone=false;}else intended.set(v[1],{id:v[1],v:v.slice(),undone:false,key:groupKey(meta),meta:meta?{sourceStrokeId:meta.sourceStrokeId,actionId:meta.actionId,bucketFill:meta.bucketFill}:null});}
@@ -149,12 +156,12 @@
  // Una partida nueva vuelve a empezar en el turno 0: sin esto, historial, registro de reenvío y «listo» de la partida
  // anterior seguirían vivos con el mismo turno. El canal se vuelve a deducir al entrar en la próxima ronda de dibujo.
  let lastRoute=null,roundsEnded=0,staleRouteIgnored=0;
- function endRound(why){if(!observed&&!intended.size&&!remoteGroups.size&&serverTurn===null)return;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();droppedGroups.clear();
+ function endRound(why){if(!observed&&!intended.size&&!remoteGroups.size&&serverTurn===null)return;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();clearTurnLog();droppedGroups.clear();
   pendingResync=null;awaitingResync=null;observed=null;enabled=false;serverTurn=null;readyState.value=false;readyState.turn=null;nextId=100000+Math.floor(Math.random()*100000);roundsEnded++;lastError='';resyncLog('ronda terminada: '+why);publish();}
  function checkRoute(){const r=(globalThis.location?.pathname||'')+(globalThis.location?.search||'');if(r===lastRoute)return;const prev=lastRoute;lastRoute=r;
   if(prev!==null&&gameRoute(globalThis.location?.pathname||'').kind==='other')endRound('ruta '+r);else if(prev!==null)publish();}
  if(typeof setInterval==='function')setInterval(checkRoute,250);
- function changeTurn(turn){if(observed&&observed.turn!==turn){readyState.value=false;readyState.turn=null;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();droppedGroups.clear();pendingResync=null;awaitingResync=null;Object.assign(resync,{state:'idle',missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null});nextId=100000+Math.floor(Math.random()*100000);}}
+ function changeTurn(turn){if(observed&&observed.turn!==turn){readyState.value=false;readyState.turn=null;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();clearTurnLog();droppedGroups.clear();pendingResync=null;awaitingResync=null;Object.assign(resync,{state:'idle',missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null});nextId=100000+Math.floor(Math.random()*100000);}}
  const findTurn=(o,d)=>{if(!o||typeof o!=='object'||d>3)return undefined;if(Number.isInteger(o.turnNum))return o.turnNum;for(const v of Object.values(o)){const r=findTurn(v,d+1);if(r!==undefined)return r;}return undefined;};
  function learnServerState(ws,raw){if(typeof raw!=='string'||!/^4[25]/.test(raw))return;gameSocket=ws;
   if(raw.startsWith('42[2,'+READY_CODE+',')){try{const d=JSON.parse(raw.slice(2))[2];readyState.lastAck={at:Date.now(),ready:d&&typeof d==='object'?d.ready??null:d};publish();}catch{}}
@@ -179,7 +186,7 @@
  function emit(d,v){if(experiment==='observe'){if(attempts.length<20)attempts.push({mode:experiment,d,preview:v.slice(0,10),length:v.length,notSent:true});publish();return true;}if(!enabled||!observed||!selected||selected.readyState!==1){fail('No se ha calibrado una conexión activa');return false;}
   if(!Array.isArray(v)||!Number.isInteger(d)){fail('Operación inválida');return false;}
   const message=observed.packet.slice();message[2]={...observed.packet[2],t:observed.turn,d,v};
-  try{Native.prototype.send.call(selected,observed.prefix+JSON.stringify(message));sent++;if(attempts.length<20)attempts.push({mode:experiment,d,preview:v.slice(0,10),length:v.length,notSent:false});publish();return true;}
+  try{Native.prototype.send.call(selected,observed.prefix+JSON.stringify(message));sent++;wireLog(message[2],'g');if(attempts.length<20)attempts.push({mode:experiment,d,preview:v.slice(0,10),length:v.length,notSent:false});publish();return true;}
   catch(err){fail(String(err?.message||err));return false;}
  }
  let queue=Promise.resolve(),lastSendAt=0, queued=0, confirmedSocketWrites=0;let sendEpoch=0;const cancelledActions=new Set(),cancelledStrokes=new Set();let cancelledPending=0;let rejectedGiantFills=0;let lassoStats={attempted:0,accepted:0,lastError:"",segments:0};
@@ -216,7 +223,7 @@
     queued--;if(track){const e=strokeQueue.get(payload.v[1]);if(e&&e.lastSeq===seq)strokeQueue.delete(payload.v[1]);}
     if((meta?.actionId!=null&&cancelledActions.has(meta.actionId))||(meta?.sourceStrokeId!=null&&cancelledStrokes.has(meta.sourceStrokeId))){cancelledPending++;const gk=groupKey(meta);if(gk)droppedGroups.add(gk);if(payload.v[0]===8)tool8Audit.cancelled++;publishPacket('cancelled');publish();resolve();return;}
     if(!enabled||epoch!==sendEpoch||selected!==socket||selected.readyState!==1||observed?.turn!==turn){if(payload.v[0]===8)tool8Audit.cancelled++;publishPacket('cancelled');fail('Cola cancelada por cambio de conexión o turno');resolve();return;}
-    try{Native.prototype.send.call(socket,prefix+JSON.stringify([...observed.packet.slice(0,2),payload]));sent++;confirmedSocketWrites++;lastSendAt=Date.now();schedStats.written++;schedStats.lastWaitMs=lastSendAt-at;schedStats.maxWaitMs=Math.max(schedStats.maxWaitMs,schedStats.lastWaitMs);rememberPacket(d,payload.v,meta);publishPacket('written');if(payload.v[0]===8){tool8Audit.written++;if(tool8Audit.samples.length<12)tool8Audit.samples.push({stage:'written',d:payload.d,id:payload.v[1],length:payload.v.length,head:payload.v.slice(0,13)});}}
+    try{Native.prototype.send.call(socket,prefix+JSON.stringify([...observed.packet.slice(0,2),payload]));sent++;confirmedSocketWrites++;lastSendAt=Date.now();wireLog(payload,'g');schedStats.written++;schedStats.lastWaitMs=lastSendAt-at;schedStats.maxWaitMs=Math.max(schedStats.maxWaitMs,schedStats.lastWaitMs);rememberPacket(d,payload.v,meta);publishPacket('written');if(payload.v[0]===8){tool8Audit.written++;if(tool8Audit.samples.length<12)tool8Audit.samples.push({stage:'written',d:payload.d,id:payload.v[1],length:payload.v.length,head:payload.v.slice(0,13)});}}
     catch(err){if(payload.v[0]===8)tool8Audit.errors++;publishPacket('error');fail(String(err?.message||err));}
     publish();resolve();
    },delay);
@@ -330,6 +337,9 @@
  function bootstrapWhite(){bootstrap.attempted++;bootstrap.lastError='Esperando un paquete auténtico del juego para detectar canal y turno';publish();return false;}
  function command(op){if(!op||typeof op!=='object')return false;
   if(op.kind==='mode')return false;
+  // Consulta de solo lectura del registro del turno. rev permite no repetir la copia si nada cambió.
+  if(op.kind==='turnlog'){if(typeof op.requestId!=='string'||!/^[\w-]{1,64}$/.test(op.requestId))return false;const same=Number.isInteger(op.rev)&&op.rev===turnLogRev;
+   toIso('turnlog',{requestId:op.requestId,turn:observed?.turn??null,rev:turnLogRev,overflow:turnLogOverflow,same,items:same?[]:turnLog.map(x=>({o:x.o,v:x.v.slice()}))});return true;}
  // Tamaño del lienzo local que emite los puntos (laboratorio 800×480 o lienzo integrado). Solo con la cola vacía.
  if(op.kind==='space'){const w=Number(op.w),h=Number(op.h);if(!Number.isInteger(w)||!Number.isInteger(h)||w<100||h<100||w>4096||h>4096||queued||live.size)return false;
   // game: tamaño intrínseco del canvas de juego medido en la página (1516×848, 848×848 o 1272×848 según el modo).
