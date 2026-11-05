@@ -2,6 +2,17 @@
 
 Formato: una sección por versión publicada. Las versiones de prueba anteriores a 4.6.24 se documentan en [docs/changelog/](docs/changelog/README.md) (`CAMBIOS_*`, `NOVEDADES_*`, `NOTAS_*`, …).
 
+## 4.7.0 RC1 — candidata experimental (sin publicar)
+Rama `exp/glt-470-rc1`. El detalle de cambios se completará al preparar la publicación.
+
+**Limitaciones conocidas**
+- **Notas del modo animación** (herramienta «notas» de Gartic):
+  - GLT no las dibuja ni las muestra en su lienzo;
+  - Gartic las guarda y se ven en el álbum;
+  - para usarlas, desactiva Lienzo;
+  - al elegirlas con Lienzo activo, GLT lo avisa y no dibuja nada.
+- **Modo animación:** el lazo con relleno y la cubeta de GLT no están disponibles, porque Gartic no guarda rellenos en ese modo.
+
 ## 4.7.0 Fidelity F4 (compilación de laboratorio, sin publicar)
 Corrección sobre F3 `f2d0f90`. **No resuelve la fidelidad global del Lienzo:** D5, D6 y D8 siguen abiertos; la sensibilidad a la presión queda como funcionalidad pendiente.
 

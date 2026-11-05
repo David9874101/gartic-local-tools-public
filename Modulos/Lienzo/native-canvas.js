@@ -13,7 +13,9 @@
  const SIZES=[1,1.5,2,2.5,3,4,5,6,7,8,10,12,14,16,18,20,24,28,32,36,42,48,56,64,72,80,96,112,128,144,160,180,200],SIZE_MIN=1,SIZE_MAX=200,WIRE_MAX=200;
  const GAME_SIZES=['1516x848','848x848','1272x848'];
  const ICONS={pen:'brush',ers:'eraser',fil:'fill',dropper:'picker',lin:3,reb:4,ellb:5,rec:6,ell:7};
- const UNSUPPORTED={note:'Notas'};
+ // Herramientas nativas sin equivalente GLT, con el aviso que se muestra al elegirlas. Notas (modo animación, herramienta 10): Gartic
+ // las muestra solo con esa herramienta elegida y siempre en el álbum; GLT no las dibuja ni las muestra (limitación conocida).
+ const UNSUPPORTED={note:'Notas: GLT no las dibuja ni las muestra; Gartic las guarda y se ven en el álbum. Desactiva Lienzo para usarlas'};
  const STATES=['INACTIVE','WAITING','READY','ACTIVE','ERROR','DISPOSING'];
  // Iconos propios (trazo blanco, 24×24) para los controles GLT dentro del grupo con estilo nativo. Sin emojis.
  const SVG={
@@ -285,7 +287,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    // Botón nativo de cuentagotas pulsado directamente: se recuerda la herramienta a la que volver.
    if(icon==='dropper'&&sync.tool&&sync.tool!=='dropper'&&!picking)picking={tool:cur().tool,shape:cur().shapeKind,force:sync.forceTool,native:sync.tool};
    if(icon&&icon!==sync.tool){sync.tool=icon;sync.forceTool=null;const m=ICONS[icon];
-    sync.blocked=!m;if(typeof m==='number')cur().setShape(m);else if(m)cur().setTool(m);else say((UNSUPPORTED[icon]||icon)+': herramienta nativa todavía no compatible con GLT Native Canvas (no se dibuja)',4000);}
+    sync.blocked=!m;if(typeof m==='number')cur().setShape(m);else if(m)cur().setTool(m);else say(UNSUPPORTED[icon]||icon+': herramienta nativa todavía no compatible con GLT Native Canvas (no se dibuja)',5000);}
    const th=[...document.querySelectorAll('.thickness')].filter(e=>!own(e));const i=th.findIndex(e=>e.classList.contains('sel'));
    const thickness=i>=0?THICKNESS[i]??null:null;
    // Un grosor fino de GLT (sync.size) manda hasta que el grosor nativo cambia a otro valor.
