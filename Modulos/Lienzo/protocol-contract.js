@@ -27,12 +27,24 @@
   result(d){if(!d||typeof d!=='object'||typeof d.requestId!=='string'||!/^[\w-]{1,64}$/.test(d.requestId)||typeof d.ok!=='boolean')throw Error('resultado no válido');return {requestId:d.requestId,ok:d.ok};},
   dispatch(d){if(!d||typeof d!=='object'||!STAGES.has(d.stage)||!isInt(d.packetId)||!isInt(d.d)||!optInt(d.sourceStrokeId)||!optInt(d.actionId))throw Error('envío no válido');
    return {stage:d.stage,d:d.d,tool:isInt(d.tool)?d.tool:null,packetId:d.packetId,sourceStrokeId:d.sourceStrokeId??null,actionId:d.actionId??null};},
+  // Registro del turno para la reconstrucción visual: operaciones del protocolo de dibujo, sin otros campos.
+  turnlog(d){if(!d||typeof d!=='object'||typeof d.requestId!=='string'||!/^[\w-]{1,64}$/.test(d.requestId)||!optInt(d.turn)||!isInt(d.rev)||typeof d.overflow!=='boolean'||typeof d.same!=='boolean'||!isArr(d.items)||d.items.length>4000)throw Error('registro no válido');
+   let total=0;const op=v=>{if(!isArr(v)||v.length<3||v.length>40000)throw Error('registro: elemento');
+    if(!isInt(v[0])||v[0]<1||v[0]>8||!isInt(v[1]))throw Error('registro: herramienta');total+=v.length;if(total>2000000)throw Error('registro demasiado grande');
+    const c=v[2];let cfg;if(isArr(c)){if(c.length>4)throw Error('registro: config');cfg=c.map(y=>typeof y==='string'?(/^#[0-9a-f]{6}$/i.test(y)?y:(()=>{throw Error('registro: color')})()):fin(y)?y:(()=>{throw Error('registro: config')})());}else if(fin(c))cfg=c;else throw Error('registro: config');
+    const out=[v[0],v[1],cfg];for(let i=3;i<v.length;i++){if(!fin(v[i]))throw Error('registro: coordenada');out.push(v[i]);}return out;};
+   // Origen: g (GLT), n (cliente nativo) o s (lista del servidor: dibujo heredado o anterior a una recarga).
+   const items=d.items.map(x=>{if(!x||(x.o!=='g'&&x.o!=='n'&&x.o!=='s'))throw Error('registro: elemento');return {o:x.o,v:op(x.v)};});
+   // Base del turno según el servidor: fondo (hasta 20 000 operaciones), marcas [11] y cuántos elementos son dibujo heredado.
+   let base=null;if(d.base!=null){const b=d.base;if(typeof b!=='object'||typeof b.overflow!=='boolean'||!isInt(b.marks)||!isInt(b.floor)||b.floor<0||b.floor>items.length||!isArr(b.background)||b.background.length>20000)throw Error('registro: base');
+    total=0;base={overflow:b.overflow,marks:b.marks,floor:b.floor,background:b.background.map(op)};}
+   return {requestId:d.requestId,turn:d.turn??null,rev:d.rev,overflow:d.overflow,same:d.same,items,base};},
   history(d){if(!d||typeof d!=='object'||d.stage!=='written'||(d.kind!=='undo'&&d.kind!=='redo')||typeof d.key!=='string'||d.key.length>64||!isInt(d.packetId)||!optInt(d.actionId)||!optInt(d.sourceStrokeId))throw Error('historial no válido');
    return {stage:'written',kind:d.kind,key:d.key,packetId:d.packetId,actionId:d.actionId??null,sourceStrokeId:d.sourceStrokeId??null};},
  };
  // Validación de cabecera de lo que llega DEL MUNDO AISLADO al principal. Los campos de cada orden los valida además
  // command() en ws-protocol-main.js (rangos de coordenadas, tamaños, colores, límites de puntos y tramos).
- const COMMANDS=new Set(['start','move','end','lasso','fill','shape','bootstrap','enable','ready','space','scheduler','snapshot','remote-undo','remote-redo','cancel-pending','mode']);
+ const COMMANDS=new Set(['start','move','end','lasso','fill','shape','bootstrap','enable','ready','space','scheduler','snapshot','remote-undo','remote-redo','cancel-pending','mode','turnlog']);
  function toMain(op){if(!op||typeof op!=='object'||isArr(op)||!COMMANDS.has(op.kind))throw Error('orden no válida');
   for(const k of ['strokeId','sourceStrokeId','actionId','expectedWritten'])if(k in op&&!optInt(op[k]))throw Error('orden: '+k);
   if('requestId' in op&&(typeof op.requestId!=='string'||!/^[\w-]{1,64}$/.test(op.requestId)))throw Error('orden: requestId');
@@ -48,6 +60,6 @@
  const gameRoute=p=>{const m=/^(?:\/([a-z]{2}(?:-[a-z]{2})?))?(?:\/([a-z]*))?\/?$/i.exec(String(p||'')),screen=(m?.[2]||'').toLowerCase(),known=!!m&&GAME_SCREENS.has(screen);return {locale:m?.[1]||null,screen:known?screen:null,kind:!known?'unknown':screen==='draw'||screen==='memory'?'round':'other'};};
  const contract=freeze({V,plain,gameRoute,fromMain:freeze(fromMain),toMain,envelope,
   EVENTS:freeze({offer:'glt-protocol:offer',hello:'glt-protocol:hello',toMain:'glt-protocol:to-main',toIso:'glt-protocol:to-iso'}),
-  FROM_MAIN:freeze(new Set(['status','result','dispatch','history'])),TO_MAIN:freeze(new Set(['command','query']))});
+  FROM_MAIN:freeze(new Set(['status','result','dispatch','history','turnlog'])),TO_MAIN:freeze(new Set(['command','query']))});
  Object.defineProperty(window,'GLTProtocolContract',{value:contract,configurable:false,writable:false,enumerable:false});
 })();

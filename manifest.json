@@ -60,6 +60,7 @@
         "Modulos/Lienzo/snapshot.js",
         "Modulos/Lienzo/hybrid.js",
         "Modulos/Lienzo/test-canvas.js",
+        "Modulos/Lienzo/turn-render.js",
         "Modulos/Lienzo/native-canvas.js",
         "Modulos/Lienzo/color-formats.js",
         "Modulos/Lienzo/color-manager.js",

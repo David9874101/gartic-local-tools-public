@@ -26,13 +26,17 @@
   alsoSave:on=>on?{gltNativeCanvas:true}:null,
   // Con la extensión recargada, el dibujo en curso no se corta: Lienzo termina con la ronda y no vuelve a montarse.
   contextLost:'drain',drain:done=>NC.drain(done),
-  enable(){show(true);},
+  enable(){window.GLTCore?.ui?.notice?.('lienzo-oculto',null);show(true);},
   ...(NC.prepareDisable?{prepareDisable:ctx=>NC.prepareDisable(ctx)}:{}),
   // Antes de liberar nada: primero la entrada, después se vacía la cola y al final se corta la transmisión.
   quiesce(){NC.halt();},
   async disable(){NC.halt();const how=await drainQueue();
    if(how==='reactivated'){NC.resume();return;}
-   window.GLTCanvasProxy?.setMirrorEnabled?.(false);const before=NC.lastEnd;show(false);const end=NC.lastEnd;if(end!==before&&end?.error)throw Error(end.error);},
+   window.GLTCanvasProxy?.setMirrorEnabled?.(false);const before=NC.lastEnd;show(false);const end=NC.lastEnd;if(end!==before&&end?.error)throw Error(end.error);
+   // P2: el lienzo de Gartic no contiene lo dibujado con Lienzo. Solo se avisa si en esta ronda se escribió algún trazo GLT;
+   // «enviado» no significa aceptado por el servidor, y no se toca el lienzo nativo.
+   let log=null;try{log=window.GLTStrokeProtocol?.turnLog?.();}catch{}
+   if(log?.glt>0&&!L.invalidated)window.GLTCore?.ui?.notice?.('lienzo-oculto','Los trazos de Lienzo enviados en esta ronda pueden no verse en el lienzo de Gartic mientras Lienzo esté desactivado. Si lo reactivas en esta misma ronda, volverán a mostrarse.');},
   status:()=>({phase:NC.state,reason:NC.reason}),
   guard:()=>NC.guard(),
   guardText:{none:'La ronda ya terminó: puedes desactivar Lienzo sin riesgo.',
