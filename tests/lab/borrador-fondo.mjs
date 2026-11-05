@@ -65,18 +65,26 @@ try{
  // Por herramienta: bloques 4×4 distintos en su zona y un píxel central. Una herramienta «afectada» difiere en vivo.
  const zdiff=async(a,b,[x0,y0,x1,y1])=>I(`(()=>{const x=window.__imgs['${a}'],y=window.__imgs['${b}'],W=window.__a.activePainter.canvas.width;let blocks=0,tot=0;for(let j=${y0};j+4<=${y1};j+=4)for(let i=${x0};i+4<=${x1};i+=4){tot++;let s=0;for(let q=j;q<j+4;q++)for(let p=i;p<i+4;p++){const k=(q*W+p)*4;s+=Math.abs(x[k]-y[k])+Math.abs(x[k+1]-y[k+1])+Math.abs(x[k+2]-y[k+2]);}if(s/48>40)blocks++;}return {blocks,tot}})()`);
  const FONDO=[[6,701,['#ffe08a',1,10],0,0,1516,848],[1,702,['#3366ff',40,10],0,424,1516,0]];
- await roundBg({background:FONDO});const tools=[];
- const T=async(name,code,pts,box,c)=>{await set(code);await line(pts);await queueEmpty();tools.push({name,box,c});};
- await T('borrador',"p.setTool('eraser');p.setSize(30)",[[100,424],[300,424]],[80,400,320,448],[200,424]);
- await T('pincel translúcido',"p.setTool('brush');p.setColor('#d00000');p.setSize(24);p.setOpacity(.4)",[[400,424],[600,424]],[380,400,620,448],[500,424]);
- await T('pincel opaco',"p.setTool('brush');p.setColor('#009000');p.setSize(24);p.setOpacity(1)",[[700,424],[900,424]],[680,400,920,448],[800,424]);
- await T('rectángulo relleno',"p.setShape(6);p.setColor('#aa00aa');p.setSize(8);p.setOpacity(.6)",[[1000,380],[1150,470]],[990,370,1160,480],[1075,424]);
- await T('elipse',"p.setShape(5);p.setColor('#000000');p.setSize(8);p.setOpacity(1)",[[1200,380],[1400,470]],[1190,370,1410,480],[1300,382]);
- await T('lazo',"p.setTool('lasso');p.setColor('#ff8800');p.setOpacity(.7)",[[100,600],[300,600],[300,760],[100,760],[100,600]],[90,590,310,770],[200,680]);
- await T('relleno',"p.setTool('fill');p.setColor('#33cc99');p.setOpacity(1)",[[800,700]],[400,500,1516,848],[800,700]);
- const live=await img();await off();await on();const ref=await img();
- const res={};for(const t of tools){const z=await zdiff(live.k,ref.k,t.box);res[t.name]={...z,vivo:await px(live.k,...t.c),gartic:await px(ref.k,...t.c)};}
- for(const [n,r] of Object.entries(res))check('herramienta sobre fondo: '+n+(n==='borrador'?'':''),r.blocks<=Math.max(3,r.tot*.02)&&near(r.vivo,r.gartic,16),r);
+ // Misma batería con fondo y en modo estándar sin fondo (el borrador debe seguir pintando blanco y nada más cambia).
+ const bateria=async(etiqueta,background)=>{await roundBg({background});const tools=[];
+  const T=async(name,code,pts,box,c)=>{await set(code);await line(pts);await queueEmpty();tools.push({name,box,c});};
+  await T('borrador',"p.setTool('eraser');p.setSize(30)",[[100,424],[300,424]],[80,400,320,448],[200,424]);
+  await T('pincel translúcido',"p.setTool('brush');p.setColor('#d00000');p.setSize(24);p.setOpacity(.4)",[[400,424],[600,424]],[380,400,620,448],[500,424]);
+  await T('pincel opaco',"p.setTool('brush');p.setColor('#009000');p.setSize(24);p.setOpacity(1)",[[700,424],[900,424]],[680,400,920,448],[800,424]);
+  await T('rectángulo relleno',"p.setShape(6);p.setColor('#aa00aa');p.setSize(8);p.setOpacity(.6)",[[1000,380],[1150,470]],[990,370,1160,480],[1075,424]);
+  await T('elipse',"p.setShape(5);p.setColor('#000000');p.setSize(8);p.setOpacity(1)",[[1200,380],[1400,470]],[1190,370,1410,480],[1300,382]);
+  await T('lazo',"p.setTool('lasso');p.setColor('#ff8800');p.setOpacity(.7)",[[100,600],[300,600],[300,760],[100,760],[100,600]],[90,590,310,770],[200,680]);
+  await T('relleno',"p.setTool('fill');p.setColor('#33cc99');p.setOpacity(1)",[[800,700]],[400,500,1516,848],[800,700]);
+  const live=await img();await off();await on();const ref=await img();
+  const res={};for(const t of tools){const z=await zdiff(live.k,ref.k,t.box);res[t.name]={...z,vivo:await px(live.k,...t.c),gartic:await px(ref.k,...t.c)};}
+  for(const [n,r] of Object.entries(res))check('herramienta '+etiqueta+': '+n,r.blocks<=Math.max(3,r.tot*.02)&&near(r.vivo,r.gartic,16),r);};
+ await bateria('sin fondo (estándar)',[]);
+ check('sin fondo: el borrador no usa imagen de fondo',await I('window.__a.activePainter.eraserPaint==null'));
+ await bateria('sobre fondo',FONDO);
+ // Deshacer/rehacer de un trazo de borrador sobre el fondo: vuelve exactamente a la imagen previa y rehace la misma imagen.
+ await set("p.setTool('eraser');p.setSize(30)");const u0=await img();await line([[1000,150],[1300,150]]);await queueEmpty();const u1=await img();
+ await set('p.undo()');await sleep(300);const u2=await img();await set('p.redo()');await sleep(300);const u3=await img();
+ check('sobre fondo: deshacer y rehacer del borrador',u1.hash!==u0.hash&&u2.hash===u0.hash&&u3.hash===u1.hash&&near(await px(u3.k,1150,150),[255,224,138],16),{u0:u0.hash,u1:u1.hash,u2:u2.hash,u3:u3.hash,px:await px(u3.k,1150,150)});
  check('sin excepciones de ejecución',page.errors.length===0,page.errors);
 }catch(e){check('arnés completado',false,String(e.stack||e));}
 finally{page?.close();await chrome?.close();game.close();fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify({glt,elapsedMs:Date.now()-started,rows},null,2));fs.rmSync(T,{recursive:true,force:true});console.log(`${rows.filter(x=>x.ok).length}/${rows.length} correctas (${Math.round((Date.now()-started)/1000)} s)`);process.exitCode=rows.some(x=>!x.ok)?1:0;}
