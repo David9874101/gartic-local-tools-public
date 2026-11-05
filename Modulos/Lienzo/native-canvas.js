@@ -94,8 +94,11 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   stage.style.background='#8a8a93';
   stage.append(surface,preview,zoomLabel);host.append(stage,notice);document.documentElement.append(host);
   document.documentElement.dataset.gltNativeCanvas='on';
-  const blockInput=e=>{if(!session?.halted)return;const target=e.target;
-   if(!host.contains(target)&&!container.contains(target)&&!target?.closest?.('.tools,.options,.colors,.content-button,.glt-tool-group,.glt-ready'))return;
+  // Barrera de entrada con la sesión detenida. El lienzo y los controles de GLT, siempre: ni trazos nuevos ni entrada que
+  // contamine la cola. Los controles nativos de Gartic (herramientas, colores, opciones y Listo), solo durante la espera
+  // reversible del guardado; en el vaciado ya confirmado siguen disponibles, como en D6.
+  const blockInput=e=>{if(!session?.halted)return;const target=e.target,reversible=!!disableTransaction&&disableTransaction.session===session;
+   if(!host.contains(target)&&!container.contains(target)&&!target?.closest?.(reversible?'.tools,.options,.colors,.content-button,.glt-tool-group,.glt-ready':'.glt-tool-group,.glt-ready'))return;
    e.preventDefault();e.stopImmediatePropagation();};
   for(const type of ['pointerdown','pointermove','pointerup','pointercancel','mousedown','mousemove','mouseup','click','wheel','input','change'])on(window,type,blockInput,{capture:true,passive:false});
   const painter=new window.GLTPainter(surface);painter.preview=preview;

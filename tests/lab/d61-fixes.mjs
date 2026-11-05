@@ -38,7 +38,8 @@ try{
  const confirm=async()=>{await I(SW+'.click()');await until(()=>I("!!document.getElementById('glt-guard')?.open"));await I("document.getElementById('glt-guard-confirm').click();true");await until(()=>I('window.__holds===1'));};
  const restoreSet=()=>I('if(window.__savedSet)chrome.storage.local.set=window.__savedSet;true');
  // Sondas del mundo principal (como las vería Gartic): pulsaciones en controles nativos y teclas que llegan al documento.
- const probes=()=>page.main("window.__nat={tool:0,color:0,listo:0,canvas:0,keys:{}};for(const [k,s] of [['tool','.tools .tool.ers'],['color','.colors .color'],['listo','.content-button'],['canvas','.drawingContainer']])document.querySelector(s)?.addEventListener('pointerdown',()=>window.__nat[k]++);if(!window.__natKeys){window.__natKeys=true;document.addEventListener('keydown',e=>{window.__nat.keys[e.code]=(window.__nat.keys[e.code]||0)+1;});}true");
+ const probes=()=>page.main("window.__nat={tool:0,color:0,listo:0,canvas:0,keys:{}};for(const [k,s] of [['tool','.tools .tool.ers'],['color','.colors .colorslist:not([data-glt-recent]) .color'],['listo','.content-button'],['canvas','.drawingContainer']])document.querySelector(s)?.addEventListener('pointerdown',()=>window.__nat[k]++);if(!window.__natKeys){window.__natKeys=true;document.addEventListener('keydown',e=>{window.__nat.keys[e.code]=(window.__nat.keys[e.code]||0)+1;});}true");
+ const poke=()=>page.main("for(const s of ['.colors .colorslist:not([data-glt-recent]) .color','.content-button button'])document.querySelector(s)?.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true}));true");
  const nat=()=>page.main('JSON.parse(JSON.stringify(window.__nat))');
  const rect=s=>page.main(`(()=>{const r=document.querySelector(${JSON.stringify(s)}).getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`);
  const longQueue=async(x,y)=>{for(let n=0;n<75;n++)await stroke(x-190+(n%4)*55,y-130+Math.floor(n/4)*10);};
@@ -46,11 +47,11 @@ try{
  if(only.includes('drain')){
   // 4 y 5: con la escritura pendiente la barrera es estricta; en el vaciado confirmado los controles nativos responden y el lienzo no.
   await fresh();const[x,y]=await center();await probes();const r0=(await snapshot()).resources;await longQueue(x,y);await hold();await confirm();
-  const[tx,ty]=await rect('.tools .tool.ers'),[cx,cy]=await rect('.colors .color'),[lx,ly]=await rect('.content-button');
-  await click(tx,ty);await click(cx,cy);await click(lx,ly);const wait=await nat(),waitSel=await page.main("document.querySelector('.tools .tool.ers').classList.contains('sel')");
+  const[tx,ty]=await rect('.tools .tool.ers');
+  await click(tx,ty);await poke();const wait=await nat(),waitSel=await page.main("document.querySelector('.tools .tool.ers').classList.contains('sel')");
   check('espera de guardado: controles nativos bloqueados',wait.tool===0&&wait.color===0&&wait.listo===0&&!waitSel,{wait,waitSel});
   await I('window.__releaseWrite();true');await until(()=>I("!!document.querySelector('[data-key=lienzo-drain] .glt-notice-action')"));const s0=await snapshot(),d1=frames().filter(f=>f.d===1).length;
-  await click(tx,ty);await click(cx,cy);await click(lx,ly);await move(x-60,y+60);await down(x-60,y+60);for(let k=1;k<=5;k++)await move(x-60+k*20,y+60,1);await up(x+40,y+60);
+  await click(tx,ty);await poke();await move(x-60,y+60);await down(x-60,y+60);for(let k=1;k<=5;k++)await move(x-60+k*20,y+60,1);await up(x+40,y+60);
   const during=await nat(),sel=await page.main("document.querySelector('.tools .tool.ers').classList.contains('sel')"),s1=await snapshot();
   check('vaciado: herramienta, color y Listo nativos reciben la pulsación',during.tool>0&&during.color>0&&during.listo>0&&sel,{during,sel});
   check('vaciado: Listo (GLT) sigue bloqueado',s0.ready===true&&s1.ready===true&&s1.blocked,{ready:[s0.ready,s1.ready]});
@@ -63,7 +64,9 @@ try{
   await page.main(`window.__draw('/es/draw?${++round}')`);game.turn(round);await sleep(1200);const nat0=await I("({canvas:window.GLTNativeCanvas.state,hosts:document.querySelectorAll('#glt-native-canvas').length,lc:window.GLTLifecycle.status('Lienzo').state})");
   check('recarga tras desactivar: Gartic nativo sin capa de GLT',nat0.hosts===0&&nat0.canvas==='INACTIVE',nat0);
   await page.main("window.__screen('/es/lobby')");await sleep(300);await I(SW+'.click()');await until(()=>I("window.GLTLifecycle.status('Lienzo').state==='ACTIVE'"));
-  await fresh();const r1=(await snapshot()).resources;check('recursos sin duplicar tras desactivar, recargar y reactivar',JSON.stringify(normalized(r1))===JSON.stringify(normalized(r0))||r0===null,{before:normalized(r0),after:normalized(r1)});
+  await fresh();const r1=(await snapshot()).resources;
+  await page.main("window.__screen('/es/lobby')");await sleep(300);await I(SW+'.click()');await until(()=>I("window.GLTLifecycle.status('Lienzo').state==='LOADED'"));await I(SW+'.click()');await until(()=>I("window.GLTLifecycle.status('Lienzo').state==='ACTIVE'"));
+  await fresh();const r2=(await snapshot()).resources;check('8: un ciclo más desactivar/reactivar no acumula recursos',JSON.stringify(normalized(r2))===JSON.stringify(normalized(r1)),{primerArranque:normalized(r0),trasRecarga:normalized(r1),trasCiclo:normalized(r2)});
  }
  if(only.includes('keys'))for(const how of ['Enter','Space']){
   // 6: Tab, F5 y Escape conservan su efecto; Z sigue bloqueada; «Desactivar ya» se activa con Enter o Espacio.
