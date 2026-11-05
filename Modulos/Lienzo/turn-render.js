@@ -34,19 +34,24 @@
  // Lo mismo que compose (con background) o draw (sin él), en el mismo orden y sobre el mismo contexto, pero por tramos para no
  // bloquear el hilo principal con listas grandes. step(ms) avanza hasta agotar el presupuesto y devuelve true al terminar. Con flush,
  // el ráster de CPU pendiente se fuerza con una lectura de 1 px cada pocas operaciones, para que su coste caiga dentro del tramo (la
- // capa no se lee). Usa la misma capa que compose (otro ráster de GPU podría variar algún píxel de borde): un trabajo nuevo la limpia
- // al empezar su fase de capa y la deja limpia al terminar; solo hay uno en curso. Sin temporizadores: avanza quien lo llama.
- function job(ctx,{background=null,items=[]}={},{flush=false}={}){const W=ctx.canvas.width,H=ctx.canvas.height,layered=Array.isArray(background),lists=layered?[background,items]:[items];
+ // capa no se lee). Usa la misma capa que compose (otro ráster de GPU podría variar algún píxel de borde) y la graba entera en un solo
+ // paso: repartida entre fotogramas, Chrome la rasteriza por lotes y la imagen deja de ser determinista (medido); grabarla cuesta poco
+ // porque el ráster de GPU va fuera del hilo principal. Solo hay un trabajo en curso. Sin temporizadores: avanza quien lo llama.
+ function job(ctx,{background=null,items=[]}={},{flush=false,into=null}={}){const W=ctx.canvas.width,H=ctx.canvas.height,layered=Array.isArray(background),lists=layered?[background,items]:[items];
   let phase=0,i=0,n=0,l=null,done=false;
   return {get count(){return n;},get done(){return done;},
    step(ms=8){if(done)return true;const t0=performance.now();let vals=0,ops=0;
     for(;;){const list=lists[phase]||[],cut=layered&&phase===1;
-     if(cut&&!l)l=clearLayer(W,H);
+     // La capa se dibuja de una vez y con draw(), igual que compose(): mismas órdenes grabadas, mismo ráster.
+     if(cut&&!l){l=clearLayer(W,H);n+=draw(l,list.slice(i),true);i=list.length;}
      if(i>=list.length){if(phase<lists.length-1){phase++;i=0;continue;}
-      if(l){ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.drawImage(l.canvas,0,0);ctx.restore();l.clearRect(0,0,W,H);l=null;}
+      // into: destino final. Se copia allí lo dibujado en ctx y la capa se compone directamente encima, como hace compose() sobre el
+      // pintor (componerla en ctx y copiar después cambia algún píxel de borde del ráster de GPU, medido).
+      const d=into||ctx;d.save();d.setTransform(1,0,0,1,0,0);d.globalAlpha=1;d.globalCompositeOperation='source-over';if(into)d.drawImage(ctx.canvas,0,0);if(l)d.drawImage(l.canvas,0,0);d.restore();
+      if(l){l.clearRect(0,0,W,H);l=null;}
       done=true;return true;}
      const x=list[i++],v=Array.isArray(x)?x:x?.v;
      if(Array.isArray(v)){const c=cut?l:ctx;c.save();c.setTransform(1,0,0,1,0,0);try{one(c,v,cut);}finally{c.restore();}n++;vals+=v.length;ops++;}
-     if(vals>=4000||ops>=64){if(flush&&!cut)ctx.getImageData(0,0,1,1);vals=ops=0;if(performance.now()-t0>=ms)return false;}}}};}
+     if(!cut&&(vals>=4000||ops>=64)){if(flush)ctx.getImageData(0,0,1,1);vals=ops=0;if(performance.now()-t0>=ms)return false;}}}};}
  window.GLTTurnRender=Object.freeze({draw,compose,job});
 })();

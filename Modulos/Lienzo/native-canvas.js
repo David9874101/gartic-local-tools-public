@@ -177,7 +177,8 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // el fondo aparte) la reconstrucción es solo de datos y respeta las capas nativas: fondo y, encima, la lista con el borrador
   // quitando alfa. Misma revisión: no se repinta.
   // Primer renderizado de listas grandes: la reconstrucción va por tramos (GLTTurnRender.job, ≈8 ms por fotograma) sobre un lienzo
-  // aparte con los mismos atributos que el pintor, y se copia entero al terminar: la imagen es la misma que haciéndolo de una vez.
+  // aparte con los mismos atributos que el pintor; al terminar se copia entero al pintor y la capa de la lista se compone directamente
+  // sobre él, como antes: la imagen es la misma que haciéndolo de una vez.
   // Si no cabe en el primer tramo, la superficie muestra mientras tanto las capas nativas y no admite trazos. Otro turno u otra
   // revisión del registro reinician el trabajo; un trazo, deshacer o la sesión que termina lo descartan sin tocar la superficie.
   const REBUILD_MS=8;let pending=null;
@@ -186,7 +187,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   const stepRebuild=()=>{const p=pending;if(!p)return true;
    if(painter.undoStack.length||painter.redoStack.length||painter.active!==null){pending=null;imports.pending=false;return true;}
    const t0=performance.now(),end=p.job.step(REBUILD_MS);p.ms+=performance.now()-t0;p.steps++;if(!end)return false;
-   pending=null;const ctx=painter.ctx;ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.drawImage(p.off,0,0);ctx.restore();p.off.width=0;
+   pending=null;p.off.width=0;
    imports.rebuilt={items:p.job.count,...p.meta,key:p.key,sig:p.sig,ms:Math.round(p.ms),steps:p.steps};imports.repaints++;
    imports.count++;imports.layers=p.layers;imports.last=Math.round(performance.now());imports.pending=false;return true;};
   const importNative=()=>{if(painter.undoStack.length||painter.redoStack.length||painter.active!==null){pending=null;imports.pending=false;return false;}
@@ -203,7 +204,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
    if(!rebuild){paintBase(painter.ctx,copies?layers:[]);imports.rebuilt=null;imports.count++;imports.layers=layers.length;imports.last=Math.round(performance.now());return true;}
    const off=document.createElement('canvas');off.width=W;off.height=H;const ox=off.getContext('2d',{alpha:painter.ctx.getContextAttributes?.().alpha??true,willReadFrequently:true});
    paintBase(ox,copies?layers:[]);
-   pending={key,sig,off,ms:0,steps:0,layers:layers.length,job:window.GLTTurnRender.job(ox,base?{background:base.background,items:log.items}:{items:log.items},{flush:true}),
+   pending={key,sig,off,ms:0,steps:0,layers:layers.length,job:window.GLTTurnRender.job(ox,base?{background:base.background,items:log.items}:{items:log.items},{flush:true,into:painter.ctx}),
     meta:base?{glt:log.glt,native:log.native,server:log.server,rev:log.rev,turn:log.turn,nativeLayers:false,base:{background:base.background.length,inherited:base.floor,marks:base.marks}}
      :{glt:log.glt,native:log.native,rev:log.rev,turn:log.turn,nativeLayers:!log.native,base:null}};
    if(!stepRebuild()){paintBase(painter.ctx,layers);imports.pending=true;say('Reconstruyendo el dibujo de la ronda…',2000);}
