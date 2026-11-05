@@ -12,7 +12,10 @@
     if(pts.length===1){c.beginPath();c.arc(pts[0][0],pts[0][1],w/2,0,Math.PI*2);c.fill();}else curve(c,pts);}
    else if(t===8){if(!Array.isArray(cfg)||typeof cfg[0]!=='string')return;c.fillStyle=cfg[0];c.globalAlpha=Math.max(0,Math.min(1,(cfg[1]??10)/10));c.beginPath();for(let i=3;i+3<v.length;i+=5)c.rect(v[i],v[i+1],v[i+2],v[i+3]);c.fill();}
    else if(t>=3&&t<=7){if(!Array.isArray(cfg)||typeof cfg[0]!=='string'||v.length<7)return;const [x1,y1,x2,y2]=v.slice(3,7);c.strokeStyle=c.fillStyle=cfg[0];c.lineWidth=cfg[1];c.globalAlpha=Math.max(0,Math.min(1,(cfg[2]??10)/10));c.beginPath();
-    if(t===3){c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();}
+    // Misma geometría que el pintor (elipse de Gartic con cuatro curvas de Bézier y centro redondeado), sin instanciarlo.
+    const geo=window.GLTPainter?.prototype?.shapePath;
+    if(geo){const mode=geo.call({shapeKind:t},c,{x:x1,y:y1},{x:x2,y:y2});mode==='fill'?c.fill():c.stroke();}
+    else if(t===3){c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();}
     else if(t===4||t===6){c.rect(Math.min(x1,x2),Math.min(y1,y2),Math.abs(x2-x1),Math.abs(y2-y1));t===6?c.fill():c.stroke();}
     else{c.ellipse((x1+x2)/2,(y1+y2)/2,Math.abs(x2-x1)/2,Math.abs(y2-y1)/2,0,0,Math.PI*2);t===7?c.fill():c.stroke();}}
   }finally{c.restore();}}
