@@ -4,8 +4,8 @@
 'use strict';
 if (window.__gltCanvasHotkeys) return;
 window.__gltCanvasHotkeys = true;
-const defaults={brush:'KeyB',eraser:'KeyE',picker:'KeyI',fill:'KeyG',lasso:'KeyL',shapeLine:'',shapeRect:'',shapeEllipse:'',shapeRectFill:'',shapeEllipseFill:'',undo:'Ctrl+KeyZ',redo:'Ctrl+KeyY',smaller:'BracketLeft',larger:'BracketRight',size1:'Digit1',size2:'Digit2',size3:'Digit3',size4:'Digit4',size5:'Digit5',rotateLeft:'KeyQ',rotateRight:'KeyR',zoomIn:'',zoomOut:'',pan:'Space',resetView:'Digit0',grid:'',colorPopup:'KeyV'};
-const names={brush:'Lápiz',eraser:'Borrador',picker:'Cuentagotas',fill:'Relleno',lasso:'Lazo con autorrelleno',shapeLine:'Línea',shapeRect:'Rectángulo',shapeEllipse:'Elipse',shapeRectFill:'Rectángulo relleno',shapeEllipseFill:'Elipse rellena',undo:'Deshacer',redo:'Rehacer',smaller:'Disminuir grosor',larger:'Aumentar grosor',size1:'Grosor 1',size2:'Grosor 2',size3:'Grosor 3',size4:'Grosor 4',size5:'Grosor 5',rotateLeft:'Girar 15° a la izquierda',rotateRight:'Girar 15° a la derecha',zoomIn:'Acercar',zoomOut:'Alejar',pan:'Desplazar lienzo (mantener)',resetView:'Restablecer vista (100%)',grid:'Cuadrícula de referencia (GLT)',colorPopup:'Selector de color flotante (junto al puntero)'};
+const defaults={brush:'KeyB',eraser:'KeyE',picker:'KeyI',fill:'KeyG',lasso:'KeyL',shapeLine:'',shapeRect:'',shapeEllipse:'',shapeRectFill:'',shapeEllipseFill:'',undo:'Ctrl+KeyZ',undoAlt:'KeyZ',redo:'Ctrl+KeyY',redoAlt:'KeyX',smaller:'BracketLeft',larger:'BracketRight',size1:'Digit1',size2:'Digit2',size3:'Digit3',size4:'Digit4',size5:'Digit5',rotateLeft:'KeyQ',rotateRight:'KeyR',zoomIn:'Equal',zoomOut:'Minus',pan:'Space',resetView:'Digit0',grid:'',colorPopup:'KeyV'};
+const names={brush:'Lápiz',eraser:'Borrador',picker:'Cuentagotas',fill:'Relleno',lasso:'Lazo con autorrelleno',shapeLine:'Línea',shapeRect:'Rectángulo',shapeEllipse:'Elipse',shapeRectFill:'Rectángulo relleno',shapeEllipseFill:'Elipse rellena',undo:'Deshacer',undoAlt:'Deshacer (alternativo)',redo:'Rehacer',redoAlt:'Rehacer (alternativo)',smaller:'Disminuir grosor',larger:'Aumentar grosor',size1:'Grosor 1',size2:'Grosor 2',size3:'Grosor 3',size4:'Grosor 4',size5:'Grosor 5',rotateLeft:'Girar 15° a la izquierda',rotateRight:'Girar 15° a la derecha',zoomIn:'Acercar',zoomOut:'Alejar',pan:'Desplazar lienzo (mantener)',resetView:'Restablecer vista (100%)',grid:'Cuadrícula de referencia (GLT)',colorPopup:'Selector de color flotante (junto al puntero)'};
 const canvasModule=window.GLTCore?.registerModule('Lienzo',{defaults:{enabled:true,shortcutsEnabled:true}});canvasModule?.start();
 const storageKey='gltCanvasHotkeys';let bindings={...defaults};let recording=null;let pendingMove=null;let lastSize=-1;let enabled=true;let moduleEnabled=false;let container;
 const modifierCodes=new Set(['ControlLeft','ControlRight','ShiftLeft','ShiftRight','AltLeft','AltRight','MetaLeft','MetaRight']);
@@ -37,7 +37,7 @@ function conflicts(key,value,keyCode){const out={reserved:[],dup:[]};if(!value)r
  if(BROWSER.has(value))out.reserved.push('la reserva el navegador');
  if(CORE[value])out.reserved.push('la usa Core para '+CORE[value]);
  if(viewerOn()&&!p.ctrl&&!p.alt&&!p.meta&&p.code===viewerOpenKey)out.reserved.push('abre el Visor de referencias en cualquier momento');
- const native=window.GLTNativeCanvas?.keyConflict?.({code:p.code,keyCode:keyCode??keyCodeOf(p.code),ctrl:p.ctrl,shift:p.shift,alt:p.alt,meta:p.meta},key);if(native)out.reserved.push(native);
+ // Las teclas nativas de Gartic no compiten: con los atajos personalizados activos quedan desactivadas (blockNative).
  for(const k of Object.keys(bindings))if(k!==key&&bindings[k]===value)out.dup.push(k);return out;}
 function display(v){if(!v)return 'Sin asignar';return v.split('+').map((t,i,a)=>i===a.length-1?fmtCode(t):t).join(' + ');}
 function persist(){window.GLTCanvasShortcutBindings={...bindings};chrome.storage.local.set({[storageKey]:bindings});canvasModule?.update({shortcuts:bindings});}
@@ -72,7 +72,7 @@ function mount(){
   enableBox=document.createElement('input');enableBox.type='checkbox';enableBox.checked=enabled;
   const toggle=document.createElement('label');toggle.className='glt-canvas-shortcuts-toggle';toggle.append(enableBox,' Activar atajos personalizados');
   on(enableBox,'change',()=>{enabled=enableBox.checked;chrome.storage.local.set({gltCanvasShortcutsEnabled:enabled});canvasModule?.update({shortcutsEnabled:enabled});});inner.append(toggle);
-  const info=document.createElement('p');info.textContent='Selecciona una casilla y pulsa tu combinación. Esc cancela y Supr elimina el atajo.';inner.append(info);
+  const info=document.createElement('p');info.textContent='Con los atajos personalizados activados, las teclas nativas de Gartic no actúan mientras dibujas con Lienzo: solo funcionan estas asignaciones (desmárcalo para volver a las de Gartic). Selecciona una casilla y pulsa tu combinación. Esc cancela y Supr elimina el atajo.';inner.append(info);
   for(const [key,label] of Object.entries(names))addRow(inner,key,label);
   const actions=document.createElement('div');actions.className='glt-canvas-shortcuts-actions';
   const reset=document.createElement('button');reset.type='button';reset.textContent='Restablecer';on(reset,'click',()=>{bindings={...defaults};persist();refresh();say('Atajos restablecidos.');});
@@ -88,8 +88,15 @@ function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(pla
 let lifecycle=null,observer=null;
 function attach(){if(lifecycle)return;lifecycle=new AbortController();const o={signal:lifecycle.signal};document.documentElement.dataset.gltLienzo='on';gear.addEventListener('click',openCanvas,o);window.addEventListener('resize',schedule,o);window.addEventListener('scroll',schedule,{capture:true,signal:lifecycle.signal});observer=new MutationObserver(schedule);observer.observe(document.body,{childList:true,subtree:true});installKeys(o);schedule();}
 function detach(){if(!lifecycle)return;lifecycle.abort();lifecycle=null;observer?.disconnect();observer=null;pressedPhysical.clear();gear.hidden=true;container?.remove();container=null;enableBox=null;recording=null;fields.clear();delete document.documentElement.dataset.gltLienzo;}
-chrome.storage.local.get([storageKey,'gltCanvasShortcutsEnabled'],data=>{if(typeof data.gltCanvasShortcutsEnabled==='boolean')enabled=data.gltCanvasShortcutsEnabled;if(enableBox)enableBox.checked=enabled;const saved=data[storageKey];if(saved&&typeof saved==='object'){for(const key of Object.keys(defaults)){if(typeof saved[key]==='string'){const value=canonical(saved[key]);if(!saved[key]||value)bindings[key]=value;}}}refresh();});
+chrome.storage.local.get([storageKey,'gltCanvasShortcutsEnabled'],data=>{if(typeof data.gltCanvasShortcutsEnabled==='boolean')enabled=data.gltCanvasShortcutsEnabled;if(enableBox)enableBox.checked=enabled;const saved=data[storageKey];if(saved&&typeof saved==='object'){for(const key of Object.keys(defaults)){if(typeof saved[key]==='string'){const value=canonical(saved[key]);if(!saved[key]||value)bindings[key]=value;}}
+ // Acciones añadidas después de guardar: su predeterminado solo si ninguna asignación guardada lo usa (no se pisa ni se duplica).
+ for(const key of Object.keys(defaults))if(typeof saved[key]!=='string'&&defaults[key]&&Object.keys(saved).some(k=>k!==key&&typeof saved[k]==='string'&&canonical(saved[k])===defaults[key]))bindings[key]='';}refresh();});
 window.GLTCore?.events.addEventListener('glt:module-visibility',e=>{if(e.detail?.name==='Lienzo'){moduleEnabled=e.detail.enabled!==false;moduleEnabled?attach():detach();}});
+// keyCodes a los que reacciona el teclado de Gartic (bundle QSjm3CnQew70JMqqbys_v): herramientas B E F L R U O C I N G H, grosores
+// 1–9 y `, opacidad , y ., deshacer/rehacer Z X, zoom + − 0 (y del teclado numérico), desplazamiento con Espacio y cuentagotas con Alt.
+const GARTIC_KEYS=new Set([66,69,70,76,82,85,79,67,73,78,71,72,49,50,51,52,53,54,55,56,57,192,188,190,90,88,187,107,189,109,48,96,32,18]);
+function blockNative(e){if(!enabled||!moduleEnabled||recording||!window.GLTNativeCanvas?.active||window.GLTNativeCanvas?.inputBlocked||isEditable(e.target)||e.target?.closest?.('#glt-viewer,#glt-guard'))return;
+ if(GARTIC_KEYS.has(e.keyCode))e.stopPropagation();}
 const pressedPhysical=new Set();function installKeys(o){const co={capture:true,signal:o.signal};window.addEventListener('blur',()=>pressedPhysical.clear(),o);document.addEventListener('keyup',e=>{pressedPhysical.delete(e.code);},co);window.addEventListener('keydown',e=>{pressedPhysical.add(e.code);
  // El filtro modal de Core debe decidir primero mientras se está confirmando, antes de suspender la entrada.
  if(e.target?.closest?.('#glt-guard'))return;
@@ -105,11 +112,10 @@ const pressedPhysical=new Set();function installKeys(o){const co={capture:true,s
    e.preventDefault();e.stopImmediatePropagation();return;}}
  // Único despachador: con GLT Native Canvas activo, las teclas nativas de historial (Z/X) y vista (+/-/0) van al motor GLT
  // aunque los atajos personalizados estén desactivados (si llegasen a Gartic, desharían en remoto sin que GLT lo sepa).
- if(moduleEnabled&&!recording&&!isEditable(e.target)&&window.GLTNativeCanvas?.handleKey?.(e)){e.preventDefault();e.stopImmediatePropagation();return;}
+ if(moduleEnabled&&!enabled&&!recording&&!isEditable(e.target)&&window.GLTNativeCanvas?.handleKey?.(e)){e.preventDefault();e.stopImmediatePropagation();return;}
  if(!enabled||!moduleEnabled||recording||e.repeat||isEditable(e.target)||!active())return;if(e.code==='Escape')return;const mods=[...pressedPhysical].filter(code=>modifierCodes.has(code)).map(code=>code.startsWith('Control')?'Ctrl':code.startsWith('Shift')?'Shift':code.startsWith('Alt')?'Alt':'Meta');if(e.target?.closest?.('#glt-viewer'))return;const pressed=canonical(chord(e));const matches=Object.keys(bindings).filter(k=>bindings[k]&&bindings[k]===pressed);if(!matches.length)return;
  if(matches.length>1){e.preventDefault();e.stopImmediatePropagation();say('Atajo ambiguo ('+display(pressed)+'): '+matches.map(k=>names[k]).join(' y ')+'. Cámbialo en Ajustes → Atajos de dibujo.');return;}
  const key=matches[0];if(key==='pan')return;
- // Con GLT Native Canvas activo, una letra que Gartic usa para otra herramienta se deja a Gartic (sin doble ejecución).
- if(window.GLTNativeCanvas?.yieldsToNative?.(pressed,key))return;
- const ok=act(key);if(ok){e.preventDefault();e.stopImmediatePropagation();say('Ejecutado: '+names[key]);}else{say(window.GLTCanvasLab?.isOpen()?'Acción todavía no implementada en laboratorio: '+names[key]:'No se encontró el control nativo: '+names[key]);}},co);}
+ const ok=act(key);if(ok){e.preventDefault();e.stopImmediatePropagation();say('Ejecutado: '+names[key]);}else{say(window.GLTCanvasLab?.isOpen()?'Acción todavía no implementada en laboratorio: '+names[key]:'No se encontró el control nativo: '+names[key]);}},co);
+ window.addEventListener('keydown',blockNative,co);}
 })();

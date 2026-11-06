@@ -414,7 +414,8 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   if(action==='picker')return s.startPicker();
   if(tools[action]){if(!clickNative(tools[action])){if(action==='fill'&&!s.allowFill())return true;p.setTool(action);}s.sync.tool=null;setTimeout(s.applySync,30);return true;}
   if(action==='lasso'){if(!s.allowFill())return true;p.setTool('lasso');s.sync.forceTool='lasso';return true;}
-  if(action==='undo')return p.undo();if(action==='redo')return p.redo();
+  if(['undo','undoAlt','redo','redoAlt'].includes(action)&&(s.ready.mine||s.ready.pending)){s.say('Estás listo: pulsa «Editar (GLT)» para seguir dibujando',2500);return true;}
+  if(action==='undo'||action==='undoAlt')return p.undo();if(action==='redo'||action==='redoAlt')return p.redo();
   // Formas: el botón nativo si existe (un único estado); las rellenas no existen en el modo «fillBlock» (animación).
   const shapes={shapeLine:['lin',3],shapeRect:['reb',4],shapeEllipse:['ellb',5],shapeRectFill:['rec',6],shapeEllipseFill:['ell',7]};
   if(shapes[action]){const [cls,kind]=shapes[action];if(clickNative('.tools .tool.'+cls)){s.sync.tool=null;setTimeout(s.applySync,30);return true;}
