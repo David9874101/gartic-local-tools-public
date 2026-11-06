@@ -3,11 +3,16 @@
 // hay botón de publicar. Reglas, historiales y estados: núcleo de capas (window.GLTCapasNucleo, generado desde nucleo/*.mjs).
 // Se monta con GLTNativeCanvas.registerFeature y se libera con api.signal: al desactivar Lienzo o las capas no queda nada montado
 // y GLT funciona como antes. Solo en turnos estándar (como NORMAL): con fondo, heredado, referencia o SECRETO no se activa.
+// Seguridad: con las capas activadas hay tres estados y el paso a enviar es siempre explícito: LOCAL (capas montadas, nada se
+// envía), EN PAUSA (capas activadas pero el turno no está verificado o no es compatible: no se dibuja ni se envía, con aviso sobre el
+// lienzo) y NORMAL (el usuario eligió dibujar normal en ESTE turno: se envía). Nunca se pasa solo de capas a enviar.
 // Interfaz: sección en Core (details.glt-core-addon) para activarlo y una ventana de Core para el panel; solo tokens --glt-*.
 (()=>{'use strict';
  const NC=window.GLTNativeCanvas,N=window.GLTCapasNucleo;if(!NC?.registerFeature||!N)return;
  const AJUSTES='gltCapas',BORRADOR='gltCapas:borrador',REFS='gltCapas:refs',FORMATO=1,MAX_CAPAS=8,REF0=7000000,MAX_IMPORT=5*1024*1024;
- const store={get:k=>new Promise(r=>{try{chrome.storage.local.get(k,d=>r(d||{}));}catch{r({});}}),set:o=>{try{chrome.storage.local.set(o);}catch{}}};
+ const store={get:k=>new Promise(r=>{try{chrome.storage.local.get(k,d=>r(d||{}));}catch{r({});}}),
+  set:(o,cb)=>{try{chrome.storage.local.set(o,()=>{const e=chrome.runtime?.lastError;cb?.(e?String(e.message||e):null);});}catch(e){cb?.(String(e?.message||e));}}};
+ const MAX_GUARDADO=4000000,normalTurnos=new Set();
  let ajustes={activo:false,pos:null};
  // Integridad del JSON exportado o guardado: FNV-1a de 64 bits sobre el contenido en forma CANÓNICA (claves ordenadas), porque
  // chrome.storage no conserva el orden de las claves de los objetos.
@@ -20,7 +25,7 @@
  .glt-capas-window .glt-core-window-head button{background:${T('surface','#47376f')};color:${T('text','#fff9ed')};border-color:${T('edge','#9b83cc')}}
  .glt-capas-body{padding:7px 8px;display:flex;flex-direction:column;gap:6px}
  .glt-capas-aviso{font-size:11px;color:${T('muted','#e1d5f5')}}.glt-capas-estado{font-size:11px;padding:4px 6px;border-radius:7px;background:${T('surface','#47376f')}}
- .glt-capas-estado[data-nivel=ok]{border-left:4px solid #3fb950}.glt-capas-estado[data-nivel=aviso]{border-left:4px solid ${T('accent','#f1b945')}}.glt-capas-estado[data-nivel=no]{border-left:4px solid #e5534b}
+ .glt-capas-estado[data-nivel=ok]{border-left:4px solid ${T('ok','#3fb950')}}.glt-capas-estado[data-nivel=aviso]{border-left:4px solid ${T('accent','#f1b945')}}.glt-capas-estado[data-nivel=no]{border-left:4px solid ${T('danger','#e5534b')}}
  .glt-capas-lista{display:flex;flex-direction:column-reverse;gap:3px;margin:0;padding:0;list-style:none}
  .glt-capas-fila{display:flex;align-items:center;gap:3px;padding:3px;border:1px solid ${T('edge','#9b83cc')};border-radius:7px;background:${T('tile','#443664')}}
  .glt-capas-fila.activa{outline:2px solid ${T('accent','#f1b945')}}.glt-capas-fila.oculta .glt-capas-nombre{opacity:.5}
@@ -28,8 +33,10 @@
  .glt-capas-nombre input{width:100%;font:inherit;color:inherit;background:${T('canvas','#201a36')};border:1px solid ${T('edge','#9b83cc')};border-radius:4px}
  .glt-capas-window button{font:inherit;cursor:pointer;min-width:22px;padding:1px 5px;border-radius:6px;border:1px solid ${T('edge','#9b83cc')};background:${T('surface','#47376f')};color:${T('text','#fff9ed')}}
  .glt-capas-window button[aria-pressed=true]{background:${T('accent','#f1b945')};color:${T('accent-text','#2d2250')}}
- .glt-capas-window button:disabled{opacity:.45;cursor:default}.glt-capas-fila button.peligro{border-color:#e5534b}
- .glt-capas-acciones{display:flex;flex-wrap:wrap;gap:4px}.glt-capas-addon label{display:flex;gap:6px;align-items:center}.glt-capas-addon small{display:block;margin:5px 0;color:${T('muted','#e1d5f5')}}`;
+ .glt-capas-window button:disabled{opacity:.45;cursor:default}.glt-capas-fila button.peligro{border-color:${T('danger','#e5534b')}}
+ .glt-capas-acciones{display:flex;flex-wrap:wrap;gap:4px}
+ .glt-capas-pausa{position:absolute;inset:0;z-index:50;cursor:not-allowed;display:flex;align-items:flex-start;justify-content:center;background:repeating-linear-gradient(45deg,color-mix(in srgb,${T('bg','#352b60')} 22%,transparent) 0 12px,transparent 12px 24px)}
+ .glt-capas-pausa>span{margin-top:10px;padding:5px 12px;border-radius:8px;border:2px solid ${T('accent','#f1b945')};background:${T('bar','#513e7d')};color:${T('text','#fff9ed')};font:600 12px/1.3 system-ui,sans-serif;pointer-events:none;max-width:80%;text-align:center}.glt-capas-addon label{display:flex;gap:6px;align-items:center}.glt-capas-addon small{display:block;margin:5px 0;color:${T('muted','#e1d5f5')}}`;
  function estilo(on){let s=document.getElementById('glt-capas-style');if(on&&!s){s=document.createElement('style');s.id='glt-capas-style';s.textContent=CSS;document.head.append(s);}else if(!on)s?.remove();}
  const guardarAjustes=()=>store.set({[AJUSTES]:ajustes});
  const el=(t,p={},k=[])=>{const e=document.createElement(t);for(const [a,v] of Object.entries(p)){if(a==='class')e.className=v;else if(a==='text')e.textContent=v;else if(a.startsWith('on'))e.addEventListener(a.slice(2),v);else e.setAttribute(a,v);}e.append(...k);return e;};
@@ -55,27 +62,33 @@
  NC.registerFeature({id:'capas',mount(api){
   if(!ajustes.activo)return null;
   estilo(true);const sig=api.signal,W=api.W,H=api.H,say=(t,ms=2500)=>api.say?.(t,ms);
-  let doc=null,libro=null,clave=null,montadas=new Map(),activa=null,preview=null,raf=0,guardarT=0,comprobar=0,confirmar=null,borradorGuardado=null,modo={ok:null,motivo:'Comprobando el modo del turno…'},bloqueoIncierto=false;
+  let doc=null,libro=null,clave=null,montadas=new Map(),activa=null,preview=null,raf=0,guardarT=0,comprobar=0,confirmar=null,borradorGuardado=null,modo={ok:null,motivo:'Comprobando el modo del turno…'},bloqueoIncierto=false,pausa=null,normal=false,errorGuardado=null,borradorDanado=null;
   // ── Ventana de Core (hereda los tokens del tema, también los personalizados) ──
   const win=window.GLTCore?.ui?.createWindow?.({id:'glt-capas',title:'Capas · EXPERIMENTAL',className:'glt-capas-window',hidden:false});
-  if(win){const p=ajustes.pos,r=api.host.getBoundingClientRect(),ancho=262;
+  // Posición: la elegida por el usuario (dentro de la ventana) o el hueco libre junto al lienzo; se recalcula al cambiar el tamaño.
+  const colocar=()=>{if(!win)return;const p=ajustes.pos,r=api.host.getBoundingClientRect(),ancho=262;
    const x=innerWidth-r.right>=ancho+8?r.right+8:r.left>=ancho+8?r.left-ancho:Math.max(0,innerWidth-ancho),y=Math.max(8,Math.min(innerHeight-200,r.top));
-   Object.assign(win.style,p?{left:Math.min(p.x,innerWidth-60)+'px',top:Math.min(p.y,innerHeight-30)+'px'}:{left:x+'px',top:y+'px'});win.hidden=false;
+   Object.assign(win.style,p?{left:Math.max(0,Math.min(p.x,innerWidth-60))+'px',top:Math.max(0,Math.min(p.y,innerHeight-30))+'px'}:{left:x+'px',top:y+'px'});};
+  if(win){colocar();win.hidden=false;addEventListener('resize',colocar,{signal:sig});
    const head=win.querySelector('.glt-core-window-head');let drag=null;
    head?.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const r=win.getBoundingClientRect();drag={dx:e.clientX-r.left,dy:e.clientY-r.top};try{head.setPointerCapture(e.pointerId);}catch{}},{signal:sig});
    head?.addEventListener('pointermove',e=>{if(!drag)return;const x=Math.max(0,Math.min(innerWidth-60,e.clientX-drag.dx)),y=Math.max(0,Math.min(innerHeight-30,e.clientY-drag.dy));win.style.left=x+'px';win.style.top=y+'px';},{signal:sig});
    head?.addEventListener('pointerup',()=>{if(!drag)return;drag=null;const r=win.getBoundingClientRect();ajustes={...ajustes,pos:{x:Math.round(r.left),y:Math.round(r.top)}};guardarAjustes();},{signal:sig});}
   const cuerpo=el('div',{class:'glt-capas-body'});win?.append(cuerpo);
   // ── Persistencia ──
-  const persistir=()=>{if(!doc)return;vivo={clave,doc,libro};sigRefGuardado=Math.max(sigRefGuardado,libro.sigRef);const p=empaquetarProyecto(doc,libro);store.set({[BORRADOR]:p,[REFS]:sigRefGuardado});};
+  const persistir=()=>{if(!doc)return;vivo={clave,doc,libro};sigRefGuardado=Math.max(sigRefGuardado,libro.sigRef);const p=empaquetarProyecto(doc,libro),n=JSON.stringify(p).length;
+   if(n>MAX_GUARDADO){errorGuardado=`El proyecto (${Math.round(n/1e6)} MB) supera el límite de guardado: sigue en memoria; exporta el JSON`;store.set({[REFS]:sigRefGuardado});pintarPanel();return;}
+   store.set({[BORRADOR]:p,[REFS]:sigRefGuardado},e=>{const antes=errorGuardado;errorGuardado=e?'No se pudo guardar el borrador: '+e:null;if(antes!==errorGuardado)pintarPanel();});};
   const guardar=()=>{clearTimeout(guardarT);guardarT=setTimeout(persistir,300);};
   // ── Capas en el lienzo ──
   const zBase=2;
   const lienzo=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;c.className='glt-capas-lienzo';c.style.cssText=`position:absolute;width:${W}px;height:${H}px;pointer-events:none;touch-action:none;`;return c;};
   const operaciones=c=>doc.efectivas(c).filter(e=>e.v).map(e=>e.v);
   // Repinta una capa desde su historial (como la lista que tendría el servidor; el borrador solo quita alfa de esa capa).
-  function repintar(id){const m=montadas.get(id),c=doc.capa(id);if(!m)return;const x=m.canvas.getContext('2d');x.save();x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,W,H);x.restore();
-   window.GLTTurnRender?.draw(x,operaciones(c),true);m.painter.undoStack.length=0;m.painter.redoStack.length=0;}
+  // Se pinta en un lienzo nuevo fuera de pantalla y se copia con putImageData (copia exacta de píxeles): repintar sobre el contexto ya
+  // usado por el pintor daba un antialias distinto (medido: ~1.000 px de borde), y así lo visto en vivo = lo reconstruido al montar.
+  function repintar(id){const m=montadas.get(id),c=doc.capa(id);if(!m)return;const o=document.createElement('canvas');o.width=W;o.height=H;const ox=o.getContext('2d',{willReadFrequently:true});
+   window.GLTTurnRender?.draw(ox,operaciones(c),true);m.canvas.getContext('2d').putImageData(ox.getImageData(0,0,W,H),0,0);m.painter.undoStack.length=0;m.painter.redoStack.length=0;}
   function montarCapa(c){const canvas=lienzo(),cap=N.crearCaptura({espacio:{w:W,h:H},juego:{w:W,h:H},politica:window.GLTSizePolicy,alEvento:e=>alCapturar(c.id,e)});
    const p=new window.GLTPainter(canvas,{localOnly:true,transparent:true,sink:cap});p.viewport=api.viewport;p.preview=preview;
    // Deshacer y rehacer de la capa los decide su historial (núcleo); los atajos y botones nativos llegan aquí (pintor activo).
@@ -85,7 +98,7 @@
    const setTool=p.setTool.bind(p);let avisado=0;p.setTool=t=>{if(t==='lasso'||t==='fill'){if(Date.now()-avisado>3000){avisado=Date.now();say('Capas: lazo y relleno no están disponibles (sin conversión fiel)',2500);}return false;}return setTool(t);};
    montadas.set(c.id,{canvas,painter:p,cap});repintar(c.id);}
   function alCapturar(id,e){if(e.tipo==='deshacer'||e.tipo==='rehacer')return;
-   try{doc.aplicarCaptura(e,id);}catch(err){say('Capas: '+err.message,3000);repintar(id);}guardar();pintarPanel();}
+   try{doc.aplicarCaptura(e,id);}catch(err){say('Capas: '+err.message,3000);}repintar(id);guardar();pintarPanel();}
   // Orden visual = orden del documento (de abajo arriba); la vista previa va justo encima de la capa activa.
   function apilar(){let z=zBase;for(const c of doc.capas){const m=montadas.get(c.id);if(!m)continue;m.canvas.style.zIndex=String(z);m.canvas.style.display=c.visible?'':'none';m.canvas.style.opacity=String(c.opacidad);
     if(m.canvas.parentNode!==api.stage)api.stage.append(m.canvas);if(c.id===activa){preview.style.zIndex=String(z+1);}z+=2;}}
@@ -100,7 +113,19 @@
    preview=lienzo();preview.classList.add('glt-capas-preview');api.stage.append(preview);
    for(const c of doc.capas)montarCapa(c);activar(doc.activa||doc.capas.at(-1).id);seguir();vivo={clave,doc,libro};
    say('Capas (experimental): lo que dibujas en ellas no se envía',3500);pintarPanel();}
-  function soltar(){cancelAnimationFrame(raf);clearInterval(comprobar);if(doc){for(const m of montadas.values())try{m.painter.finishActive(false);}catch{}persistir();}
+  // ── Pausa: ni capas ni envío. Una capa sobre el escenario recibe el puntero (también el reenviado desde los márgenes) y un pintor
+  // ficticio suspendido recibe deshacer, rehacer y herramientas: el pintor normal no recibe nada. ──
+  function pausar(){if(pausa)return;const c=el('div',{class:'glt-capas-pausa','aria-live':'polite'},[el('span',{text:'Capas activadas · dibujo en pausa: no se envía nada'})]);
+   const ficticio=new window.GLTPainter(document.createElement('canvas'),{localOnly:true});ficticio.suspendInput();
+   for(const t of ['pointerdown','pointermove','pointerup'])c.addEventListener(t,e=>{e.preventDefault();e.stopPropagation();if(t==='pointerdown')say('Capas activadas: el dibujo está en pausa en este turno y no se envía nada. Decide en el panel de capas.',3500);},{signal:sig});
+   api.stage.append(c);api.setInputTarget(c);api.setActivePainter(ficticio);pausa={c,ficticio};}
+  function reanudar(){if(!pausa)return;pausa.c.remove();pausa.ficticio.dispose();pausa=null;api.setInputTarget(null);api.setActivePainter(null);}
+  // Dibujar normal (se envía) en este turno: solo por decisión explícita, y solo para este turno.
+  function dibujarNormal(){normalTurnos.add(claveTurno()??'sin-turno');normal=true;clearInterval(comprobar);reanudar();say('Dibujo NORMAL en este turno: lo que dibujes SE ENVÍA a Gartic',4000);pintarPanel();}
+  function volverACapas(){normalTurnos.delete(claveTurno()??'sin-turno');normal=false;pausar();clearInterval(comprobar);comprobar=setInterval(intentar,400);intentar();}
+  function desactivarCapas(){ajustes={...ajustes,activo:false};guardarAjustes();const cb=document.querySelector('.glt-capas-addon input[name=capas]');if(cb)cb.checked=false;say('Capas desactivadas: el dibujo vuelve a enviarse',3500);NC.remountFeatures();}
+  function intentar(){if(sig.aborted||doc||normal)return;modo=modoTurno();if(modo.ok===true){clearInterval(comprobar);reanudar();adjuntar();}else pintarPanel();}
+  function soltar(){cancelAnimationFrame(raf);reanudar();clearInterval(comprobar);if(doc){for(const m of montadas.values())try{m.painter.finishActive(false);}catch{}persistir();}
    api.setInputTarget(null);api.setActivePainter(null);for(const m of montadas.values()){try{m.painter.dispose();}catch{}m.canvas.remove();}montadas.clear();preview?.remove();clearTimeout(guardarT);}
   // ── Acciones del panel (solo editan el documento local) ──
   const accion=fn=>()=>{try{fn();}catch(e){say(e.message,3000);}apilar();guardar();pintarPanel();};
@@ -128,9 +153,16 @@
   let renombrando=null;
   function pintarPanel(){if(!win)return;const filas=[];
    const est=compatibilidad();
-   cuerpo.replaceChildren(el('div',{class:'glt-capas-aviso',text:'Local: nada de lo que dibujas en capas se envía a Gartic. Solo turnos estándar (NORMAL).'}),
-    el('div',{class:'glt-capas-estado','data-nivel':doc?est.nivel:modo.ok===false?'no':'aviso',role:'status',text:doc?est.texto:modo.motivo}));
-   if(!doc){const bs=[];if(borradorGuardado)bs.push(el('small',{text:`Borrador guardado del turno ${borradorGuardado.turno} (${new Date(borradorGuardado.guardado).toLocaleTimeString()}).`}));cuerpo.append(...bs);return;}
+   const textoSin=normal?'Dibujo NORMAL en este turno: los trazos SE ENVÍAN a Gartic.':modo.ok===false?`Capas no disponibles: ${modo.motivo}. El dibujo está EN PAUSA: no se envía nada.`:`${modo.motivo} El dibujo está en pausa hasta verificarlo: no se envía nada.`;
+   cuerpo.replaceChildren(el('div',{class:'glt-capas-aviso',text:doc?'LOCAL: nada de lo que dibujas en capas se envía a Gartic. Solo turnos estándar (NORMAL).':'Capas activadas.'}),
+    el('div',{class:'glt-capas-estado','data-nivel':doc?est.nivel:normal?'aviso':'no','data-modo':doc?'local':normal?'normal':'pausa',role:'status',text:doc?est.texto:textoSin}));
+   if(errorGuardado)cuerpo.append(el('div',{class:'glt-capas-estado','data-nivel':'no',role:'alert',text:errorGuardado}));
+   if(borradorDanado)cuerpo.append(el('small',{class:'glt-capas-aviso',text:'Borrador guardado ignorado: '+borradorDanado}));
+   if(!doc){const bs=[];if(borradorGuardado)bs.push(el('small',{text:`Borrador guardado del turno ${borradorGuardado.turno} (${new Date(borradorGuardado.guardado).toLocaleTimeString()}).`}));
+    const b=(t,fn,k)=>el('button',{type:'button',onclick:k?()=>dosPasos(k,fn):fn},[t]);
+    bs.push(el('div',{class:'glt-capas-acciones'},normal?[b(modo.ok===false?'Comprobar de nuevo y volver a capas':'Volver a capas (pausa hasta verificar)',volverACapas)]:
+     [b(confirmar?.k==='normal'?'¿Seguro? Lo que dibujes SE ENVIARÁ':'Dibujar normal en este turno (se envía)',dibujarNormal,'normal'),b('Desactivar capas',desactivarCapas)]));
+    cuerpo.append(...bs);return;}
    const lista=el('ul',{class:'glt-capas-lista','aria-label':'Capas (la de arriba es la superior)'});
    doc.capas.forEach((c,i)=>{const act=c.id===activa,nombre=el('span',{class:'glt-capas-nombre',title:'Activar (doble clic: renombrar)',text:c.nombre,onclick:accion(()=>activar(c.id)),ondblclick:()=>{renombrando=c.id;pintarPanel();}});
     if(renombrando===c.id){const inp=el('input',{value:c.nombre,'aria-label':'Nombre de la capa',maxlength:'40'});nombre.replaceChildren(inp);const fin=ok=>{if(ok&&inp.value.trim())doc.renombrar(c.id,inp.value.trim().slice(0,40));renombrando=null;guardar();pintarPanel();};
@@ -150,9 +182,10 @@
    if(borradorGuardado&&borradorGuardado.clave!==clave)acc.append(el('button',{type:'button',title:`Turno ${borradorGuardado.turno}, ${new Date(borradorGuardado.guardado).toLocaleTimeString()}`,onclick:()=>dosPasos('bor',()=>{const r=borradorGuardado.r;borradorGuardado=null;sustituir(r,'borrador');})},[confirmar?.k==='bor'?'¿Sustituir el actual?':'Restaurar borrador guardado']));
    cuerpo.append(lista,el('small',{class:'glt-capas-aviso',text:`Capa activa: ${cA.nombre} · ${cA.historial.length} acción(es) · ${cA.bloqueada?'bloqueada':cA.visible?'editable':'oculta (no se dibuja)'}`}),acc);}
   // ── Arranque: borrador guardado (para restaurar SOLO a petición) y comprobación del modo del turno ──
+  if(normalTurnos.has(claveTurno()??'sin-turno'))normal=true;else pausar();
   store.get([BORRADOR,REFS]).then(d=>{if(sig.aborted)return;sigRefGuardado=Math.max(sigRefGuardado,Number(d?.[REFS])||REF0);
-   try{if(d?.[BORRADOR]){const r=leerProyecto(d[BORRADOR]);sigRefGuardado=Math.max(sigRefGuardado,r.sigRef);if(!vivo||vivo.clave!==claveTurno())borradorGuardado={turno:r.turno,guardado:r.guardado,clave:null,r};}}catch{}
-   const intentar=()=>{if(sig.aborted||doc)return;modo=modoTurno();if(modo.ok===true){clearInterval(comprobar);adjuntar();}else pintarPanel();};comprobar=setInterval(intentar,400);intentar();});
+   try{if(d?.[BORRADOR]){const r=leerProyecto(d[BORRADOR]);sigRefGuardado=Math.max(sigRefGuardado,r.sigRef);if(!vivo||vivo.clave!==claveTurno())borradorGuardado={turno:r.turno,guardado:r.guardado,clave:null,r};}}catch(e){borradorDanado=String(e?.message||e).slice(0,160);}
+   if(!normal){comprobar=setInterval(intentar,400);intentar();}else pintarPanel();});
   pintarPanel();
   return()=>{soltar();win?.remove();};}});
 
@@ -166,6 +199,9 @@
    el('small',{text:'Desactivado por defecto. Solo en turnos estándar (NORMAL). Lo que dibujas en capas es local: no se envía nada a Gartic y no hay publicación en esta versión. Lazo y relleno no están disponibles en capas.'}),ver]);
   host.append(seccion);return true;}
  store.get(AJUSTES).then(d=>{ajustes={...ajustes,...(d?.[AJUSTES]||{})};if(seccion){const cb=seccion.querySelector('[name=capas]');if(cb)cb.checked=!!ajustes.activo;}if(ajustes.activo)NC.remountFeatures();});
+ // El ajuste puede cambiar fuera de la casilla (otra pestaña, restaurar una copia de seguridad): se sigue y se vuelve a montar.
+ try{chrome.storage.onChanged.addListener((ch,area)=>{if(area!=='local'||!ch[AJUSTES])return;const antes=!!ajustes.activo;ajustes={...ajustes,...(ch[AJUSTES].newValue||{activo:false})};
+  const cb=seccion?.querySelector('[name=capas]');if(cb)cb.checked=!!ajustes.activo;if(antes!==!!ajustes.activo)NC.remountFeatures();});}catch{}
  if(!montarSeccion()){obs=new MutationObserver(()=>{if(montarSeccion()){obs.disconnect();obs=null;}});obs.observe(document.documentElement,{childList:true,subtree:true});}
  window.GLTCapas=Object.freeze({get activo(){return !!ajustes.activo},get proyecto(){return vivo?{clave:vivo.clave,documento:vivo.doc.exportar(),libro:vivo.libro.exportar()}:null}});
 })();

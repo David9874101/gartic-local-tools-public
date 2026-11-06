@@ -112,12 +112,13 @@ try{
  const refs=await I("new Promise(r=>chrome.storage.local.get('gltCapas:refs',d=>r(d['gltCapas:refs'])))");
  check('8 referencias: el contador persistente no retrocede tras recargar (libro ≥ 7000500)',rest.libro.sigRef>=7000500&&refs>=7000500,{libro:rest.libro.sigRef,guardado:refs});
  // ── 9. Cambio de turno: proyecto nuevo y vacío; el anterior solo se ofrece ──
- f0=frames().length;await page.main(`window.__draw('/es/draw?${++round}')`);estado({screen:5,turnNum:round,draw:[]});await sleep(1500);await mounted();await until(async()=>(await capasDom()).lienzos>=2,6000);await sleep(500);
- const t9=await proyecto();check('9 cambio de turno: proyecto vacío, el anterior se ofrece y no se publica nada',t9.documento.capas.length===1&&t9.documento.capas[0].historial.length===0&&frames().length===f0,{clave:t9.clave,tramas:frames().length-f0});
+ const clavePrev=(await proyecto())?.clave;f0=frames().length;await page.main(`window.__draw('/es/draw?${++round}')`);estado({screen:5,turnNum:round,draw:[]});await sleep(1500);await mounted();
+ await until(async()=>{const q=await proyecto();return q&&q.clave!==clavePrev&&(await capasDom()).lienzos>=2;},8000);await sleep(300);
+ const t9=await proyecto();check('9 cambio de turno: proyecto vacío, el anterior se ofrece y no se publica nada',t9.documento.capas.length===1&&t9.documento.capas[0].historial.length===0&&frames().length===f0,{clave:t9.clave,capas:t9.documento.capas.map(c=>[c.nombre,c.historial.length]),tramas:frames().length-f0});
  // ── Modo: con fondo o dibujo heredado, las capas no se montan y GLT sigue normal ──
  await fresh({background:[[1,1,['#E0E0E0',30,10],10,10,20,20]]});await sleep(1500);const dFondo=await capasDom();await geo();f0=frames().length;await line([[100,400],[300,450]]);await sleep(900);
- check('2b turno con fondo: capas no montadas (motivo visible) y el trazo va por el modo normal',dFondo.lienzos===0&&/fondo/i.test(dFondo.estado||'')&&frames().length>f0,{dFondo,tramas:frames().length-f0});
- await fresh({draw:[[1,1,['#000000',5,10],10,10,30,30],[11,2]]});await sleep(1500);const dKeep=await capasDom();check('2c turno con dibujo heredado ([11]): capas no montadas',dKeep.lienzos===0&&/heredado/i.test(dKeep.estado||''),dKeep);
+ const pausaF=await I("!!document.querySelector('.glt-capas-pausa')");check('2b turno con fondo y capas activadas: capas no montadas, dibujo EN PAUSA (0 tramas) y motivo visible',dFondo.lienzos===0&&pausaF&&/fondo/i.test(dFondo.estado||'')&&/PAUSA/.test(dFondo.estado||'')&&frames().length===f0,{dFondo,pausaF,tramas:frames().length-f0});
+ await fresh({draw:[[1,1,['#000000',5,10],10,10,30,30],[11,2]]});await sleep(1500);const dKeep=await capasDom();check('2c turno con dibujo heredado ([11]): capas no montadas y en pausa',dKeep.lienzos===0&&/heredado/i.test(dKeep.estado||'')&&/PAUSA/.test(dKeep.estado||''),dKeep);
  evid.erroresPagina=page.errors.slice(0,10);check('sin excepciones de página',!page.errors.some(e=>/capas|GLTCapas|nucleo/i.test(e)),page.errors.slice(0,3));
 }catch(e){check('ejecución',false,{error:String(e.message||e).slice(0,400)});}
 finally{try{page?.close();}catch{}try{await chrome?.close();}catch{}try{game.close();}catch{}}
