@@ -48,6 +48,7 @@
  const COMMANDS=new Set(['start','move','end','lasso','fill','shape','bootstrap','enable','ready','space','scheduler','snapshot','remote-undo','remote-redo','cancel-pending','mode','turnlog']);
  function toMain(op){if(!op||typeof op!=='object'||isArr(op)||!COMMANDS.has(op.kind))throw Error('orden no válida');
   for(const k of ['strokeId','sourceStrokeId','actionId','expectedWritten'])if(k in op&&!optInt(op[k]))throw Error('orden: '+k);
+  if('capas' in op&&typeof op.capas!=='boolean')throw Error('orden: capas');
   if('requestId' in op&&(typeof op.requestId!=='string'||!/^[\w-]{1,64}$/.test(op.requestId)))throw Error('orden: requestId');
   for(const k of ['points','runs'])if(k in op&&op[k]!=null&&!isArr(op[k]))throw Error('orden: '+k);
   return op;}

@@ -10,12 +10,12 @@
  channel?.on('turnlog',r=>{if(logs.has(r.requestId))logs.set(r.requestId,r);});
  const send=detail=>channel?.command(detail);
  function event(op){if(!enabled||!op)return false;
-  if(op.type==='stroke:start')send({kind:'start',strokeId:op.strokeId,tool:op.tool,color:op.color,size:op.size,opacity:op.opacity,point:op.point,sourceStrokeId:op.strokeId});
+  if(op.type==='stroke:start')send({kind:'start',strokeId:op.strokeId,tool:op.tool,color:op.color,size:op.size,opacity:op.opacity,point:op.point,sourceStrokeId:op.strokeId,...(op.capas===true?{capas:true}:{})});
   else if(op.type==='stroke:move')send({kind:'move',strokeId:op.strokeId,points:op.points,sourceStrokeId:op.strokeId});
   else if(op.type==='stroke:end'||op.type==='stroke:cancel')send({kind:'end',strokeId:op.strokeId,cancel:op.type==='stroke:cancel',sourceStrokeId:op.strokeId});
   else if(op.type==='lasso')send({kind:'lasso',points:op.points,color:op.color,opacity:op.opacity,actionId:op.actionId});
   else if(op.type==='fill')send({kind:'fill',runs:op.runs,color:op.color,opacity:op.opacity,actionId:op.actionId});
-else if(op.type==='shape')send({kind:'shape',tool:op.tool,points:op.points,color:op.color,opacity:op.opacity,size:op.size,actionId:op.actionId});
+else if(op.type==='shape')send({kind:'shape',tool:op.tool,points:op.points,color:op.color,opacity:op.opacity,size:op.size,actionId:op.actionId,...(op.capas===true?{capas:true}:{})});
   else return false;
   return true;
  }

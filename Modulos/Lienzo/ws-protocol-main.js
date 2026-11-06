@@ -17,7 +17,7 @@
  const isIntC=Number.isInteger,isArrC=Array.isArray,optIntC=x=>x===null||x===undefined||isIntC(x),reqIdC=/^[\w-]{1,64}$/;
  // Sobre (versión, secuencia creciente y tipo) y cabecera de la orden; los campos de cada orden los valida command().
  const envelopeIn=m=>!!m&&typeof m==='object'&&m.v===CONTRACT.V&&isIntC(m.seq)&&m.seq>inSeq&&(m.kind==='command'||m.kind==='query');
- const headerOk=op=>!!op&&typeof op==='object'&&!isArrC(op)&&CONTRACT.COMMANDS.has(op.kind)&&['strokeId','sourceStrokeId','actionId','expectedWritten'].every(k=>!(k in op)||optIntC(op[k]))
+ const headerOk=op=>!!op&&typeof op==='object'&&!isArrC(op)&&CONTRACT.COMMANDS.has(op.kind)&&['strokeId','sourceStrokeId','actionId','expectedWritten'].every(k=>!(k in op)||optIntC(op[k]))&&(!('capas' in op)||typeof op.capas==='boolean')
   &&(!('requestId' in op)||(typeof op.requestId==='string'&&reqIdC.test(op.requestId)))&&['points','runs'].every(k=>!(k in op)||op[k]==null||isArrC(op[k]));
  const R=Reflect.apply,ETP=EventTarget.prototype,addL=ETP.addEventListener,remL=ETP.removeEventListener,dispE=ETP.dispatchEvent,CEv=CustomEvent;
  const getDetail=Object.getOwnPropertyDescriptor(CEv.prototype,'detail')?.get,getRelated=typeof MouseEvent==='function'?Object.getOwnPropertyDescriptor(MouseEvent.prototype,'relatedTarget')?.get:null,later=setTimeout;
@@ -79,7 +79,7 @@
   });publish();return true;
  }
 
- function status(){checkRoute();ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,roundSource,roundsEnded,staleRouteIgnored,route:lastRoute,ready:{...readyState,queued},scheduler:{...sched,...schedStats,queued,pendingEstimateMs:queued*sched.spacingMs},resync:{...resync,intended:intended.size},openSockets:[...sockets].filter(s=>s.readyState===1).length,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills};}
+ function status(){checkRoute();ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,roundSource,roundsEnded,staleRouteIgnored,route:lastRoute,ready:{...readyState,queued},scheduler:{...sched,...schedStats,queued,pendingEstimateMs:queued*sched.spacingMs},resync:{...resync,intended:intended.size},openSockets:[...sockets].filter(s=>s.readyState===1).length,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills,capas:{...capasStats,refs:capasRefs.size,ultimoRechazo:capasUltimoRechazo}};}
  function publish(){toIso('status',status());}
  // Deshacer nativo ({t,d:2,v:id}, v entero): parseFrame lo descarta, pero el registro del turno debe retirar ese elemento.
  function nativeUndo(raw){if(typeof raw!=='string')return null;const at=raw.indexOf('[');if(at<1||at>24||!raw.includes('"d":2'))return null;
@@ -140,7 +140,9 @@
    else{const own=new Map(turnLog.filter(x=>x.o!=='s').map(x=>[JSON.stringify(x.v),x.o]));turnLog=list.map(v=>({o:own.get(JSON.stringify(v))||'s',v}));turnFloor=floor;turnLogOverflow=false;}}
   turnLogRev++;}
  const intended=new Map(),droppedGroups=new Set();let intendedTurn=null,pendingResync=null;const resync={state:'idle',checks:0,missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null};
- function intend(d,v,meta){intendedTurn=observed?.turn??intendedTurn;if(!Array.isArray(v)||!Number.isInteger(v[1])||meta?.snapshot)return;if(d!==1&&d!==3)return;const e=intended.get(v[1]);
+ // Las publicaciones experimentales de capas (meta.capas) no se anotan: tras reconectar no se reenvían solas (R1-a); su
+ // propio libro decide qué hacer con lo que falte. meta no viaja en la trama: el servidor recibe solo {t,d,v}.
+ function intend(d,v,meta){intendedTurn=observed?.turn??intendedTurn;if(!Array.isArray(v)||!Number.isInteger(v[1])||meta?.snapshot||meta?.capas)return;if(d!==1&&d!==3)return;const e=intended.get(v[1]);
   if(e){e.v=v.slice();e.undone=false;}else intended.set(v[1],{id:v[1],v:v.slice(),undone:false,key:groupKey(meta),meta:meta?{sourceStrokeId:meta.sourceStrokeId,actionId:meta.actionId,bucketFill:meta.bucketFill}:null});}
  function intendHistory(key,undo){for(const e of intended.values())if(e.key===key)e.undone=undo;}
  // Lista de trazos que el servidor tiene del turno (campo draw del estado de la ronda; bundle: e.draw=s.draw||[]).
@@ -213,6 +215,12 @@
   try{Native.prototype.send.call(selected,observed.prefix+JSON.stringify(message));sent++;wireLog(message[2],'g');if(attempts.length<20)attempts.push({mode:experiment,d,preview:v.slice(0,10),length:v.length,notSent:false});publish();return true;}
   catch(err){fail(String(err?.message||err));return false;}
  }
+ // Capas (experimental, R1-a): cada operación lleva una referencia entera (sourceStrokeId o actionId) usada UNA sola vez en la vida
+ // de la página; una referencia repetida o ya cancelada se rechaza (si no, la orden nueva heredaría la cancelación anterior).
+ const capasRefs=new Set(),capasStats={aceptadas:0,rechazadas:0,programadas:0,escritas:0,canceladas:0,consolidadas:0,errores:0};let capasUltimoRechazo='';
+ function capasRef(ref,cancelados){const motivo=!Number.isInteger(ref)?'referencia no entera':capasRefs.has(ref)?'referencia ya usada':cancelados.has(ref)?'referencia cancelada':capasRefs.size>=50000?'límite de referencias':null;
+  if(motivo){capasStats.rechazadas++;capasUltimoRechazo=motivo;publish();return false;}capasRefs.add(ref);capasStats.aceptadas++;return true;}
+ const capasEtapa={scheduled:'programadas',written:'escritas',cancelled:'canceladas',coalesced:'consolidadas',error:'errores'};
  let queue=Promise.resolve(),lastSendAt=0, queued=0, confirmedSocketWrites=0;let sendEpoch=0;const cancelledActions=new Set(),cancelledStrokes=new Set();let cancelledPending=0;let rejectedGiantFills=0;let lassoStats={attempted:0,accepted:0,lastError:"",segments:0};
  // Planificador de envío. Separación mínima entre paquetes sin cambios (135 ms; 1400 ms antes de una cubeta): nunca más
  // rápido que antes. Consolida actualizaciones acumulativas redundantes del mismo trazo mientras esperan en la cola:
@@ -230,7 +238,7 @@
   if(!enabled||!observed||!selected||selected.readyState!==1)return false;
   const socket=selected, turn=observed.turn,prefix=observed.prefix,epoch=sendEpoch;
   const payload={t:turn,d,v:Array.isArray(v)?v.slice():v};
-  const publishPacket=stage=>{if(meta?.snapshot&&snapshotTransfer?.state==='sending'){if(stage==='written'){snapshotTransfer.written++;if(snapshotTransfer.written===snapshotTransfer.total)snapshotTransfer.state='complete';}else if(stage==='cancelled'||stage==='error'){snapshotTransfer.state='failed';snapshotTransfer.error=stage==='error'?'Error de escritura WebSocket':'Cambio de turno, conexión o cancelación';sendEpoch++;}}if(!meta)return;toIso('dispatch',{stage,d,tool:v[0],packetId:v[1],sourceStrokeId:meta.sourceStrokeId??null,actionId:meta.actionId??null});};
+  const publishPacket=stage=>{if(meta?.capas&&capasEtapa[stage])capasStats[capasEtapa[stage]]++;if(meta?.snapshot&&snapshotTransfer?.state==='sending'){if(stage==='written'){snapshotTransfer.written++;if(snapshotTransfer.written===snapshotTransfer.total)snapshotTransfer.state='complete';}else if(stage==='cancelled'||stage==='error'){snapshotTransfer.state='failed';snapshotTransfer.error=stage==='error'?'Error de escritura WebSocket':'Cambio de turno, conexión o cancelación';sendEpoch++;}}if(!meta)return;toIso('dispatch',{stage,d,tool:v[0],packetId:v[1],sourceStrokeId:meta.sourceStrokeId??null,actionId:meta.actionId??null});};
   publishPacket('scheduled');
   // Serial dispatch of independent protocol operations. Never mutate a queued packet.
   queued++;schedStats.scheduled++;schedStats.maxQueued=Math.max(schedStats.maxQueued,queued);
@@ -401,18 +409,20 @@
   }
   // Formas nativas: [tool,id,[color,grosor,alpha],x1,y1,x2,y2] en un único d:1 al soltar, como el cliente de Gartic.
  if(op.kind==='shape'){if(![3,4,5,6,7].includes(op.tool)||!Array.isArray(op.points)||op.points.length!==2||!op.points.every(validPoint))return false;
+  const capas=op.capas===true;if(capas&&!capasRef(op.actionId,cancelledActions))return false;
   const col=/^#[0-9a-f]{6}$/i.test(op.color)?op.color.toUpperCase():'#000000',alpha=clamp(Math.round((Number.isFinite(Number(op.opacity))?Number(op.opacity):1)*10),1,10);
-  const [a,b]=op.points.map(pointToGame);return pacedEmit(1,[op.tool,nextId++,[col,sizeToGame(Number(op.size)||6),alpha],a[0],a[1],b[0],b[1]],{actionId:op.actionId});}
+  const [a,b]=op.points.map(pointToGame);return pacedEmit(1,[op.tool,nextId++,[col,sizeToGame(Number(op.size)||6),alpha],a[0],a[1],b[0],b[1]],{actionId:op.actionId,...(capas?{capas:true}:{})});}
  if(op.kind==='lasso')return connectedFill(op.points,op.color,op.opacity,false,{actionId:op.actionId});
   if(op.kind==='fill')return connectedFill(op.runs,op.color,op.opacity,true,{actionId:op.actionId});
   if(op.kind==='start'){
    if(!validPoint(op.point)||!['brush','eraser'].includes(op.tool)||live.has(op.strokeId))return false;
+   const capas=op.capas===true;if(capas&&!capasRef(op.sourceStrokeId,cancelledStrokes))return false;
    const id=nextId++;const tool=op.tool==='brush'?1:2;const start=experiment==='drawbot-live'?pointToGame(op.point):op.point;
    const normalizedColor=/^#[0-9a-f]{6}$/i.test(op.color)?op.color.toUpperCase():'#000000';
    const normalizedOpacity=Number.isFinite(Number(op.opacity))?clamp(Number(op.opacity),0,1):1;
    const config=tool===1?[normalizedColor,sizeToGame(Number(op.size)||6),clamp(Math.round(normalizedOpacity*10),1,10)]:sizeToGame(Number(op.size)||6);
-   const data=[tool,id,config,start[0],start[1]];live.set(op.strokeId,{id,tool,config,x:start[0],y:start[1],data,lastFlush:Date.now(),sourceX:op.point[0],sourceY:op.point[1]});
-   return experiment==='drawbot-live'?pacedEmit(1,data,{sourceStrokeId:op.sourceStrokeId}):experiment==='end-only'?true:emit(1,data);
+   const data=[tool,id,config,start[0],start[1]];live.set(op.strokeId,{id,tool,config,x:start[0],y:start[1],data,lastFlush:Date.now(),sourceX:op.point[0],sourceY:op.point[1],capas});
+   return experiment==='drawbot-live'?pacedEmit(1,data,{sourceStrokeId:op.sourceStrokeId,...(capas?{capas:true}:{})}):experiment==='end-only'?true:emit(1,data);
   }
   if(op.kind==='move'){
    const stroke=live.get(op.strokeId);if(!stroke||!Array.isArray(op.points))return false;
@@ -428,7 +438,7 @@
    // GPMod streaming tool uses full stroke coords at progress with d=3.
    if(experiment==='drawbot-live'){
     // Ritmo nativo medido (bundle: setInterval 1000 ms; captura real: 1,1 d:3 por trazo). Con 135 ms GLT enviaba ≈3× más.
-    if(Date.now()-stroke.lastFlush>=1000&&queued<5){stroke.lastFlush=Date.now();stroke.sentLength=stroke.data.length;return pacedEmit(3,stroke.data,{sourceStrokeId:op.sourceStrokeId});}
+    if(Date.now()-stroke.lastFlush>=1000&&queued<5){stroke.lastFlush=Date.now();stroke.sentLength=stroke.data.length;return pacedEmit(3,stroke.data,{sourceStrokeId:op.sourceStrokeId,...(stroke.capas?{capas:true}:{})});}
     return true;
    }
    return experiment==='original'?emit(3,stroke.data):true;
@@ -438,10 +448,10 @@
    strokeIntegrity.completed++;
    // Cancelado (pointercancel): el pintor descarta el trazo local; retirar también lo ya escrito para no dejar
    // un trazo parcial remoto. Reutiliza el deshacer nativo (d:2 por id), que además cancela lo que siga en cola.
-   if(op.cancel){if(experiment==='drawbot-live'&&enabled&&Number.isInteger(op.sourceStrokeId))nativeHistory({kind:'remote-undo',sourceStrokeId:op.sourceStrokeId,expectedWritten:0});return true;}
+   if(op.cancel){if(stroke.capas){if(Number.isInteger(op.sourceStrokeId))cancelledStrokes.add(op.sourceStrokeId);publish();return true;}if(experiment==='drawbot-live'&&enabled&&Number.isInteger(op.sourceStrokeId))nativeHistory({kind:'remote-undo',sourceStrokeId:op.sourceStrokeId,expectedWritten:0});return true;}
    // El nativo no repite d:3 idénticos: si el último flush ya contenía todos los puntos, no hay nada que enviar.
    if(experiment==='drawbot-live'&&stroke.sentLength===stroke.data.length)return true;
-   return experiment==='drawbot-live'?pacedEmit(3,stroke.data,{sourceStrokeId:op.sourceStrokeId}):emit(3,stroke.data);
+   return experiment==='drawbot-live'?pacedEmit(3,stroke.data,{sourceStrokeId:op.sourceStrokeId,...(stroke.capas?{capas:true}:{})}):emit(3,stroke.data);
   }
   return false;
  }
