@@ -66,10 +66,18 @@
   // ── Ventana de Core (hereda los tokens del tema, también los personalizados) ──
   const win=window.GLTCore?.ui?.createWindow?.({id:'glt-capas',title:'Capas · EXPERIMENTAL',className:'glt-capas-window',hidden:false});
   // Posición: la elegida por el usuario (dentro de la ventana) o el hueco libre junto al lienzo; se recalcula al cambiar el tamaño.
-  const colocar=()=>{if(!win)return;const p=ajustes.pos,r=api.host.getBoundingClientRect(),ancho=262;
-   const x=innerWidth-r.right>=ancho+8?r.right+8:r.left>=ancho+8?r.left-ancho:Math.max(0,innerWidth-ancho),y=Math.max(8,Math.min(innerHeight-200,r.top));
-   Object.assign(win.style,p?{left:Math.max(0,Math.min(p.x,innerWidth-60))+'px',top:Math.max(0,Math.min(p.y,innerHeight-30))+'px'}:{left:x+'px',top:y+'px'});};
-  if(win){colocar();win.hidden=false;addEventListener('resize',colocar,{signal:sig});
+  // Gartic real tiene herramientas a la derecha y colores a la izquierda del lienzo: se prueban varios huecos y se elige el primero que
+  // no tape el lienzo ni ningún control nativo (herramientas, colores, opciones, botón, reloj). Sin hueco libre, arriba a la izquierda
+  // (se puede arrastrar o cerrar). Mientras el usuario no lo mueva, se reevalúa cada segundo (la maqueta de Gartic cambia al empezar).
+  const colocar=()=>{if(!win)return;const p=ajustes.pos;if(p){Object.assign(win.style,{left:Math.max(0,Math.min(p.x,innerWidth-60))+'px',top:Math.max(0,Math.min(p.y,innerHeight-30))+'px'});return;}
+   const ancho=262,alto=Math.min(win.offsetHeight||300,innerHeight-16),host=api.host.getBoundingClientRect(),cruza=(a,b)=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom;
+   const nat=[...document.querySelectorAll('.tools,.colors,.options,.content-button,.time')].filter(e=>!e.closest('#glt-root,#glt-capas')&&e.getClientRects().length).map(e=>e.getBoundingClientRect());
+   const obst=[host,...nat],xs=[host.right+8,host.left-ancho-8,...nat.flatMap(r=>[r.right+8,r.left-ancho-8]),8,innerWidth-ancho-8],ys=[host.top,8,innerHeight-alto-8];
+   // Primera pasada: sin tapar nada. Segunda: puede tapar el lienzo, nunca un control nativo. Si no, arriba a la izquierda.
+   for(const evita of [obst,nat])for(const y of ys)for(const x of xs){const r={left:x,top:y,right:x+ancho,bottom:y+alto};if(x<0||y<0||r.right>innerWidth||r.bottom>innerHeight)continue;
+    if(!evita.some(o=>cruza(r,o))){if(win.style.left!==x+'px'||win.style.top!==y+'px')Object.assign(win.style,{left:x+'px',top:y+'px'});return;}}
+   Object.assign(win.style,{left:'8px',top:'8px'});};
+  if(win){colocar();win.hidden=false;addEventListener('resize',colocar,{signal:sig});const vigia=setInterval(()=>{if(!ajustes.pos)colocar();},1000);sig.addEventListener('abort',()=>clearInterval(vigia),{once:true});
    const head=win.querySelector('.glt-core-window-head');let drag=null;
    head?.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const r=win.getBoundingClientRect();drag={dx:e.clientX-r.left,dy:e.clientY-r.top};try{head.setPointerCapture(e.pointerId);}catch{}},{signal:sig});
    head?.addEventListener('pointermove',e=>{if(!drag)return;const x=Math.max(0,Math.min(innerWidth-60,e.clientX-drag.dx)),y=Math.max(0,Math.min(innerHeight-30,e.clientY-drag.dy));win.style.left=x+'px';win.style.top=y+'px';},{signal:sig});
@@ -121,12 +129,20 @@
    api.stage.append(c);api.setInputTarget(c);api.setActivePainter(ficticio);pausa={c,ficticio};}
   function reanudar(){if(!pausa)return;pausa.c.remove();pausa.ficticio.dispose();pausa=null;api.setInputTarget(null);api.setActivePainter(null);}
   // Dibujar normal (se envía) en este turno: solo por decisión explícita, y solo para este turno.
-  function dibujarNormal(){normalTurnos.add(claveTurno()??'sin-turno');normal=true;clearInterval(comprobar);reanudar();say('Dibujo NORMAL en este turno: lo que dibujes SE ENVÍA a Gartic',4000);pintarPanel();}
+  function dibujarNormal(){clave=claveTurno();normalTurnos.add(clave??'sin-turno');normal=true;clearInterval(comprobar);reanudar();say('Dibujo NORMAL en este turno: lo que dibujes SE ENVÍA a Gartic',4000);pintarPanel();}
   function volverACapas(){normalTurnos.delete(claveTurno()??'sin-turno');normal=false;pausar();clearInterval(comprobar);comprobar=setInterval(intentar,400);intentar();}
   function desactivarCapas(){ajustes={...ajustes,activo:false};guardarAjustes();const cb=document.querySelector('.glt-capas-addon input[name=capas]');if(cb)cb.checked=false;say('Capas desactivadas: el dibujo vuelve a enviarse',3500);NC.remountFeatures();}
   function intentar(){if(sig.aborted||doc||normal)return;modo=modoTurno();if(modo.ok===true){clearInterval(comprobar);reanudar();adjuntar();}else pintarPanel();}
-  function soltar(){cancelAnimationFrame(raf);reanudar();clearInterval(comprobar);if(doc){for(const m of montadas.values())try{m.painter.finishActive(false);}catch{}persistir();}
-   api.setInputTarget(null);api.setActivePainter(null);for(const m of montadas.values()){try{m.painter.dispose();}catch{}m.canvas.remove();}montadas.clear();preview?.remove();clearTimeout(guardarT);}
+  // Quita las capas del lienzo (el proyecto queda guardado). La ventana y la pausa no se tocan aquí.
+  function desmontarCapas(){cancelAnimationFrame(raf);if(doc){for(const m of montadas.values())try{m.painter.finishActive(false);}catch{}clearTimeout(guardarT);persistir();}
+   api.setInputTarget(null);api.setActivePainter(null);for(const m of montadas.values()){try{m.painter.dispose();}catch{}m.canvas.remove();}montadas.clear();preview?.remove();preview=null;doc=null;libro=null;activa=null;}
+  function soltar(){clearInterval(comprobar);clearInterval(vigiaTurno);desmontarCapas();reanudar();clearTimeout(guardarT);}
+  // El proyecto va ligado a SU turno, sin depender de cuándo vuelva a montarse Lienzo: si la clave del turno cambia con las capas
+  // montadas (o con el dibujo normal elegido), se guarda lo que había como borrador (restaurable solo a petición), se desmonta y se
+  // vuelve a la pausa hasta verificar el turno nuevo. La decisión «dibujar normal» también caduca con el turno.
+  const vigiaTurno=setInterval(()=>{const k=claveTurno();if(!k||!clave||k===clave)return;const previo=doc?empaquetarProyecto(doc,libro):null;
+   desmontarCapas();clave=null;if(normal){normal=false;normalTurnos.delete(k);}if(previo){try{const r=leerProyecto(previo);borradorGuardado={turno:r.turno,guardado:r.guardado,clave:null,r};}catch{}}
+   modo={ok:null,motivo:'Turno nuevo: comprobando el modo…'};pausar();clearInterval(comprobar);comprobar=setInterval(intentar,400);intentar();say('Turno nuevo: capas en pausa hasta verificarlo; el borrador anterior solo se restaura a petición',3500);},300);
   // ── Acciones del panel (solo editan el documento local) ──
   const accion=fn=>()=>{try{fn();}catch(e){say(e.message,3000);}apilar();guardar();pintarPanel();};
   const nueva=accion(()=>{if(doc.capas.length>=MAX_CAPAS)throw Error(`Como mucho ${MAX_CAPAS} capas`);const id=doc.crear('Capa '+(doc.capas.length+1));montarCapa(doc.capa(id));activar(id);});
@@ -182,7 +198,7 @@
    if(borradorGuardado&&borradorGuardado.clave!==clave)acc.append(el('button',{type:'button',title:`Turno ${borradorGuardado.turno}, ${new Date(borradorGuardado.guardado).toLocaleTimeString()}`,onclick:()=>dosPasos('bor',()=>{const r=borradorGuardado.r;borradorGuardado=null;sustituir(r,'borrador');})},[confirmar?.k==='bor'?'¿Sustituir el actual?':'Restaurar borrador guardado']));
    cuerpo.append(lista,el('small',{class:'glt-capas-aviso',text:`Capa activa: ${cA.nombre} · ${cA.historial.length} acción(es) · ${cA.bloqueada?'bloqueada':cA.visible?'editable':'oculta (no se dibuja)'}`}),acc);}
   // ── Arranque: borrador guardado (para restaurar SOLO a petición) y comprobación del modo del turno ──
-  if(normalTurnos.has(claveTurno()??'sin-turno'))normal=true;else pausar();
+  if(normalTurnos.has(claveTurno()??'sin-turno')){normal=true;clave=claveTurno();}else pausar();
   store.get([BORRADOR,REFS]).then(d=>{if(sig.aborted)return;sigRefGuardado=Math.max(sigRefGuardado,Number(d?.[REFS])||REF0);
    try{if(d?.[BORRADOR]){const r=leerProyecto(d[BORRADOR]);sigRefGuardado=Math.max(sigRefGuardado,r.sigRef);if(!vivo||vivo.clave!==claveTurno())borradorGuardado={turno:r.turno,guardado:r.guardado,clave:null,r};}}catch(e){borradorDanado=String(e?.message||e).slice(0,160);}
    if(!normal){comprobar=setInterval(intentar,400);intentar();}else pintarPanel();});

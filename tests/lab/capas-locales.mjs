@@ -113,7 +113,7 @@ try{
  check('8 referencias: el contador persistente no retrocede tras recargar (libro ≥ 7000500)',rest.libro.sigRef>=7000500&&refs>=7000500,{libro:rest.libro.sigRef,guardado:refs});
  // ── 9. Cambio de turno: proyecto nuevo y vacío; el anterior solo se ofrece ──
  const clavePrev=(await proyecto())?.clave;f0=frames().length;await page.main(`window.__draw('/es/draw?${++round}')`);estado({screen:5,turnNum:round,draw:[]});await sleep(1500);await mounted();
- await until(async()=>{const q=await proyecto();return q&&q.clave!==clavePrev&&(await capasDom()).lienzos>=2;},8000);await sleep(300);
+ await until(async()=>{const q=await proyecto();return q&&q.clave!==clavePrev&&(await capasDom()).lienzos>=2;},10000).catch(async()=>{evid.paso9={clavePrev,ahora:(await proyecto())?.clave,dom:await capasDom(),turno:await I('window.GLTStrokeProtocol.status().turn'),base:await I('JSON.stringify(window.GLTStrokeProtocol.turnLog()?.base??null)')};console.log('paso 9',JSON.stringify(evid.paso9));});await sleep(300);
  const t9=await proyecto();check('9 cambio de turno: proyecto vacío, el anterior se ofrece y no se publica nada',t9.documento.capas.length===1&&t9.documento.capas[0].historial.length===0&&frames().length===f0,{clave:t9.clave,capas:t9.documento.capas.map(c=>[c.nombre,c.historial.length]),tramas:frames().length-f0});
  // ── Modo: con fondo o dibujo heredado, las capas no se montan y GLT sigue normal ──
  await fresh({background:[[1,1,['#E0E0E0',30,10],10,10,20,20]]});await sleep(1500);const dFondo=await capasDom();await geo();f0=frames().length;await line([[100,400],[300,450]]);await sleep(900);

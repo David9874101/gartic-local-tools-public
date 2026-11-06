@@ -68,6 +68,16 @@ try{
  // Desactivar desde el panel: vuelve el envío normal (acción explícita).
  await fresh({background:[[1,1,['#E0E0E0',30,10],10,10,20,20]]});await until(async()=>(await dom()).pausa===1,6000);await boton('^Desactivar capas$');await sleep(700);await geo();f0=frames().length;await line([[150,300],[400,300]]);await sleep(900);
  d=await dom();check('S7 «Desactivar capas» (explícito): sin pausa, sin ventana, y el dibujo se envía',d.pausa===0&&d.ventanas===0&&frames().length>f0,{d,tramas:frames().length-f0});
+ // Turno nuevo por el protocolo SIN cambiar de ruta: el proyecto no sigue montado en el turno nuevo (se guarda y solo se ofrece).
+ await setCapas(true);await fresh();await until(async()=>(await dom()).modo==='local',6000);await geo();await line([[150,200],[400,260]]);const k9=(await proyecto()).clave;
+ estado({screen:5,turnNum:round+50,draw:[]});await until(async()=>{const q=await proyecto();return q&&q.clave!==k9;},6000).catch(()=>{});await sleep(400);const p9=await proyecto(),d9=await dom();
+ const ofrece=await I("[...document.querySelectorAll('#glt-capas button')].some(b=>/Restaurar borrador/.test(b.textContent))");
+ check('S9 turno nuevo sin cambio de ruta: proyecto nuevo y vacío, el anterior solo se ofrece; 0 tramas',p9.clave!==k9&&p9.documento.capas.length===1&&p9.documento.capas[0].historial.length===0&&ofrece&&d9.modo==='local',{antes:k9,ahora:p9.clave,ofrece,modo:d9.modo});
+ // «Dibujo normal» caduca con el turno aunque Lienzo no se vuelva a montar.
+ await fresh({background:[[1,1,['#E0E0E0',30,10],10,10,20,20]]});await until(async()=>(await dom()).pausa===1,6000);await boton('Dibujar normal');await sleep(150);await boton('Seguro');await sleep(300);const dn=await dom();
+ estado({screen:5,turnNum:round+60,draw:[]});await until(async()=>(await dom()).modo!=='normal',6000).catch(()=>{});await sleep(300);const dn2=await dom();
+ check('S10 la decisión «normal» caduca con el turno (vuelve a pausa o a local) sin remontar Lienzo',dn.modo==='normal'&&dn2.modo!=='normal',{antes:dn.modo,despues:dn2.modo});
+ await setCapas(false);await sleep(500);
  const lFin=await listeners();check('S8 listeners: tras pausa, normal y desactivar, se vuelve a la línea base',lFin===lBase,{base:lBase,ahora:lFin});
 
  // ═══ 2. Fidelidad: lo visto = lo reconstruido ═══
@@ -126,6 +136,12 @@ try{
  const tam=[];for(const [w,h] of [[1920,1080],[1280,800],[1024,700],[800,600]]){await page.cdp.send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false});await sleep(500);tam.push({w,h,...await solapes()});}
  await page.cdp.send('Emulation.clearDeviceMetricsOverride');await sleep(400);evid.tamanos=tam;
  check('T2 tamaños de ventana: el panel queda dentro de la vista y no tapa controles nativos; no tapa el lienzo cuando hay hueco a los lados',tam.every(t=>t.dentro&&t.nativos.length===0)&&tam.filter(t=>t.w>=1280).every(t=>!t.lienzo),tam.map(t=>`${t.w}×${t.h}: nativos ${t.nativos.length}, lienzo ${t.lienzo?'tapado':'libre'}`));
+ // Maqueta como la de Gartic real (medida en la partida real): columna de herramientas a la derecha del lienzo y colores a la izquierda.
+ await page.cdp.send('Emulation.setDeviceMetricsOverride',{width:1920,height:900,deviceScaleFactor:1,mobile:false});await sleep(300);
+ await page.main("(()=>{const h=document.querySelector('.drawingContainer').getBoundingClientRect();const t=document.querySelector('.tools');Object.assign(t.style,{position:'fixed',left:(h.right+150)+'px',top:'100px',width:'140px',height:'650px'});const c=document.querySelector('.colors');Object.assign(c.style,{position:'fixed',left:Math.max(0,h.left-150)+'px',top:'230px',width:'140px',height:'420px'});return true})()");
+ await I("window.dispatchEvent(new Event('resize'));true");await sleep(1300);const real=await solapes();evid.maquetaReal=real;
+ check('T2b maqueta como la real (herramientas a la derecha, colores a la izquierda): el panel no tapa controles nativos ni el lienzo',real.dentro&&real.nativos.length===0&&!real.lienzo,real);
+ await page.main("(()=>{for(const s of ['.tools','.colors'])document.querySelector(s).removeAttribute('style');return true})()");await page.cdp.send('Emulation.clearDeviceMetricsOverride');await sleep(400);
  const cab=await I("(()=>{const r=document.querySelector('#glt-capas .glt-core-window-head strong').getBoundingClientRect();return [r.left+5,r.top+5]})()");
  await M({type:'mouseMoved',x:cab[0],y:cab[1]});await M({type:'mousePressed',x:cab[0],y:cab[1],button:'left',buttons:1,clickCount:1});await M({type:'mouseMoved',x:cab[0]+60,y:cab[1]+40,button:'left',buttons:1});await M({type:'mouseReleased',x:cab[0]+60,y:cab[1]+40,button:'left',buttons:0,clickCount:1});await sleep(300);
  const pos1=await I("[parseInt(document.getElementById('glt-capas').style.left),parseInt(document.getElementById('glt-capas').style.top)]");await setCapas(false);await sleep(300);await setCapas(true);await until(async()=>(await dom()).lienzos>=2,6000);
