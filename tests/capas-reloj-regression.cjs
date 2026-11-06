@@ -6,7 +6,7 @@ const L = path.join(__dirname, '..', 'Modulos', 'Lienzo');
 class MouseEvent extends Event { constructor(t, o = {}) { super(t, o); this._r = o.relatedTarget ?? null; } get relatedTarget() { return this._r; } }
 class WS extends EventTarget { constructor() { super(); this.readyState = 1; this.sent = []; } send(d) { this.sent.push(d); } }
 (async () => {
-  const {restante} = await import(pathToFileURL(path.join(__dirname, '..', 'laboratorio/capas/nucleo/reloj.mjs')).href);
+  const {restante} = await import(pathToFileURL(path.join(__dirname, '..', 'Modulos/Lienzo/capas/nucleo/reloj.mjs')).href);
   const document = new EventTarget(); document.createElement = () => new EventTarget(); let ahora = 1000;
   const c = { window: { WebSocket: WS }, location: { pathname: '/draw', search: '' }, document, EventTarget, Event, CustomEvent, MouseEvent, Reflect, setTimeout, clearTimeout, setInterval: () => 0, Date, Math, JSON, Promise, Uint8Array, Map, WeakSet, Set, Array, Number, String, Object, console, performance: { now: () => ahora } };
   vm.createContext(c); for (const f of ['protocol-contract.js', 'protocol-channel.js', 'size-policy.js', 'ws-protocol-main.js']) vm.runInContext(fs.readFileSync(path.join(L, f), 'utf8'), c);

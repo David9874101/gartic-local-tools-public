@@ -25,7 +25,7 @@ const ev = (type, x, y, o = {}) => Object.assign(new Event(type, { cancelable: t
 function trazo(el, pts, { cancelar = false } = {}) { el.dispatchEvent(ev('pointerdown', ...pts[0])); for (const p of pts.slice(1)) el.dispatchEvent(ev('pointermove', ...p)); const u = pts[pts.length - 1]; el.dispatchEvent(ev(cancelar ? 'pointercancel' : 'pointerup', ...u, { buttons: 0, pressure: 0 })); }
 
 (async () => {
-  const {crearCaptura} = await import(pathToFileURL(path.join(REPO, 'laboratorio/capas/nucleo/captura.mjs')).href);
+  const {crearCaptura} = await import(pathToFileURL(path.join(REPO, 'Modulos/Lienzo/capas/nucleo/captura.mjs')).href);
   const actual = fs.readFileSync(path.join(L, 'painter.js'), 'utf8');
 
   // ---- 1. E1-C a través del pintor ----
