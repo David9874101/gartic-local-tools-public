@@ -234,7 +234,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // Se desvían al historial único de GLT (una operación por clic).
   on(document,'click',e=>{const b=e.target?.closest?.('.tools .tool.undo,.tools .tool.redo');if(!b||own(b)||state!=='ACTIVE')return;e.preventDefault();e.stopImmediatePropagation();if(ready.mine||ready.pending){say('Estás listo: pulsa «Editar (GLT)» para seguir dibujando',2500);return;}b.classList.contains('undo')?cur().undo():cur().redo();},{capture:true});
   // Sincronización desde la interfaz nativa (fuente de verdad). Solo se aplica lo que cambia.
-  const sync={tool:null,thickness:null,opacity:null,color:null,forceTool:null,blocked:false,touched:-1e9,reflected:false,size:null,applied:null};
+  const sync={tool:null,thickness:null,opacity:null,color:null,forceTool:null,blocked:false,touched:-1e9,reflected:false,size:null,applied:null,echo:[]};
   // Estado canónico del color activo: el color del motor GLT, reflejado en el selector nativo. El input type=color de Gartic
   // guarda siempre su color activo (bundle: value=t); un color elegido en GLT (rueda, conjuntos, recientes, cuentagotas) se
   // escribe en él igual que si el usuario lo eligiera allí, y Gartic muestra ese mismo color: un solo indicador.
@@ -292,8 +292,11 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
     sync.blocked=!m;if(typeof m==='number')cur().setShape(m);else if(m)cur().setTool(m);else say(UNSUPPORTED[icon]||icon+': herramienta nativa todavía no compatible con GLT Native Canvas (no se dibuja)',5000);}
    const th=[...document.querySelectorAll('.thickness')].filter(e=>!own(e));const i=th.findIndex(e=>e.classList.contains('sel'));
    const thickness=i>=0?THICKNESS[i]??null:null;
-   // Un grosor fino de GLT (sync.size) manda hasta que el grosor nativo cambia a otro valor.
-   if(thickness!==sync.thickness){if(sync.thickness!==null&&thickness!==null&&sync.size!==null&&thickness!==sync.size)setFineSize(null,false);sync.thickness=thickness;}
+   // Un grosor fino de GLT (sync.size) manda hasta que el grosor nativo cambia a otro valor. Gartic marca el botón que pulsa GLT
+   // en un renderizado posterior: si el nuevo grosor nativo es uno de los que GLT acaba de pulsar (sync.echo), es ese eco y no
+   // una elección del usuario; tomarlo por elección devolvía el grosor a ese botón y perdía las pulsaciones de después.
+   if(thickness!==sync.thickness){const k=sync.echo.indexOf(thickness);if(k>=0)sync.echo.splice(0,k+1);
+    else if(sync.thickness!==null&&thickness!==null&&sync.size!==null&&thickness!==sync.size)setFineSize(null,false);sync.thickness=thickness;}
    const base=sync.size??thickness;
    if(base&&(base!==sync.applied||cur()._syncedTool!==cur().tool)){sync.applied=base;cur()._syncedTool=cur().tool;
     // El cliente nativo envía el borrador con el doble del grosor seleccionado (bundle: case c50: l=2*i).
@@ -316,14 +319,14 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // Grosor fino: si coincide con uno nativo se pulsa ese botón (Gartic lo marca); si no, html[data-glt-custom-size] indica
   // que el botón nativo marcado no es el grosor activo. Pulsar de verdad un grosor nativo vuelve a dejar mandar a Gartic.
   function setFineSize(v,apply=true){const d=document.documentElement.dataset;
-   if(v===null){sync.size=null;delete d.gltCustomSize;}
+   if(v===null){sync.size=null;sync.echo.length=0;delete d.gltCustomSize;}
    else{v=SP.wire(v);if(v===null)return null;sync.size=v;
     const k=THICKNESS.indexOf(v),el=k>=0?[...document.querySelectorAll('.thickness')].filter(e=>!own(e))[k]:null;
-    if(el){delete d.gltCustomSize;if(!el.classList.contains('sel'))el.click();}else d.gltCustomSize=String(v);}
+    if(el){delete d.gltCustomSize;if(!el.classList.contains('sel')){el.click();sync.echo=sync.echo.filter(x=>x!==v).concat(v).slice(-THICKNESS.length);}}else d.gltCustomSize=String(v);}
    if(apply)applySync();return sync.size;}
   const fineSize=()=>sync.size??sync.thickness;
   const stepSize=dir=>{const now=fineSize()??SIZES[0];const next=dir<0?[...SIZES].reverse().find(x=>x<now-1e-6):SIZES.find(x=>x>now+1e-6);return setFineSize(next??now);};
-  on(document,'click',e=>{const b=e.target?.closest?.('.thickness');if(!b||own(b)||!e.isTrusted||sync.size===null)return;setFineSize(null,false);setTimeout(applySync,30);},{capture:true});
+  on(document,'click',e=>{const b=e.target?.closest?.('.thickness');if(!b||own(b)||!e.isTrusted)return;sync.echo.length=0;if(sync.size===null)return;setFineSize(null,false);setTimeout(applySync,30);},{capture:true});
   // Alineación por frame: sigue resize, scroll, zoom del navegador, DevTools y pantalla completa sin depender de eventos.
   let controlsCheck=null,last='',raf=0,frame=0,mountTurn=null,resyncSeen=proto()?.status?.()?.resync?.checks??0;
   const step=()=>{if(!main.isConnected||main.closest('.ready')){release('ronda terminada','round');return false;}
