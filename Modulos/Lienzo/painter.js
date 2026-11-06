@@ -6,7 +6,7 @@ class Painter {
  constructor(canvas,opts={}){
   this.localOnly=!!opts.localOnly;this.transparent=!!opts.transparent;
   this.canvas=canvas;this.viewport=null;this.ctx=canvas.getContext('2d',{alpha:this.transparent,willReadFrequently:true});
-  this.tool='brush';this.size=6;this.opacity=1;this.color='#171717';this.active=null;this.prev=null;
+  this.tool='brush';this.size=6;this.sizeScale=1;this.opacity=1;this.color='#171717';this.active=null;this.prev=null;
   this.revision=0;this.undoStack=[];this.redoStack=[];this.pendingBefore=null;this.onChange=null;this.lassoPoints=null;this.preview=null;this.strokeOpacity=1;this.recordedPath=null;this.liveStrokeId=null;this.locked=null;
   this.ctx.lineCap='round';this.ctx.lineJoin='round';this.clear(false);this.install();
  }
@@ -62,7 +62,7 @@ class Painter {
  commitShape(a,b){const k=this.use;this.drawShapePreview();if(a.x===b.x&&a.y===b.y)return false;this.beginChange();this.paintShape(this.ctx,a,b,k.opacity);
   if(this.commitChange())this.px()?.record({type:'shape',tool:this.shapeKind,color:k.color,opacity:k.opacity,size:k.size,points:[[a.x,a.y],[b.x,b.y]]});return true;}
  setTool(tool){if(this.inputSuspended||!['brush','eraser','picker','fill','lasso'].includes(tool))return false;this.finishActive(false);this.tool=tool;this.notify();return true;}
- setSize(value){if(this.inputSuspended)return;this.size=Math.max(.2,Math.min(300,Math.round(value*10)/10));this.notify();}
+ setSize(value){if(this.inputSuspended)return;const v=window.GLTSizePolicy.effective(value,this.sizeScale);if(v===null)return;this.size=v;this.notify();}
  setColor(value){if(this.inputSuspended||!/^#[0-9a-f]{6}$/i.test(value))return;this.color=value;this.notify();}
  setOpacity(value){if(this.inputSuspended)return;const n=Number(value);if(!Number.isFinite(n))return;this.opacity=Math.max(0,Math.min(1,n));this.notify();}
  pos(e){const p=this.viewport?this.viewport.toCanvas(e.clientX,e.clientY):{x:e.offsetX,y:e.offsetY};return {x:Math.max(0,Math.min(this.canvas.width-1,p.x)),y:Math.max(0,Math.min(this.canvas.height-1,p.y))};}

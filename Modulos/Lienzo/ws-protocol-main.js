@@ -260,7 +260,8 @@
  const xf=()=>{const s=Math.min(GAME.w/space.w,GAME.h/space.h);return {s,ox:(GAME.w-space.w*s)/2,oy:(GAME.h-space.h*s)/2};};
  const toGameX=x=>{const t=xf();return t.ox+x*t.s;},toGameY=y=>{const t=xf();return t.oy+y*t.s;};
  const toLocalX=x=>{const t=xf();return (x-t.ox)/t.s;},toLocalY=y=>{const t=xf();return (y-t.oy)/t.s;};
- const sizeToGame=v=>Math.round(v*xf().s*10)/10;
+ // Grosor en la trama: siempre entero entre 1 y 200 (GLTSizePolicy, misma regla que el pintor). Referencia guardada al arrancar.
+ const SIZE_POLICY=window.GLTSizePolicy,sizeToGame=v=>SIZE_POLICY.wire(v*xf().s);
  const pointToGame=p=>[Math.round(toGameX(p[0])),Math.round(toGameY(p[1]))];
  function validPoint(p){return Array.isArray(p)&&p.length===2&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&p[0]>=0&&p[0]<=space.w&&p[1]>=0&&p[1]<=space.h;}
  function clamp(n,lo,hi){return Math.max(lo,Math.min(hi,n));}
@@ -401,7 +402,7 @@
   // Formas nativas: [tool,id,[color,grosor,alpha],x1,y1,x2,y2] en un único d:1 al soltar, como el cliente de Gartic.
  if(op.kind==='shape'){if(![3,4,5,6,7].includes(op.tool)||!Array.isArray(op.points)||op.points.length!==2||!op.points.every(validPoint))return false;
   const col=/^#[0-9a-f]{6}$/i.test(op.color)?op.color.toUpperCase():'#000000',alpha=clamp(Math.round((Number.isFinite(Number(op.opacity))?Number(op.opacity):1)*10),1,10);
-  const [a,b]=op.points.map(pointToGame);return pacedEmit(1,[op.tool,nextId++,[col,clamp(sizeToGame(Number(op.size)||6),.2,200),alpha],a[0],a[1],b[0],b[1]],{actionId:op.actionId});}
+  const [a,b]=op.points.map(pointToGame);return pacedEmit(1,[op.tool,nextId++,[col,sizeToGame(Number(op.size)||6),alpha],a[0],a[1],b[0],b[1]],{actionId:op.actionId});}
  if(op.kind==='lasso')return connectedFill(op.points,op.color,op.opacity,false,{actionId:op.actionId});
   if(op.kind==='fill')return connectedFill(op.runs,op.color,op.opacity,true,{actionId:op.actionId});
   if(op.kind==='start'){
@@ -409,7 +410,7 @@
    const id=nextId++;const tool=op.tool==='brush'?1:2;const start=experiment==='drawbot-live'?pointToGame(op.point):op.point;
    const normalizedColor=/^#[0-9a-f]{6}$/i.test(op.color)?op.color.toUpperCase():'#000000';
    const normalizedOpacity=Number.isFinite(Number(op.opacity))?clamp(Number(op.opacity),0,1):1;
-   const config=tool===1?[normalizedColor,clamp(sizeToGame(Number(op.size)||6),.2,200),clamp(Math.round(normalizedOpacity*10),1,10)]:clamp(sizeToGame(Number(op.size)||6),.2,200);
+   const config=tool===1?[normalizedColor,sizeToGame(Number(op.size)||6),clamp(Math.round(normalizedOpacity*10),1,10)]:sizeToGame(Number(op.size)||6);
    const data=[tool,id,config,start[0],start[1]];live.set(op.strokeId,{id,tool,config,x:start[0],y:start[1],data,lastFlush:Date.now(),sourceX:op.point[0],sourceY:op.point[1]});
    return experiment==='drawbot-live'?pacedEmit(1,data,{sourceStrokeId:op.sourceStrokeId}):experiment==='end-only'?true:emit(1,data);
   }

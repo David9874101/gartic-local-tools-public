@@ -27,6 +27,7 @@
       ],
       "js": [
         "Modulos/Lienzo/snapshot.js",
+        "Modulos/Lienzo/size-policy.js",
         "Modulos/Lienzo/ws-protocol-main.js"
       ],
       "run_at": "document_start",
@@ -50,6 +51,7 @@
         "Modulos/Lienzo/zoomer.js",
         "Modulos/Lienzo/native-dom.js",
         "Modulos/Lienzo/tools.js",
+        "Modulos/Lienzo/size-policy.js",
         "Modulos/Lienzo/painter.js",
         "Modulos/Lienzo/protocol-adapter.js",
         "Modulos/Lienzo/compositor.js",

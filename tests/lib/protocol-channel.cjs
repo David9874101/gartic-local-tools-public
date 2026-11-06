@@ -9,7 +9,7 @@ function loadProtocolMain(context) {
   const document = new EventTarget(); document.createElement = () => new EventTarget();
   Object.assign(context, { document, EventTarget, Event, CustomEvent, MouseEvent, Reflect, setTimeout, clearTimeout });
   if (!vm.isContext(context)) vm.createContext(context);
-  for (const f of ['protocol-contract.js', 'protocol-channel.js', 'ws-protocol-main.js']) vm.runInContext(fs.readFileSync(path.join(LIENZO, f), 'utf8'), context);
+  for (const f of ['protocol-contract.js', 'protocol-channel.js', 'size-policy.js', 'ws-protocol-main.js']) vm.runInContext(fs.readFileSync(path.join(LIENZO, f), 'utf8'), context);
   const ch = context.window.GLTProtocolChannel; if (!ch?.paired) throw new Error('el canal del protocolo no se emparejó');
   let n = 0;
   const request = op => { let ok = null; const id = 'test-' + (++n); const off = ch.on('result', r => { if (r.requestId === id) ok = r.ok; }); ch.command({ ...op, requestId: id }); off(); return ok; };

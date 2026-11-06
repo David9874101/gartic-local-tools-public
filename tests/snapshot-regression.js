@@ -15,7 +15,7 @@ class PMouseEvent extends globalThis.Event{constructor(t,o={}){super(t,o);this._
 function protocolWorld(){const writes=[];class WS extends EventTarget{constructor(u){super();this.url=u;this.readyState=1;}send(raw){if(this.fail||this.failAfter!=null&&writes.length>=this.failAfter)throw Error('simulated failure');writes.push(raw);}}
  const document=new EventTarget();document.createElement=()=>new EventTarget();
  const ctx={window:{WebSocket:WS},location:{pathname:'/draw',search:''},document,EventTarget,Event:globalThis.Event,CustomEvent:globalThis.CustomEvent,MouseEvent:PMouseEvent,Reflect,setTimeout:(f)=>setTimeout(f,0),clearTimeout,Date,Math,JSON,Promise,Uint8Array,Map,WeakSet,Set,Array,Number,String,Object,console};
- vm.createContext(ctx);for(const f of ['protocol-contract.js','protocol-channel.js','snapshot.js','ws-protocol-main.js','protocol-adapter.js'])vm.runInContext(fs.readFileSync(path.join(root,'Modulos/Lienzo',f),'utf8'),ctx);
+ vm.createContext(ctx);for(const f of ['protocol-contract.js','protocol-channel.js','snapshot.js','size-policy.js','ws-protocol-main.js','protocol-adapter.js'])vm.runInContext(fs.readFileSync(path.join(root,'Modulos/Lienzo',f),'utf8'),ctx);
  return {P:ctx.window.GLTStrokeProtocol,WebSocket:ctx.window.WebSocket,writes};}
 function canvas(){const c=createCanvas(800,480);c.style={};c.getBoundingClientRect=()=>({left:0,top:0,x:0,y:0,width:800,height:480,right:800,bottom:480});c.handlers={};c.addEventListener=(n,f)=>c.handlers[n]=f;c.hasPointerCapture=()=>false;c.setPointerCapture=()=>{};return c;}
 function painter(e){e.load('painter.js');const p=new e.window.GLTPainter(canvas());p.preview=canvas();return p;}

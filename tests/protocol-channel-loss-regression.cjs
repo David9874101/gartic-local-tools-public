@@ -32,7 +32,7 @@ class MouseEvent extends Event { constructor(t, o = {}) { super(t, o); this._r =
     const document = new EventTarget(); document.createElement = () => { const el = new EventTarget(); el.addEventListener('glt-protocol:to-main', e => { channel = el; if (e.detail?.data?.kind === 'move') lastMove = e.detail; }); return el; };
     const ctx = { window: { WebSocket: WS }, location: { pathname: '/draw', search: '' }, document, EventTarget, Event, CustomEvent, MouseEvent, Reflect, setTimeout, clearTimeout, Date, Math, JSON, Promise, Uint8Array, Map, WeakSet, Set, Array, Number, String, Object, console };
     vm.createContext(ctx);
-    for (const f of ['protocol-contract.js', 'protocol-channel.js', 'ws-protocol-main.js']) vm.runInContext(fs.readFileSync(path.join(L, f), 'utf8'), ctx);
+    for (const f of ['protocol-contract.js', 'protocol-channel.js', 'size-policy.js', 'ws-protocol-main.js']) vm.runInContext(fs.readFileSync(path.join(L, f), 'utf8'), ctx);
     const ch = ctx.window.GLTProtocolChannel; assert(ch.paired, 'canal emparejado');
     let leaked = null; document.addEventListener('glt-protocol:offer', e => { leaked = e.relatedTarget; });
     document.dispatchEvent(new CustomEvent('glt-protocol:hello')); assert.strictEqual(leaked, null, 'un hello tardío no reabre el intercambio');

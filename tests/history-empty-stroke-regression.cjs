@@ -9,7 +9,7 @@ function env(){const pixels=new Uint8ClampedArray(W*H*4).fill(255);
   putImageData(im,x,y){for(let j=0;j<im.height;j++)for(let i=0;i<im.width*4;i++)pixels[(j+y)*W*4+x*4+i]=im.data[j*im.width*4+i];}};
  const canvas={width:W,height:H,getContext:()=>ctx,addEventListener(){},hasPointerCapture:()=>false};
  const window={};const sandbox={window,ImageData,AbortController,JSON,document:{addEventListener(){}},console};sandbox.globalThis=sandbox;vm.createContext(sandbox);
- for(const f of ['document.js','painter.js'])vm.runInContext(fs.readFileSync(path.join(root,'Modulos/Lienzo',f),'utf8'),sandbox);
+ for(const f of ['size-policy.js','document.js','painter.js'])vm.runInContext(fs.readFileSync(path.join(root,'Modulos/Lienzo',f),'utf8'),sandbox);
  window.addEventListener=()=>{};
  const ledger=window.GLTDocument.create(),wire=[];let seq=0,sid=0;const rec=o=>ledger.observe({...o,sequence:++seq});
  window.GLTCanvasProxy={beginStroke:o=>{const id=++sid;rec({type:'stroke:start',strokeId:id,point:[0,0],...o});return id;},moveStroke(){},endStroke:(id,c)=>rec({type:c?'stroke:cancel':'stroke:end',strokeId:id}),stagePixelChange:c=>ledger.stagePixelChange(c),

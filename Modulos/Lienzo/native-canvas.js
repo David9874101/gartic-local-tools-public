@@ -10,7 +10,9 @@
  // Máximo 200: el tope que GLT ya aplicaba al enviar (ws-protocol-main.js, clamp .2–200); el renderizador de Gartic no
  // limita el grosor (lineWidth = grosor × densidad). El borrador usa el doble, como en Gartic, con el mismo tope de 200:
  // así lo que se dibuja en local es siempre lo que se envía. Por encima de 36 (el máximo nativo) falta validarlo en Gartic real.
- const SIZES=[1,1.5,2,2.5,3,4,5,6,7,8,10,12,14,16,18,20,24,28,32,36,42,48,56,64,72,80,96,112,128,144,160,180,200],SIZE_MIN=1,SIZE_MAX=200,WIRE_MAX=200;
+ // Escala fina: solo grosores enteros (GLTSizePolicy). Gartic descarta en silencio los trazos con grosor no entero; la escala
+ // anterior incluía 1,5 y 2,5 px y esos trazos se perdían en el álbum (partida real 2026-11-05).
+ const SP=window.GLTSizePolicy,SIZES=[1,2,3,4,5,6,7,8,10,12,14,16,18,20,24,28,32,36,42,48,56,64,72,80,96,112,128,144,160,180,200],SIZE_MIN=SP.MIN,SIZE_MAX=SP.MAX,WIRE_MAX=SP.MAX;
  const GAME_SIZES=['1516x848','848x848','1272x848'];
  const ICONS={pen:'brush',ers:'eraser',fil:'fill',dropper:'picker',lin:3,reb:4,ellb:5,rec:6,ell:7};
  // Herramientas nativas sin equivalente GLT, con el aviso que se muestra al elegirlas. Notas (modo animación, herramienta 10): Gartic
@@ -315,7 +317,7 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
   // que el botón nativo marcado no es el grosor activo. Pulsar de verdad un grosor nativo vuelve a dejar mandar a Gartic.
   function setFineSize(v,apply=true){const d=document.documentElement.dataset;
    if(v===null){sync.size=null;delete d.gltCustomSize;}
-   else{v=Math.max(SIZE_MIN,Math.min(SIZE_MAX,Math.round(Number(v)*10)/10));if(!Number.isFinite(v))return null;sync.size=v;
+   else{v=SP.wire(v);if(v===null)return null;sync.size=v;
     const k=THICKNESS.indexOf(v),el=k>=0?[...document.querySelectorAll('.thickness')].filter(e=>!own(e))[k]:null;
     if(el){delete d.gltCustomSize;if(!el.classList.contains('sel'))el.click();}else d.gltCustomSize=String(v);}
    if(apply)applySync();return sync.size;}

@@ -33,7 +33,8 @@ const abs = v => { let x = v[3], y = v[4]; const p = [[x, y]]; for (let i = 5; i
   const s = status.space.scale;
   assert.ok(Math.abs(s - 848 / 480) < 1e-9, 'escala uniforme = min(1516/800, 848/480)');
   assert.ok(Math.abs(w - 200 * s) <= 1, `lado ${w} ≠ 200·${s.toFixed(3)}`);
-  assert.strictEqual(last[2][1], Math.round(10 * s * 10) / 10, 'el grosor se escala igual que las coordenadas');
+  // El grosor se escala igual que las coordenadas y llega entero (GLTSizePolicy): Gartic descarta los grosores no enteros.
+  assert.strictEqual(last[2][1], Math.round(10 * s), 'el grosor se escala igual que las coordenadas y se envía entero');
   // Centro local (400,240) → centro del canvas de juego (758,424).
   assert.deepStrictEqual([Math.round((Math.max(...xs) + Math.min(...xs)) / 2), Math.round((Math.max(...ys) + Math.min(...ys)) / 2)], [758, 424]);
   // Espacio configurable para el lienzo integrado: con 1516×848 la proyección es la identidad.

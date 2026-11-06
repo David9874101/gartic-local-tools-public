@@ -7,7 +7,7 @@ function env(){const log=[];
   stroke(){log.push({color:this.strokeStyle,width:this.lineWidth,alpha:this.globalAlpha});},fill(){log.push({color:this.fillStyle,alpha:this.globalAlpha,fill:true});},drawImage(){},putImageData(){},getImageData(x,y,w,h){const o=new ImageData(w,h);o.data[0]=this.n=(this.n||0)+1;return o;}});
  const ctx=mk(),on={},canvas={width:4,height:4,getContext:()=>ctx,addEventListener(t,f){const g=on[t];on[t]=g?(e=>{g(e);f(e);}):f;},hasPointerCapture:()=>false,setPointerCapture(){},releasePointerCapture(){},getBoundingClientRect:()=>({left:0,top:0,width:4,height:4})};
  const window={addEventListener(){}},sb={window,ImageData,AbortController,document:{addEventListener(){}},console};vm.createContext(sb);
- vm.runInContext(fs.readFileSync(path.join(__dirname,'../Modulos/Lienzo/painter.js'),'utf8'),sb);
+ vm.runInContext((fs.readFileSync(path.join(__dirname,'../Modulos/Lienzo/size-policy.js'),'utf8')+'\n;'+fs.readFileSync(path.join(__dirname,'../Modulos/Lienzo/painter.js'),'utf8')),sb);
  const wire=[];window.GLTCanvasProxy={beginStroke:o=>{wire.push(o);return wire.length;},moveStroke(){},endStroke(){},stagePixelChange(){},record(o){wire.push(o);}};
  const p=new window.GLTPainter(canvas);p.setColor('#111111');p.setSize(10);p.setOpacity(.5);return {p,log,wire,on};}
 const ev=(x,y)=>({pointerId:1,pointerType:'mouse',button:0,isPrimary:true,offsetX:x,offsetY:y,clientX:x,clientY:y,preventDefault(){}});
