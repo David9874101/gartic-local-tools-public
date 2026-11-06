@@ -79,7 +79,7 @@
   });publish();return true;
  }
 
- function status(){checkRoute();ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,roundSource,roundsEnded,staleRouteIgnored,route:lastRoute,ready:{...readyState,queued},scheduler:{...sched,...schedStats,queued,pendingEstimateMs:queued*sched.spacingMs},resync:{...resync,intended:intended.size},openSockets:[...sockets].filter(s=>s.readyState===1).length,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills,capas:{...capasStats,refs:capasRefs.size,ultimoRechazo:capasUltimoRechazo}};}
+ function status(){checkRoute();ensureRoundContext();return {space:{...space,scale:xf().s,game:{...GAME}},serverTurn,urlTurn:urlTurn(),roundContext:!!observed&&selected?.readyState===1,roundSource,roundsEnded,staleRouteIgnored,route:lastRoute,ready:{...readyState,queued},scheduler:{...sched,...schedStats,queued,pendingEstimateMs:queued*sched.spacingMs},resync:{...resync,intended:intended.size},openSockets:[...sockets].filter(s=>s.readyState===1).length,inferred:!!observed?.inferred,nativeHistory:historyAudit,snapshotTransfer,queued,confirmedSocketWrites,reverseCount,reverseSamples,observed:!!observed,enabled,turn:observed?.turn??null,strokeId:nextId,observedTool:observed?.sampleTool??null,sent,captured,lastError,experiment,samples,attempts,invalidFrames,socketOpen:selected?.readyState===1,lasso:lassoStats,nativeFillCapture:fillCapture,bootstrap,tool8Audit,connectedFill:fillStats,strokeIntegrity,cancelledPending,rejectedGiantFills,capas:{...capasStats,refs:capasRefs.size,ultimoRechazo:capasUltimoRechazo},reloj:{...turnClock}};}
  function publish(){toIso('status',status());}
  // Deshacer nativo ({t,d:2,v:id}, v entero): parseFrame lo descarta, pero el registro del turno debe retirar ese elemento.
  function nativeUndo(raw){if(typeof raw!=='string')return null;const at=raw.indexOf('[');if(at<1||at>24||!raw.includes('"d":2'))return null;
@@ -188,10 +188,19 @@
  if(typeof setInterval==='function')setInterval(checkRoute,250);
  function changeTurn(turn){if(observed&&observed.turn!==turn){readyState.value=false;readyState.turn=null;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();clearTurnLog();droppedGroups.clear();pendingResync=null;awaitingResync=null;Object.assign(resync,{state:'idle',missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null});nextId=100000+Math.floor(Math.random()*100000);}}
  const findTurn=(o,d)=>{if(!o||typeof o!=='object'||d>3)return undefined;if(Number.isInteger(o.turnNum))return o.turnNum;for(const v of Object.values(o)){const r=findTurn(v,d+1);if(r!==undefined)return r;}return undefined;};
+ // Reloj del turno (solo lectura, experimental, capas): Gartic cuenta el turno en el cliente desde que recibe su estado; aquí se anota
+ // ese mismo instante (performance.now, mismo origen que el mundo aislado). Si algún estado trae configs.speed o elapsedTime junto a
+ // turnNum (al entrar o reconectar, según el bundle; SIN VERIFICAR en tramas reales) se anotan también. No decide nada: quien lo usa
+ // clasifica el tiempo como estimado o desconocido. No cambia el flujo.
+ const turnClock={turno:null,inicio:null,origen:null,speed:null,speedVisto:null};
+ const findKey=(o,k,d)=>{if(!o||typeof o!=='object'||d>4)return undefined;if(Object.prototype.hasOwnProperty.call(o,k))return o;for(const v of Object.values(o)){const r=findKey(v,k,d+1);if(r!==undefined)return r;}return undefined;};
+ function noteClock(data,turn){try{const now=performance.now(),cf=findKey(data,'configs',0)?.configs;if(Number.isInteger(cf?.speed)){turnClock.speed=cf.speed;turnClock.speedVisto=now;}
+  const el=findKey(data,'elapsedTime',0);if(el&&Number.isInteger(el.turnNum)&&el.turnNum===turn&&Number.isFinite(el.elapsedTime)&&el.elapsedTime>=0&&el.elapsedTime<1e7){turnClock.turno=turn;turnClock.inicio=now-el.elapsedTime;turnClock.origen='servidor';return;}
+  if(turnClock.turno!==turn){turnClock.turno=turn;turnClock.inicio=now;turnClock.origen='evento';}}catch{}}
  function learnServerState(ws,raw){if(typeof raw!=='string'||!/^4[25]/.test(raw))return;gameSocket=ws;
   if(raw.startsWith('42[2,'+READY_CODE+',')){try{const d=JSON.parse(raw.slice(2))[2];readyState.lastAck={at:Date.now(),ready:d&&typeof d==='object'?d.ready??null:d};publish();}catch{}}
   const at=raw.indexOf('[');if(at<2||at>24||!raw.includes('"turnNum"'))return;let data;try{data=JSON.parse(raw.slice(at));}catch{return;}if(!Array.isArray(data)||data[0]!==2)return;
-  const turn=findTurn(data,0);if(!Number.isInteger(turn))return;serverTurn=turn;
+  const turn=findTurn(data,0);if(!Number.isInteger(turn))return;serverTurn=turn;noteClock(data,turn);
   if(!observed){selected=ws;roundSource='servidor';observed={prefix:'42',packet:[2,7,{}],turn,sampleTool:null,inferred:true};if(intended.size&&turn===intendedTurn){awaitingResync=ws;resyncLog('socket nuevo tras cierre, mismo turno '+turn+'; '+intended.size+' trazos GLT en el registro');}else if(intended.size){intended.clear();}}
   else if(observed.turn!==turn){changeTurn(turn);observed={...observed,turn};if(observed.inferred)selected=ws;}
   else if(ws!==selected&&selected?.readyState!==1)switchSocket(ws);
