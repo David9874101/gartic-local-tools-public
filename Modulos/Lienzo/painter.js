@@ -2,9 +2,11 @@
 (()=>{'use strict';
 class Painter {
  // opts.localOnly: no informa al proxy (nada se transmite ni entra en el historial remoto); opts.transparent: lienzo
- // transparente (capa de boceto) en el que el borrador borra de verdad.
+ // transparente (capa de boceto) en el que el borrador borra de verdad. opts.sink (solo con localOnly; experimental, capas): recibe
+ // las mismas llamadas que el proxy (beginStroke, moveStroke, endStroke, record, stagePixelChange) para capturar en local; no
+ // transmite nada. Sin sink, un pintor local no informa a nadie (como la capa de boceto).
  constructor(canvas,opts={}){
-  this.localOnly=!!opts.localOnly;this.transparent=!!opts.transparent;
+  this.localOnly=!!opts.localOnly;this.transparent=!!opts.transparent;this.sink=this.localOnly&&opts.sink&&typeof opts.sink==='object'?opts.sink:null;
   this.canvas=canvas;this.viewport=null;this.ctx=canvas.getContext('2d',{alpha:this.transparent,willReadFrequently:true});
   this.tool='brush';this.size=6;this.sizeScale=1;this.opacity=1;this.color='#171717';this.active=null;this.prev=null;
   this.revision=0;this.undoStack=[];this.redoStack=[];this.pendingBefore=null;this.onChange=null;this.lassoPoints=null;this.preview=null;this.strokeOpacity=1;this.recordedPath=null;this.liveStrokeId=null;this.locked=null;
@@ -15,7 +17,7 @@ class Painter {
  // Los cambios durante el trazo actualizan los controles y valen para el siguiente.
  lock(){this.locked={tool:this.tool,color:this.color,size:this.size,opacity:this.opacity};}
  get use(){return this.locked||this;}
- px(){return this.localOnly?null:window.GLTCanvasProxy;}
+ px(){return this.localOnly?this.sink:window.GLTCanvasProxy;}
  // Guarda únicamente los píxeles que cambiaron en cada operación. No se descartan pasos antiguos.
  snapshot(){return this.ctx.getImageData(0,0,this.canvas.width,this.canvas.height);}
  beginChange(){if(this.pendingBefore===null)this.pendingBefore=this.snapshot();}
