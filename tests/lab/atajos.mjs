@@ -97,20 +97,32 @@ try{
  r=await cap('colorPopup','KeyQ','q',81);
  check('reasignación explícita: segunda pulsación idéntica mueve el atajo y deja la otra acción sin atajo',r.b.colorPopup==='KeyQ'&&r.b.rotateLeft===''&&/Sin atajo ahora: Girar 15° a la izquierda/.test(r.st),{estado:r.st,colorPopup:r.b.colorPopup,rotateLeft:r.b.rotateLeft});
  r=await cap('eraser','KeyB','b',66);
- check('letra nativa y duplicado a la vez: se rechaza y nombra ambos motivos',r.b.eraser==='KeyE'&&/lápiz/.test(r.st)&&/«Lápiz»/.test(r.st),{estado:r.st});
- const dflt=await conflictRow('lasso');check('predeterminado L del lazo: la fila muestra que Gartic usa L (línea) con el lienzo nativo',dflt.conflicto&&/forma/.test(dflt.nota),dflt);
+ check('duplicado con una letra que también es de Gartic: solo cuenta el duplicado (las teclas nativas están desactivadas)',r.b.eraser==='KeyE'&&/«Lápiz»/.test(r.st)&&!/Gartic/.test(r.st),{estado:r.st});
+ const dflt=await conflictRow('lasso');check('predeterminado L del lazo: sin conflicto (Gartic ya no usa L con los atajos activos)',!dflt.conflicto,dflt);
  await resetAll();
  // 2) Modificadores: Ctrl+Alt+K distinto de K; se ejecuta solo con la combinación completa.
  r=await cap('zoomIn','KeyK','k',75,['Ctrl','Alt']);let p0=await ST();await onCanvas('KeyK','k',75);let p1=await ST();await onCanvas('KeyK','k',75,['Ctrl','Alt']);let p2=await ST();
  check('modificadores: Ctrl+Alt+K se guarda y solo la combinación completa acerca',r.b.zoomIn==='Ctrl+Alt+KeyK'&&p1.zoom===p0.zoom&&p2.zoom>p1.zoom,{guardado:r.b.zoomIn,zoom:[p0.zoom,p1.zoom,p2.zoom]});
- // 3) Reservas de GLT para Gartic (Z, Shift+Z, distribución española) y letras nativas.
- r=await cap('eraser','KeyZ','z',90);check('Z reservada (deshacer de Gartic): se rechaza para otra acción',r.b.eraser==='KeyE'&&/deshacer/.test(r.st),{estado:r.st});
- r=await cap('eraser','KeyZ','Z',90,['Shift']);check('Shift+Z también reservada (GLT la trata como Z, igual que Gartic)',r.b.eraser==='KeyE'&&/deshacer/.test(r.st),{estado:r.st});
- r=await cap('undo','KeyZ','z',90);check('Z para «Deshacer» sí se admite (misma acción)',r.b.undo==='KeyZ',{undo:r.b.undo,estado:r.st});await cap('undo','KeyZ','z',90,['Ctrl']);
- r=await cap('larger','BracketRight','+',187);check('teclado español: la tecla «]» es «+» (keyCode 187, acercar de Gartic) y se rechaza para «Aumentar grosor»',r.b.larger==='BracketRight'&&/acercar/.test(r.st)&&!/→/.test(r.st.split(':')[0]||''),{estado:r.st});
- r=await cap('larger','BracketRight',']',221);check('distribución estadounidense: «]» (keyCode 221) se admite para «Aumentar grosor»',r.b.larger==='BracketRight'&&/Aumentar grosor →/.test(r.st),{estado:r.st});
- r=await cap('rotateLeft','KeyL','l',76);check('letra nativa de Gartic (L = línea) se rechaza para otra acción',r.b.rotateLeft==='KeyQ'&&/forma/.test(r.st),{estado:r.st});
- r=await cap('shapeLine','KeyL','l',76);const r3=await cap('shapeLine','KeyL','l',76);check('L para «Línea» (misma herramienta nativa): no reservada; como ya es el lazo, pide confirmación y la segunda pulsación la mueve',/Lazo/.test(r.st)&&r.b.shapeLine===''&&r3.b.shapeLine==='KeyL'&&r3.b.lasso==='',{primera:r.st,segunda:r3.st});
+ // 3) Z X + − 0 son atajos configurables (predeterminados) y las letras de Gartic ya no compiten.
+ r=await cap('eraser','KeyZ','z',90);check('Z es el predeterminado de «Deshacer (alternativo)»: para otra acción es un duplicado que pide confirmación',r.b.eraser==='KeyE'&&r.b.undoAlt==='KeyZ'&&/Deshacer \(alternativo\)/.test(r.st),{estado:r.st});
+ r=await cap('larger','BracketRight','+',187);check('teclado español: «]» (que imprime «+») ya no choca con el zoom de Gartic y se admite para «Aumentar grosor»',r.b.larger==='BracketRight'&&/Aumentar grosor →/.test(r.st),{estado:r.st});
+ r=await cap('larger','BracketRight',']',221);check('distribución estadounidense: «]» se admite para «Aumentar grosor»',r.b.larger==='BracketRight'&&/Aumentar grosor →/.test(r.st),{estado:r.st});
+ r=await cap('rotateLeft','KeyL','l',76);check('L para otra acción: solo es duplicado del lazo (no reservada por Gartic)',r.b.rotateLeft==='KeyQ'&&/Lazo/.test(r.st)&&!/Gartic/.test(r.st),{estado:r.st});
+ r=await cap('shapeLine','KeyL','l',76);const r3=await cap('shapeLine','KeyL','l',76);check('L para «Línea»: como ya es el lazo, pide confirmación y la segunda pulsación la mueve',/Lazo/.test(r.st)&&r.b.shapeLine===''&&r3.b.shapeLine==='KeyL'&&r3.b.lasso==='',{primera:r.st,segunda:r3.st});
+ await resetAll();await cap('zoomIn','KeyK','k',75,['Ctrl','Alt']);
+ // 3b) Teclas nativas desactivadas: un registrador en el mundo de la página (como Gartic, en document) no las recibe.
+ await I("(()=>{const p=document.querySelector('#glt-root #glt-panel');if(p)p.hidden=true;return true})()");
+ await page.main("window.__gk=[];document.addEventListener('keydown',e=>window.__gk.push(e.code));true");
+ const gk=()=>page.main('window.__gk.splice(0)');
+ await onCanvas('Digit7','7',55);await onCanvas('KeyH','h',72);await onCanvas('Comma',',',188);await onCanvas('KeyG','g',71);const recibidas=await gk();
+ check('atajos activos: Gartic no recibe sus teclas (7, H, coma, G)',recibidas.length===0,{recibidas});
+ G=await center();const l0=await ST();await onCanvas('KeyL','l',76);const l1=await ST();await onCanvas('KeyR','r',82);const l2=await ST();await gk();
+ check('L elige el lazo y R gira 15° con el lienzo nativo (antes cedían a Gartic)',l1.tool==='lasso'&&l2.rot===(l0.rot+15)%360,{herramienta:l1.tool,giro:[l0.rot,l2.rot]});
+ await onCanvas('Digit0','0',48);await onCanvas('KeyB','b',66);G=await center();await gltLine(250);const u5=(await ST()).undo;await onCanvas('KeyZ','z',90);const u6=(await ST()).undo,zk=await gk();
+ check('Z (deshacer alternativo, configurable) deshace en GLT y no llega a Gartic',u6===u5-1&&!zk.includes('KeyZ'),{deshacer:[u5,u6],recibidas:zk});
+ const box="[...document.querySelectorAll('.glt-canvas-shortcuts-addon input[type=checkbox]')][0]";
+ await I(`${box}.click();true`);await sleep(200);await onCanvas('Digit7','7',55);const natK=await gk();await gltLine(400);const y0=(await ST()).undo;await onCanvas('KeyZ','z',90);const y1=(await ST()).undo,nz=await gk();await I(`${box}.click();true`);await sleep(200);
+ check('atajos desactivados: vuelven las teclas de Gartic (7 llega) y Z sigue deshaciendo en GLT sin llegar a Gartic',natK.includes('Digit7')&&y1===y0-1&&!nz.includes('KeyZ'),{recibidas:natK,deshacer:[y0,y1],z:nz});
  // 4) Core, Visor y navegador.
  r=await cap('grid','KeyG','G',71,['Alt','Shift']);check('Alt+Shift+G (Core) se rechaza',r.b.grid===''&&/Core/.test(r.st),{estado:r.st});
  r=await cap('grid','KeyP','p',80);check('P (abrir el Visor en cualquier momento) se rechaza',r.b.grid===''&&/Visor/.test(r.st),{estado:r.st});
@@ -143,6 +155,9 @@ try{
  check('configuración antigua: «Control+K» y «Ctrl+K» se normalizan a lo mismo, se conservan y se marcan en conflicto',old.smaller==='Ctrl+KeyK'&&old.larger==='Ctrl+KeyK'&&cs.conflicto&&cl.conflicto&&/Aumentar grosor/.test(cs.nota),{smaller:old.smaller,larger:old.larger,nota:cs.nota});
  const g0=(await ST()).size;await onCanvas('KeyK','k',75,['Ctrl']);const g1=(await ST()).size,amb=await status();
  check('atajo ambiguo: no ejecuta ninguna de las dos acciones y lo explica',g1===g0&&/ambiguo/.test(amb),{grosor:[g0,g1],estado:amb});
+ // Migración: una configuración de una versión anterior con Z en otra acción conserva su Z y la acción nueva no la duplica.
+ await I("new Promise(r=>chrome.storage.local.set({gltCanvasHotkeys:{eraser:'KeyZ',brush:'KeyB'}},r))");await reloadAndDraw();const mig=await binds(),mr=await conflictRow('eraser');
+ check('migración: Z guardada en «Borrador» se conserva y «Deshacer (alternativo)» queda sin asignar (sin duplicado)',mig.eraser==='KeyZ'&&mig.undoAlt===''&&mig.redoAlt==='KeyX'&&!mr.conflicto,{eraser:mig.eraser,undoAlt:mig.undoAlt,redoAlt:mig.redoAlt});
  await resetAll();
  // 9) Herramienta no disponible en el modo «fillBlock»: el atajo no la elige.
  await cap('shapeRectFill','KeyU','U',85,['Shift']);
