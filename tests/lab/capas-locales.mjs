@@ -36,7 +36,9 @@ try{
  const proyecto=()=>I('window.GLTCapas.proyecto');
  const capasDom=()=>I("({ventanas:document.querySelectorAll('#glt-capas').length,lienzos:document.querySelectorAll('canvas.glt-capas-lienzo').length,preview:document.querySelectorAll('.glt-capas-preview').length,estado:document.querySelector('#glt-capas .glt-capas-estado')?.textContent||null})");
  const boton=txt=>I(`(()=>{const b=[...document.querySelectorAll('#glt-capas button')].find(b=>b.textContent.trim()===${JSON.stringify(txt)}||b.title===${JSON.stringify(txt)});if(!b||b.disabled)return false;b.click();return true})()`);
- const botonFila=(i,title)=>I(`(()=>{const f=[...document.querySelectorAll('#glt-capas .glt-capas-fila')];const fila=f[${i}];/* filas en el DOM en el orden del documento (abajo → arriba); se muestran invertidas con CSS */const b=[...fila.querySelectorAll('button')].find(b=>b.title===${JSON.stringify(title)});if(!b||b.disabled)return false;b.click();return true})()`);
+ const botonFila=(i,title)=>I(`(()=>{const f=[...document.querySelectorAll('#glt-capas .glt-capas-fila')];const fila=f[${i}];/* filas en el DOM en el orden del documento (abajo → arriba); se muestran invertidas con CSS */if(!fila)return false;const t=${JSON.stringify(title)};
+  const b=[...fila.querySelectorAll('button')].find(b=>b.title===t);if(b){if(b.disabled)return false;b.click();return true;}
+  if(!fila.classList.contains('activa'))fila.click();if(t==='Activar')return true;const g=[...document.querySelectorAll('#glt-capas .glt-capas-barra button')].find(b=>b.title===t);if(!g||g.disabled)return false;g.click();return true})()`);
  const alfa=(i,x,y)=>I(`(()=>{const c=[...document.querySelectorAll('canvas.glt-capas-lienzo')].filter(c=>!c.classList.contains('glt-capas-preview'))[${i}];return c.getContext('2d').getImageData(${x},${y},1,1).data[3]})()`);
  const compuesto=()=>I(`(()=>{const cs=[...document.querySelectorAll('canvas.glt-capas-lienzo')].filter(c=>!c.classList.contains('glt-capas-preview')&&c.style.display!=='none').sort((a,b)=>a.style.zIndex-b.style.zIndex),o=document.createElement('canvas');o.width=cs[0].width;o.height=cs[0].height;const x=o.getContext('2d');for(const c of cs){x.globalAlpha=Number(c.style.opacity||1);x.drawImage(c,0,0);}const d=x.getImageData(0,0,o.width,o.height).data;let h=2166136261;for(let i=0;i<d.length;i+=7)h=Math.imul(h^d[i],16777619);return {h:h>>>0,pix:[...x.getImageData(400,300,1,1).data]}})()`);
  const listeners=async()=>{let n=0;for(const e of ['document','window']){const {result}=await page.cdp.send('Runtime.evaluate',{expression:e});const r=await page.cdp.send('DOMDebugger.getEventListeners',{objectId:result.objectId});n+=r.listeners.length;}return n;};
@@ -55,7 +57,7 @@ try{
  const d0=await capasDom();check('activación: ventana única, una capa y su vista previa',d0.ventanas===1&&d0.lienzos===2&&d0.preview===1,{...d0,via});
  // ── 1. Cero tramas al dibujar en capas ──
  f0=frames().length;await line([[200,300],[700,300]]);await line([[450,150],[450,500]]);
- await boton('+ Capa');await sleep(200);await I("window.__a.activePainter.setColor('#2040E0');window.__a.activePainter.setSize(40);true");await line([[300,300],[600,300]]);
+ await boton('Nueva capa');await sleep(200);await I("window.__a.activePainter.setColor('#2040E0');window.__a.activePainter.setSize(40);true");await line([[300,300],[600,300]]);
  let p=await proyecto();evid.tras1=p.documento.capas.map(c=>[c.nombre,c.historial.length]);
  // ── 5. Borrador aislado: borrar en la capa 2 sobre el cruce no toca la capa 1 ──
  const a1antes=await alfa(0,400,300),a2antes=await alfa(1,400,300);
@@ -87,7 +89,7 @@ try{
  const fp=frames().length;const pc=await perf("[...document.querySelectorAll('canvas.glt-capas-lienzo')].find(c=>c.style.pointerEvents==='auto')");
  check('12 rendimiento: pintor de capa frente al normal (600 movimientos)',pc.usPorMov<=2*evid.perfNormal.usPorMov+20&&frames().length===fp,{capa:pc,normal:evid.perfNormal});evid.perfCapa=pc;
  // ── 13. Temas personalizados (tokens de Core) ──
- const tema=await I("(()=>{const r=document.getElementById('glt-root');if(!r)return null;r.style.setProperty('--glt-bg','rgb(11, 22, 33)');r.style.setProperty('--glt-accent','rgb(201, 102, 3)');window.GLTCore.ui.syncTheme();const w=document.getElementById('glt-capas');const s=getComputedStyle(w),h=getComputedStyle(w.querySelector('.glt-core-window-head strong'));const out={bg:s.backgroundColor,acento:h.color};r.style.removeProperty('--glt-bg');r.style.removeProperty('--glt-accent');window.GLTCore.ui.syncTheme();return out})()");
+ const tema=await I("(()=>{const r=document.getElementById('glt-root');if(!r)return null;r.style.setProperty('--glt-bg','rgb(11, 22, 33)');r.style.setProperty('--glt-accent','rgb(201, 102, 3)');window.GLTCore.ui.syncTheme();const w=document.getElementById('glt-capas');const s=getComputedStyle(w),h=getComputedStyle(w.querySelector('.glt-v-titulo'));const out={bg:s.backgroundColor,acento:h.color};r.style.removeProperty('--glt-bg');r.style.removeProperty('--glt-accent');window.GLTCore.ui.syncTheme();return out})()");
  check('13 la ventana de capas hereda los tokens de tema de Core (también personalizados)',tema&&tema.bg==='rgb(11, 22, 33)'&&tema.acento==='rgb(201, 102, 3)',tema);
  // ── 14. Desactivar y reactivar Lienzo en el mismo turno: el borrador sigue y se reconstruye sin tramas ──
  const antesOff=await proyecto(),cAntes=await compuesto();f0=frames().length;await off();const domOff=await capasDom();await on();await until(async()=>(await capasDom()).lienzos>=3,6000);await sleep(400);

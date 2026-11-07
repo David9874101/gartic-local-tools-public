@@ -6,37 +6,51 @@
 // Seguridad: con las capas activadas hay tres estados y el paso a enviar es siempre explícito: LOCAL (capas montadas, nada se
 // envía), EN PAUSA (capas activadas pero el turno no está verificado o no es compatible: no se dibuja ni se envía, con aviso sobre el
 // lienzo) y NORMAL (el usuario eligió dibujar normal en ESTE turno: se envía). Nunca se pasa solo de capas a enviar.
-// Interfaz: sección en Core (details.glt-core-addon) para activarlo y una ventana de Core para el panel; solo tokens --glt-*.
+// Interfaz: sección en Core (details.glt-core-addon) para activarlo y una ventana del gestor central de Core (GLTCore.windows) para el
+// panel, que decide posición, compactación, minimización y colisiones; aquí solo se pinta su contenido. Solo tokens --glt-*.
 (()=>{'use strict';
  const NC=window.GLTNativeCanvas,N=window.GLTCapasNucleo;if(!NC?.registerFeature||!N)return;
  const AJUSTES='gltCapas',BORRADOR='gltCapas:borrador',REFS='gltCapas:refs',FORMATO=1,MAX_CAPAS=8,REF0=7000000,MAX_IMPORT=5*1024*1024;
  const store={get:k=>new Promise(r=>{try{chrome.storage.local.get(k,d=>r(d||{}));}catch{r({});}}),
   set:(o,cb)=>{try{chrome.storage.local.set(o,()=>{const e=chrome.runtime?.lastError;cb?.(e?String(e.message||e):null);});}catch(e){cb?.(String(e?.message||e));}}};
  const MAX_GUARDADO=4000000,normalTurnos=new Set();
- let ajustes={activo:false,pos:null};
+ let ajustes={activo:false},ventanaCapas=null;
  // Integridad del JSON exportado o guardado: FNV-1a de 64 bits sobre el contenido en forma CANÓNICA (claves ordenadas), porque
  // chrome.storage no conserva el orden de las claves de los objetos.
  const canon=v=>Array.isArray(v)?'['+v.map(canon).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}':JSON.stringify(v)??'null';
  const huella=s=>{let h=0xcbf29ce484222325n;for(let i=0;i<s.length;i++){h^=BigInt(s.charCodeAt(i));h=h*0x100000001b3n&0xffffffffffffffffn;}return h.toString(16).padStart(16,'0');};
  const T=(t,f)=>`var(--glt-${t},${f})`;
- const CSS=`.glt-capas-window{position:fixed;z-index:2147483600;width:250px;max-height:70vh;overflow:auto;border:2px solid ${T('edge','#9b83cc')};border-radius:12px;background:${T('bg','#352b60')};color:${T('text','#fff9ed')};font:12px/1.35 system-ui,sans-serif;box-shadow:0 10px 30px #0008}
- .glt-capas-window .glt-core-window-head{cursor:move;background:${T('bar','#513e7d')};color:${T('text','#fff9ed')};border-bottom:2px solid ${T('edge','#9b83cc')};padding:6px 8px}
- .glt-capas-window .glt-core-window-head strong{color:${T('accent','#f1b945')};font-size:12px}
- .glt-capas-window .glt-core-window-head button{background:${T('surface','#47376f')};color:${T('text','#fff9ed')};border-color:${T('edge','#9b83cc')}}
- .glt-capas-body{padding:7px 8px;display:flex;flex-direction:column;gap:6px}
- .glt-capas-aviso{font-size:11px;color:${T('muted','#e1d5f5')}}.glt-capas-estado{font-size:11px;padding:4px 6px;border-radius:7px;background:${T('surface','#47376f')}}
- .glt-capas-estado[data-nivel=ok]{border-left:4px solid ${T('ok','#3fb950')}}.glt-capas-estado[data-nivel=aviso]{border-left:4px solid ${T('accent','#f1b945')}}.glt-capas-estado[data-nivel=no]{border-left:4px solid ${T('danger','#e5534b')}}
- .glt-capas-lista{display:flex;flex-direction:column-reverse;gap:3px;margin:0;padding:0;list-style:none}
- .glt-capas-fila{display:flex;align-items:center;gap:3px;padding:3px;border:1px solid ${T('edge','#9b83cc')};border-radius:7px;background:${T('tile','#443664')}}
- .glt-capas-fila.activa{outline:2px solid ${T('accent','#f1b945')}}.glt-capas-fila.oculta .glt-capas-nombre{opacity:.5}
- .glt-capas-nombre{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
- .glt-capas-nombre input{width:100%;font:inherit;color:inherit;background:${T('canvas','#201a36')};border:1px solid ${T('edge','#9b83cc')};border-radius:4px}
- .glt-capas-window button{font:inherit;cursor:pointer;min-width:22px;padding:1px 5px;border-radius:6px;border:1px solid ${T('edge','#9b83cc')};background:${T('surface','#47376f')};color:${T('text','#fff9ed')}}
- .glt-capas-window button[aria-pressed=true]{background:${T('accent','#f1b945')};color:${T('accent-text','#2d2250')}}
- .glt-capas-window button:disabled{opacity:.45;cursor:default}.glt-capas-fila button.peligro{border-color:${T('danger','#e5534b')}}
- .glt-capas-acciones{display:flex;flex-wrap:wrap;gap:4px}
+ const CSS=`.glt-capas-p{display:flex;flex-direction:column;gap:7px;padding:8px}
+ .glt-capas-modo{display:flex;align-items:center;gap:7px;padding:5px 10px;border-radius:999px;border:1px solid ${T('edge','#9b83cc')};background:${T('surface','#47376f')};font-weight:700;font-size:11px;letter-spacing:.02em}
+ .glt-capas-modo>i{flex:none;width:9px;height:9px;border-radius:50%;background:${T('ok','#3fb950')}}.glt-capas-modo[data-modo=pausa]>i{background:${T('danger','#e5534b')}}.glt-capas-modo[data-modo=normal]>i{background:${T('accent','#f1b945')}}
+ .glt-capas-estado{font-size:11px;line-height:1.3;color:${T('muted','#e1d5f5')}}.glt-capas-estado[data-nivel=no]{color:${T('text','#fff9ed')}}
+ .glt-capas-aviso{font-size:11px;color:${T('muted','#e1d5f5')}}
+ .glt-capas-barra{display:flex;flex-wrap:wrap;gap:4px}
+ .glt-capas-p button{font:inherit;color:${T('text','#fff9ed')};cursor:pointer}
+ .glt-capas-ico{display:grid;place-items:center;width:30px;height:30px;padding:0;border-radius:10px;border:1px solid ${T('edge','#9b83cc')};background:${T('surface','#47376f')}}
+ .glt-capas-ico:disabled{opacity:.4;cursor:default}.glt-capas-ico[data-peligro]{border-color:${T('danger','#e5534b')}}.glt-capas-ico[data-confirma]{background:${T('danger','#e5534b')}}
+ .glt-capas-p svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+ .glt-capas-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column-reverse;gap:4px}
+ .glt-capas-fila{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:7px;padding:4px 5px 4px 4px;border-radius:12px;border:2px solid transparent;background:${T('tile','#443664')};cursor:pointer;touch-action:none}
+ .glt-capas-fila.activa{border-color:${T('accent','#f1b945')};background:color-mix(in srgb,${T('accent','#f1b945')} 16%,${T('tile','#443664')})}
+ .glt-capas-fila.arrastrando{opacity:.45}.glt-capas-fila.destino-arriba{box-shadow:0 -3px 0 ${T('accent','#f1b945')}}.glt-capas-fila.destino-abajo{box-shadow:0 3px 0 ${T('accent','#f1b945')}}
+ .glt-capas-mini{position:relative;width:64px;height:36px;border-radius:7px;overflow:hidden;border:1px solid ${T('edge','#9b83cc')};background:repeating-conic-gradient(#fff 0 25%,#e4e4e4 0 50%) 0 0/10px 10px}
+ .glt-capas-mini canvas{position:absolute;inset:0;width:100%;height:100%}.glt-capas-fila.oculta .glt-capas-mini canvas{opacity:.3}
+ .glt-capas-txt{min-width:0;display:flex;flex-direction:column}.glt-capas-nombre{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+ .glt-capas-sub{font-size:10px;color:${T('muted','#e1d5f5')};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .glt-capas-nombre input{width:100%;box-sizing:border-box;font:inherit;color:inherit;background:${T('canvas','#201a36')};border:1px solid ${T('edge','#9b83cc')};border-radius:5px}
+ .glt-capas-tog{display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:8px;background:transparent}.glt-capas-tog[aria-pressed=false]{opacity:.45}
+ .glt-v[data-compacto] .glt-capas-fila{grid-template-columns:auto;padding:3px;justify-items:center}.glt-v[data-compacto] .glt-capas-txt,.glt-v[data-compacto] .glt-capas-tog,.glt-v[data-compacto] .glt-capas-estado,.glt-v[data-compacto] .glt-capas-mas{display:none}
+ .glt-v[data-compacto] .glt-capas-modo{padding:4px;justify-content:center}.glt-v[data-compacto] .glt-capas-modo>span,.glt-v[data-compacto] [data-extra]{display:none}.glt-v[data-compacto] .glt-capas-p{padding:6px}
+ .glt-capas-mas-d>summary{cursor:pointer;user-select:none}.glt-capas-mas-d .glt-capas-mas{margin-top:5px}.glt-capas-mas{display:flex;flex-wrap:wrap;gap:4px}.glt-capas-mas button{padding:3px 8px;border-radius:8px;border:1px solid ${T('edge','#9b83cc')};background:${T('surface','#47376f')}}
  .glt-capas-pausa{position:absolute;inset:0;z-index:50;cursor:not-allowed;display:flex;align-items:flex-start;justify-content:center;background:repeating-linear-gradient(45deg,color-mix(in srgb,${T('bg','#352b60')} 22%,transparent) 0 12px,transparent 12px 24px)}
  .glt-capas-pausa>span{margin-top:10px;padding:5px 12px;border-radius:8px;border:2px solid ${T('accent','#f1b945')};background:${T('bar','#513e7d')};color:${T('text','#fff9ed')};font:600 12px/1.3 system-ui,sans-serif;pointer-events:none;max-width:80%;text-align:center}.glt-capas-addon label{display:flex;gap:6px;align-items:center}.glt-capas-addon small{display:block;margin:5px 0;color:${T('muted','#e1d5f5')}}`;
+ // Iconos propios (trazos SVG sencillos, sin recursos de terceros).
+ const ICO={mas:'<path d="M8 3v10M3 8h10"/>',duplicar:'<rect x="5" y="5" width="8" height="8" rx="2"/><path d="M3 10V4a1 1 0 0 1 1-1h6"/>',borrar:'<path d="M3 4h10M6 4V3h4v1M5 4l1 9h4l1-9"/>',
+  deshacer:'<path d="M6 4 3 7l3 3"/><path d="M3 7h6a4 4 0 0 1 0 8H7"/>',rehacer:'<path d="m10 4 3 3-3 3"/><path d="M13 7H7a4 4 0 0 0 0 8h2"/>',subir:'<path d="m4 10 4-4 4 4"/>',bajar:'<path d="m4 6 4 4 4-4"/>',
+  ojo:'<path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="2"/>',ojoNo:'<path d="M2 2l12 12M6.5 6.6A2 2 0 0 0 9.4 9.5M4.2 4.4C2.5 5.6 1.5 8 1.5 8S4 12.5 8 12.5c1.3 0 2.5-.5 3.5-1.1M7 3.6c.3 0 .7-.1 1-.1 4 0 6.5 4.5 6.5 4.5s-.5 1-1.5 2.1"/>',
+  candado:'<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>',abierto:'<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.9-.7"/>'};
+ const svg=k=>{const t=document.createElement('template');t.innerHTML=`<svg viewBox="0 0 16 16" aria-hidden="true">${ICO[k]}</svg>`;return t.content.firstChild;};
  function estilo(on){let s=document.getElementById('glt-capas-style');if(on&&!s){s=document.createElement('style');s.id='glt-capas-style';s.textContent=CSS;document.head.append(s);}else if(!on)s?.remove();}
  const guardarAjustes=()=>store.set({[AJUSTES]:ajustes});
  const el=(t,p={},k=[])=>{const e=document.createElement(t);for(const [a,v] of Object.entries(p)){if(a==='class')e.className=v;else if(a==='text')e.textContent=v;else if(a.startsWith('on'))e.addEventListener(a.slice(2),v);else e.setAttribute(a,v);}e.append(...k);return e;};
@@ -63,26 +77,14 @@
   if(!ajustes.activo)return null;
   estilo(true);const sig=api.signal,W=api.W,H=api.H,say=(t,ms=2500)=>api.say?.(t,ms);
   let doc=null,libro=null,clave=null,montadas=new Map(),activa=null,preview=null,raf=0,guardarT=0,comprobar=0,confirmar=null,borradorGuardado=null,modo={ok:null,motivo:'Comprobando el modo del turno…'},bloqueoIncierto=false,pausa=null,normal=false,errorGuardado=null,borradorDanado=null;
-  // ── Ventana de Core (hereda los tokens del tema, también los personalizados) ──
-  const win=window.GLTCore?.ui?.createWindow?.({id:'glt-capas',title:'Capas · EXPERIMENTAL',className:'glt-capas-window',hidden:false});
-  // Posición: la elegida por el usuario (dentro de la ventana) o el hueco libre junto al lienzo; se recalcula al cambiar el tamaño.
-  // Gartic real tiene herramientas a la derecha y colores a la izquierda del lienzo: se prueban varios huecos y se elige el primero que
-  // no tape el lienzo ni ningún control nativo (herramientas, colores, opciones, botón, reloj). Sin hueco libre, arriba a la izquierda
-  // (se puede arrastrar o cerrar). Mientras el usuario no lo mueva, se reevalúa cada segundo (la maqueta de Gartic cambia al empezar).
-  const colocar=()=>{if(!win)return;const p=ajustes.pos;if(p){Object.assign(win.style,{left:Math.max(0,Math.min(p.x,innerWidth-60))+'px',top:Math.max(0,Math.min(p.y,innerHeight-30))+'px'});return;}
-   const ancho=262,alto=Math.min(win.offsetHeight||300,innerHeight-16),host=api.host.getBoundingClientRect(),cruza=(a,b)=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom;
-   const nat=[...document.querySelectorAll('.tools,.colors,.options,.content-button,.time')].filter(e=>!e.closest('#glt-root,#glt-capas')&&e.getClientRects().length).map(e=>e.getBoundingClientRect());
-   const obst=[host,...nat],xs=[host.right+8,host.left-ancho-8,...nat.flatMap(r=>[r.right+8,r.left-ancho-8]),8,innerWidth-ancho-8],ys=[host.top,8,innerHeight-alto-8];
-   // Primera pasada: sin tapar nada. Segunda: puede tapar el lienzo, nunca un control nativo. Si no, arriba a la izquierda.
-   for(const evita of [obst,nat])for(const y of ys)for(const x of xs){const r={left:x,top:y,right:x+ancho,bottom:y+alto};if(x<0||y<0||r.right>innerWidth||r.bottom>innerHeight)continue;
-    if(!evita.some(o=>cruza(r,o))){if(win.style.left!==x+'px'||win.style.top!==y+'px')Object.assign(win.style,{left:x+'px',top:y+'px'});return;}}
-   Object.assign(win.style,{left:'8px',top:'8px'});};
-  if(win){colocar();win.hidden=false;addEventListener('resize',colocar,{signal:sig});const vigia=setInterval(()=>{if(!ajustes.pos)colocar();},1000);sig.addEventListener('abort',()=>clearInterval(vigia),{once:true});
-   const head=win.querySelector('.glt-core-window-head');let drag=null;
-   head?.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const r=win.getBoundingClientRect();drag={dx:e.clientX-r.left,dy:e.clientY-r.top};try{head.setPointerCapture(e.pointerId);}catch{}},{signal:sig});
-   head?.addEventListener('pointermove',e=>{if(!drag)return;const x=Math.max(0,Math.min(innerWidth-60,e.clientX-drag.dx)),y=Math.max(0,Math.min(innerHeight-30,e.clientY-drag.dy));win.style.left=x+'px';win.style.top=y+'px';},{signal:sig});
-   head?.addEventListener('pointerup',()=>{if(!drag)return;drag=null;const r=win.getBoundingClientRect();ajustes={...ajustes,pos:{x:Math.round(r.left),y:Math.round(r.top)}};guardarAjustes();},{signal:sig});}
-  const cuerpo=el('div',{class:'glt-capas-body'});win?.append(cuerpo);
+  // ── Ventana del gestor central de Core: posición, compactación, minimización y colisiones las decide Core. ──
+  const WM=window.GLTCore?.windows;
+  // Regiones protegidas: el lienzo visible (ninguna ventana se coloca encima por sí sola) y los controles nativos (críticos).
+  WM?.protect('lienzo:superficie',{owner:'Lienzo',rects:()=>[api.stage.getBoundingClientRect()],signal:sig});
+  WM?.protect('gartic:controles',{owner:'Lienzo',critical:true,signal:sig,rects:()=>[...document.querySelectorAll('.tools,.colors,.options,.content-button,.time')].filter(e=>!e.closest('#glt-root,#glt-capa-ventanas')&&e.getClientRects().length).map(e=>e.getBoundingClientRect())});
+  const win=WM?.open({id:'capas',owner:'Lienzo · Capas',title:'Capas',ancho:290,anchoCompacto:94,signal:sig,alCompactar:()=>pintarPanel()})||null;
+  if(win){win.el.id='glt-capas';ventanaCapas=win;sig.addEventListener('abort',()=>{if(ventanaCapas===win)ventanaCapas=null;},{once:true});}
+  const cuerpo=el('div',{class:'glt-capas-p'});win?.body.append(cuerpo);
   // ── Persistencia ──
   const persistir=()=>{if(!doc)return;vivo={clave,doc,libro};sigRefGuardado=Math.max(sigRefGuardado,libro.sigRef);const p=empaquetarProyecto(doc,libro),n=JSON.stringify(p).length;
    if(n>MAX_GUARDADO){errorGuardado=`El proyecto (${Math.round(n/1e6)} MB) supera el límite de guardado: sigue en memoria; exporta el JSON`;store.set({[REFS]:sigRefGuardado});pintarPanel();return;}
@@ -147,6 +149,9 @@
   const accion=fn=>()=>{try{fn();}catch(e){say(e.message,3000);}apilar();guardar();pintarPanel();};
   const nueva=accion(()=>{if(doc.capas.length>=MAX_CAPAS)throw Error(`Como mucho ${MAX_CAPAS} capas`);const id=doc.crear('Capa '+(doc.capas.length+1));montarCapa(doc.capa(id));activar(id);});
   const eliminar=id=>accion(()=>{if(doc.capas.length<=1)throw Error('Tiene que quedar al menos una capa');const m=montadas.get(id);m.painter.finishActive(true);doc.eliminar(id);m.painter.dispose();m.canvas.remove();montadas.delete(id);activar(doc.activa);});
+  const duplicar=id=>accion(()=>{if(doc.capas.length>=MAX_CAPAS)throw Error(`Como mucho ${MAX_CAPAS} capas`);const o=doc.capa(id),i=doc.capas.indexOf(o),n=doc.crear((o.nombre+' copia').slice(0,40));
+   for(const v of operaciones(o))doc.dibujar(n,v);doc.mover(n,i+1);const c=doc.capa(n);c.visible=o.visible;c.opacidad=o.opacidad;montarCapa(c);repintar(n);activar(n);});
+  const colocarEn=(id,pos)=>accion(()=>doc.mover(id,pos));
   const mover=(id,d)=>accion(()=>{const i=doc.capas.findIndex(c=>c.id===id);doc.mover(id,i+d);});
   const alternar=(id,k)=>accion(()=>{const c=doc.capa(id);if(k==='visible')doc.visible(id,!c.visible);else doc.bloquear(id,!c.bloqueada);if(id===activa)activar(id);});
   function exportar(){const p=empaquetarProyecto(doc,libro),u=URL.createObjectURL(new Blob([JSON.stringify(p,null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-turno${doc.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
@@ -166,51 +171,73 @@
    const tope=doc.capas.filter(c=>c.estado==='editable').at(-1);if(!tope)return {nivel:'aviso',texto:'Sin capas editables'};
    const p=N.planificar(doc,{hasta:tope.id,modo:'estandar'}),g=[...new Set(p.incidencias.filter(i=>i.grave).map(i=>i.tipo))],a=[...new Set(p.incidencias.filter(i=>!i.grave).map(i=>i.tipo))];
    return g.length?{nivel:'no',texto:'No publicable tal cual: '+g.join(', ')}:{nivel:a.length?'aviso':'ok',texto:`Compatible con NORMAL (${p.ops.length} operaciones)`+(a.length?' · '+a.join(', '):'')+' · publicación no disponible en esta versión'};}
-  let renombrando=null;
-  function pintarPanel(){if(!win)return;const filas=[];
-   const est=compatibilidad();
+  let renombrando=null,arrastre=null,abiertoMas=false;
+  // Miniatura real de la capa sobre el papel (copia reducida de su lienzo; se rehace con cada repintado del panel, que ocurre al terminar cada trazo).
+  function miniatura(id){const m=montadas.get(id),c=el('canvas');c.width=128;c.height=Math.max(1,Math.round(128*H/W));if(m){const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(m.canvas,0,0,c.width,c.height);}return c;}
+  // Reordenar arrastrando la fila (umbral de 4 px; las filas no dibujan). El destino se marca con una línea arriba o abajo.
+  function arrastrarFila(e,fila,id){if(e.button!==0||e.target.closest('button,input'))return;const y0=e.clientY;let destino=null;
+   const mov=ev=>{if(!arrastre&&Math.abs(ev.clientY-y0)<4)return;if(!arrastre){arrastre=id;fila.classList.add('arrastrando');}
+    for(const f of fila.parentNode.children)f.classList.remove('destino-arriba','destino-abajo');destino=null;
+    const t=[...fila.parentNode.children].find(f=>{const r=f.getBoundingClientRect();return ev.clientY>=r.top&&ev.clientY<=r.bottom;});
+    if(t&&t!==fila){const r=t.getBoundingClientRect(),arriba=ev.clientY<r.top+r.height/2;t.classList.add(arriba?'destino-arriba':'destino-abajo');destino={id:t.dataset.capa,arriba};}};
+   const fin=()=>{removeEventListener('pointermove',mov,true);removeEventListener('pointerup',fin,true);removeEventListener('pointercancel',fin,true);const era=arrastre;arrastre=null;
+    if(!era){return;}if(!destino){pintarPanel();return;}
+    const i=doc.capas.findIndex(c=>c.id===era);let t=doc.capas.findIndex(c=>c.id===destino.id)+(destino.arriba?1:0);if(i<t)t--;
+    if(t===i)pintarPanel();else colocarEn(era,t)();};
+   addEventListener('pointermove',mov,{capture:true,signal:sig});addEventListener('pointerup',fin,{capture:true,signal:sig});addEventListener('pointercancel',fin,{capture:true,signal:sig});}
+  function pintarPanel(){if(!win)return;
+   const est=compatibilidad(),estado=doc?'local':normal?'normal':'pausa';
    const textoSin=normal?'Dibujo NORMAL en este turno: los trazos SE ENVÍAN a Gartic.':modo.ok===false?`Capas no disponibles: ${modo.motivo}. El dibujo está EN PAUSA: no se envía nada.`:`${modo.motivo} El dibujo está en pausa hasta verificarlo: no se envía nada.`;
-   cuerpo.replaceChildren(el('div',{class:'glt-capas-aviso',text:doc?'LOCAL: nada de lo que dibujas en capas se envía a Gartic. Solo turnos estándar (NORMAL).':'Capas activadas.'}),
-    el('div',{class:'glt-capas-estado','data-nivel':doc?est.nivel:normal?'aviso':'no','data-modo':doc?'local':normal?'normal':'pausa',role:'status',text:doc?est.texto:textoSin}));
+   const pastilla={local:'Modo local · Nada se envía',pausa:'En pausa · Nada se envía',normal:'Normal · Se envía'}[estado];
+   win.el.dataset.modo=estado;
+   cuerpo.replaceChildren(el('div',{class:'glt-capas-modo','data-modo':estado,title:pastilla},[el('i'),el('span',{text:pastilla})]),
+    el('div',{class:'glt-capas-estado','data-nivel':doc?est.nivel:normal?'aviso':'no','data-modo':estado,role:'status',text:doc?est.texto:textoSin}));
    if(errorGuardado)cuerpo.append(el('div',{class:'glt-capas-estado','data-nivel':'no',role:'alert',text:errorGuardado}));
-   if(borradorDanado)cuerpo.append(el('small',{class:'glt-capas-aviso',text:'Borrador guardado ignorado: '+borradorDanado}));
-   if(!doc){const bs=[];if(borradorGuardado)bs.push(el('small',{text:`Borrador guardado del turno ${borradorGuardado.turno} (${new Date(borradorGuardado.guardado).toLocaleTimeString()}).`}));
+   if(borradorDanado)cuerpo.append(el('small',{class:'glt-capas-estado',text:'Borrador guardado ignorado: '+borradorDanado}));
+   if(!doc){const bs=[];if(borradorGuardado)bs.push(el('small',{class:'glt-capas-estado',text:`Borrador guardado del turno ${borradorGuardado.turno} (${new Date(borradorGuardado.guardado).toLocaleTimeString()}).`}));
     const b=(t,fn,k)=>el('button',{type:'button',onclick:k?()=>dosPasos(k,fn):fn},[t]);
-    bs.push(el('div',{class:'glt-capas-acciones'},normal?[b(modo.ok===false?'Comprobar de nuevo y volver a capas':'Volver a capas (pausa hasta verificar)',volverACapas)]:
+    bs.push(el('div',{class:'glt-capas-mas'},normal?[b(modo.ok===false?'Comprobar de nuevo y volver a capas':'Volver a capas (pausa hasta verificar)',volverACapas)]:
      [b(confirmar?.k==='normal'?'¿Seguro? Lo que dibujes SE ENVIARÁ':'Dibujar normal en este turno (se envía)',dibujarNormal,'normal'),b('Desactivar capas',desactivarCapas)]));
     cuerpo.append(...bs);return;}
+   const cA=doc.capa(activa),m=montadas.get(activa),iA=doc.capas.indexOf(cA),borrar=confirmar?.k==='del:'+activa;
+   const ico=(k,title,fn,o={})=>el('button',{type:'button',class:'glt-capas-ico',title,'aria-label':title,...o,onclick:fn},[svg(k)]),no=c=>c?{disabled:''}:{};
+   const barra=el('div',{class:'glt-capas-barra',role:'toolbar','aria-label':'Capas'},[
+    ico('mas','Nueva capa',nueva,no(doc.capas.length>=MAX_CAPAS)),ico('duplicar','Duplicar capa',duplicar(activa),{...no(doc.capas.length>=MAX_CAPAS),'data-extra':''}),
+    ico('subir','Subir',mover(activa,1),{...no(iA===doc.capas.length-1),'data-extra':''}),ico('bajar','Bajar',mover(activa,-1),{...no(iA===0),'data-extra':''}),
+    ico('deshacer','Deshacer',()=>m?.painter.undo(),no(!cA.historial.length)),ico('rehacer','Rehacer',()=>m?.painter.redo(),no(!cA.rehacer.length)),
+    ico('borrar',borrar?'Pulsa otra vez para eliminar':'Eliminar capa',()=>dosPasos('del:'+activa,eliminar(activa)),{...no(doc.capas.length<=1),'data-peligro':'',...(borrar?{'data-confirma':''}:{}),'data-extra':''})]);
    const lista=el('ul',{class:'glt-capas-lista','aria-label':'Capas (la de arriba es la superior)'});
-   doc.capas.forEach((c,i)=>{const act=c.id===activa,nombre=el('span',{class:'glt-capas-nombre',title:'Activar (doble clic: renombrar)',text:c.nombre,onclick:accion(()=>activar(c.id)),ondblclick:()=>{renombrando=c.id;pintarPanel();}});
-    if(renombrando===c.id){const inp=el('input',{value:c.nombre,'aria-label':'Nombre de la capa',maxlength:'40'});nombre.replaceChildren(inp);const fin=ok=>{if(ok&&inp.value.trim())doc.renombrar(c.id,inp.value.trim().slice(0,40));renombrando=null;guardar();pintarPanel();};
+   for(const c of doc.capas){const act=c.id===activa;
+    const nombre=el('span',{class:'glt-capas-nombre',title:'Doble clic: renombrar',text:c.nombre,ondblclick:e=>{e.stopPropagation();renombrando=c.id;pintarPanel();}});
+    if(renombrando===c.id){const inp=el('input',{value:c.nombre,'aria-label':'Nombre de la capa',maxlength:'40'});nombre.replaceChildren(inp);let hecho=false;
+     const fin=ok=>{if(hecho)return;hecho=true;if(ok&&inp.value.trim())doc.renombrar(c.id,inp.value.trim().slice(0,40));renombrando=null;guardar();pintarPanel();};
      inp.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter')fin(true);if(e.key==='Escape')fin(false);});inp.addEventListener('blur',()=>fin(true));queueMicrotask(()=>inp.focus());}
-    const b=(t,title,fn,o={})=>el('button',{type:'button',title,'aria-label':title,...o,onclick:fn},[t]);
-    const borrar=confirmar?.k==='del:'+c.id;
-    lista.append(el('li',{class:`glt-capas-fila${act?' activa':''}${c.visible?'':' oculta'}`,'aria-current':act?'true':'false'},[
-     b(act?'●':'○',act?'Capa activa':'Activar',accion(()=>activar(c.id))),nombre,
-     b('👁','Mostrar u ocultar',alternar(c.id,'visible'),{'aria-pressed':String(c.visible)}),b('🔒','Bloquear o desbloquear',alternar(c.id,'bloqueada'),{'aria-pressed':String(c.bloqueada)}),
-     b('▲','Subir',mover(c.id,1),i===doc.capas.length-1?{disabled:''}:{}),b('▼','Bajar',mover(c.id,-1),i===0?{disabled:''}:{}),
-     b('✎','Renombrar',()=>{renombrando=c.id;pintarPanel();}),b(borrar?'¿Sí?':'✕',borrar?'Pulsa otra vez para eliminar':'Eliminar capa',()=>dosPasos('del:'+c.id,eliminar(c.id)),{class:'peligro'})]));});
-   const m=montadas.get(activa),cA=doc.capa(activa);
-   const acc=el('div',{class:'glt-capas-acciones'},[el('button',{type:'button',onclick:nueva},['+ Capa']),
-    el('button',{type:'button',onclick:()=>m?.painter.undo(),...(cA.historial.length?{}:{disabled:''})},['Deshacer']),el('button',{type:'button',onclick:()=>m?.painter.redo(),...(cA.rehacer.length?{}:{disabled:''})},['Rehacer']),
-    el('button',{type:'button',onclick:exportar},['Exportar JSON']),el('button',{type:'button',onclick:()=>archivo.click()},['Importar JSON…']),archivo]);
-   if(importado)acc.append(el('button',{type:'button',onclick:()=>dosPasos('imp',()=>{const r=importado;importado=null;sustituir(r,'proyecto importado');})},[confirmar?.k==='imp'?'¿Sustituir el actual?':'Usar importado']));
-   if(borradorGuardado&&borradorGuardado.clave!==clave)acc.append(el('button',{type:'button',title:`Turno ${borradorGuardado.turno}, ${new Date(borradorGuardado.guardado).toLocaleTimeString()}`,onclick:()=>dosPasos('bor',()=>{const r=borradorGuardado.r;borradorGuardado=null;sustituir(r,'borrador');})},[confirmar?.k==='bor'?'¿Sustituir el actual?':'Restaurar borrador guardado']));
-   cuerpo.append(lista,el('small',{class:'glt-capas-aviso',text:`Capa activa: ${cA.nombre} · ${cA.historial.length} acción(es) · ${cA.bloqueada?'bloqueada':cA.visible?'editable':'oculta (no se dibuja)'}`}),acc);}
+    const tog=(k,on,title,fn)=>el('button',{type:'button',class:'glt-capas-tog',title,'aria-label':title,'aria-pressed':String(on),onclick:e=>{e.stopPropagation();fn();}},[svg(k)]);
+    const sub=`${c.historial.length} acción(es)`+(c.bloqueada?' · bloqueada':c.visible?'':' · oculta');
+    const fila=el('li',{class:`glt-capas-fila${act?' activa':''}${c.visible?'':' oculta'}`,'data-capa':c.id,'aria-current':act?'true':'false',title:act?'Capa activa':'Activar',onclick:()=>{if(!act)accion(()=>activar(c.id))();}},[
+     el('div',{class:'glt-capas-mini'},[miniatura(c.id)]),el('div',{class:'glt-capas-txt'},[nombre,el('span',{class:'glt-capas-sub',text:sub})]),
+     tog(c.visible?'ojo':'ojoNo',c.visible,'Mostrar u ocultar',alternar(c.id,'visible')),tog(c.bloqueada?'candado':'abierto',c.bloqueada,'Bloquear o desbloquear',alternar(c.id,'bloqueada'))]);
+    fila.addEventListener('pointerdown',e=>arrastrarFila(e,fila,c.id));lista.append(fila);}
+   const mas=el('details',{class:'glt-capas-mas-d'},[el('summary',{class:'glt-capas-estado',text:'Más'}),el('div',{class:'glt-capas-mas'},[
+    el('button',{type:'button',onclick:exportar},['Exportar JSON']),el('button',{type:'button',onclick:()=>archivo.click()},['Importar JSON…']),archivo])]);
+   const masB=mas.lastChild;if(abiertoMas)mas.open=true;mas.addEventListener('toggle',()=>{abiertoMas=mas.open;});
+   if(importado){masB.append(el('button',{type:'button',onclick:()=>dosPasos('imp',()=>{const r=importado;importado=null;sustituir(r,'proyecto importado');})},[confirmar?.k==='imp'?'¿Sustituir el actual?':'Usar importado']));mas.open=true;}
+   if(borradorGuardado&&borradorGuardado.clave!==clave){masB.append(el('button',{type:'button',title:`Turno ${borradorGuardado.turno}, ${new Date(borradorGuardado.guardado).toLocaleTimeString()}`,onclick:()=>dosPasos('bor',()=>{const r=borradorGuardado.r;borradorGuardado=null;sustituir(r,'borrador');})},[confirmar?.k==='bor'?'¿Sustituir el actual?':'Restaurar borrador guardado']));mas.open=true;}
+   mas.setAttribute('data-extra','');cuerpo.append(barra,lista,mas);}
   // ── Arranque: borrador guardado (para restaurar SOLO a petición) y comprobación del modo del turno ──
   if(normalTurnos.has(claveTurno()??'sin-turno')){normal=true;clave=claveTurno();}else pausar();
   store.get([BORRADOR,REFS]).then(d=>{if(sig.aborted)return;sigRefGuardado=Math.max(sigRefGuardado,Number(d?.[REFS])||REF0);
    try{if(d?.[BORRADOR]){const r=leerProyecto(d[BORRADOR]);sigRefGuardado=Math.max(sigRefGuardado,r.sigRef);if(!vivo||vivo.clave!==claveTurno())borradorGuardado={turno:r.turno,guardado:r.guardado,clave:null,r};}}catch(e){borradorDanado=String(e?.message||e).slice(0,160);}
    if(!normal){comprobar=setInterval(intentar,400);intentar();}else pintarPanel();});
   pintarPanel();
-  return()=>{soltar();win?.remove();};}});
+  return()=>{soltar();win?.close();};}});
 
  // ── Sección en Core: activar o desactivar (desactivado por defecto) ──
  let seccion=null,obs=null;
  function montarSeccion(){const host=document.querySelector('#glt-root #glt-panel .glt-core-options');if(!host)return false;if(seccion?.isConnected&&host.contains(seccion))return true;estilo(true);
   const cb=el('input',{type:'checkbox',name:'capas'});cb.checked=!!ajustes.activo;
   cb.addEventListener('change',()=>{ajustes={...ajustes,activo:cb.checked};guardarAjustes();NC.remountFeatures();});
-  const ver=el('button',{type:'button',onclick:()=>{const w=document.getElementById('glt-capas');if(w)w.hidden=false;}},['Mostrar el panel']);
+  const ver=el('button',{type:'button',onclick:()=>{ventanaCapas?.restore();ventanaCapas?.focus();}},['Mostrar el panel']);
   seccion=el('details',{class:'glt-core-addon glt-capas-addon'},[el('summary',{},[el('span',{text:'▤ CAPAS (EXPERIMENTAL)'})]),el('label',{},[cb,el('span',{text:'Activar capas locales'})]),
    el('small',{text:'Desactivado por defecto. Solo en turnos estándar (NORMAL). Lo que dibujas en capas es local: no se envía nada a Gartic y no hay publicación en esta versión. Lazo y relleno no están disponibles en capas.'}),ver]);
   host.append(seccion);return true;}
