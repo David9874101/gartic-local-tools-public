@@ -263,7 +263,11 @@
    const est=compatibilidad(),estado=doc?'local':normal?'normal':'pausa';
    const textoSin=normal?'Dibujo NORMAL en este turno: los trazos SE ENVÍAN a Gartic.':modo.ok===false?`Capas no disponibles: ${modo.motivo}. El dibujo está EN PAUSA: no se envía nada.`:`${modo.motivo} El dibujo está en pausa hasta verificarlo: no se envía nada.`;
    const ENV={local:'Capas · local',preparando:'Capas · enviando',enviando:'Capas · enviando',verificacion:'Capas · enviado (sin confirmar)',verificado:'Capas · enviado y comprobado',pausado:'Capas · envío en pausa',error:'Capas · error de envío'};
-   const pastilla=doc?(sync?ENV[sync.estado]:'Capas · local'):{pausa:'En pausa · Nada se envía',normal:'Normal · Se envía'}[estado]||'Capas';
+   // «pendientes» cuenta solo lo enviable: las excluidas también deben aparecer en el resumen.
+   // Esto describe la entrega parcial; no cambia decisiones, bloqueos ni la guarda de Listo.
+   const excluidas=(sync?.filas||[]).filter(f=>f.tipo==='excluida').reduce((n,f)=>n+f.pendientes,0);
+   const parcial=excluidas>0&&['verificacion','verificado'].includes(sync?.estado);
+   const pastilla=doc?(parcial?'Capas · envío parcial':sync?ENV[sync.estado]:'Capas · local'):{pausa:'En pausa · Nada se envía',normal:'Normal · Se envía'}[estado]||'Capas';
    win.el.dataset.modo=estado;
    const envioModo=doc&&sync?({local:'local',verificado:'local',verificacion:'local',preparando:'normal',enviando:'normal'}[sync.estado]||'pausa'):estado;
    cuerpo.replaceChildren(el('div',{class:'glt-capas-modo','data-modo':envioModo,'data-envio':doc&&sync?sync.estado:'',title:pastilla},[el('i'),el('span',{text:pastilla})]),
@@ -277,7 +281,7 @@
     cuerpo.append(...bs);return;}
    // Estado del envío a Gartic: motivo (cuenta atrás, progreso o pausa), contadores, avisos y acciones opcionales.
    if(sync){const caja=el('div',{class:'glt-capas-envio','data-envio':sync.estado,role:'status'},[el('div',{class:'glt-capas-envio-motivo',text:sync.motivo}),
-     el('div',{class:'glt-capas-sub',text:`Pendientes ${sync.pendientes} · enviadas ${sync.escritas} (escritas en el socket${sync.verificadas?`, ${sync.verificadas} comprobadas`:''})`})]);
+     el('div',{class:'glt-capas-sub',text:`Pendientes enviables ${sync.pendientes} · excluidas ${excluidas} · escritas ${sync.escritas} (en el socket${sync.verificadas?`, ${sync.verificadas} comprobadas`:''})`})]);
     for(const a of sync.avisos)caja.append(el('div',{class:'glt-capas-sub glt-capas-aviso-envio',text:'⚠ '+a}));
     const bs=[];if(sync.pendientes&&!envio&&(sync.estado==='local'||sync.sinReloj))bs.push(el('button',{type:'button',onclick:enviarAhora,title:'Opcional: empieza a enviar ya (lo enviado no se puede retirar)'},['Enviar ahora']));
     if(bloqueo&&/lista del servidor|Conexión perdida|incierto/.test(bloqueo))bs.push(el('button',{type:'button',onclick:comprobarYReanudar,title:'Concilia con la lista del servidor y reanuda solo si no hay duplicados ni desorden'},['Comprobar y reanudar']));
