@@ -147,6 +147,10 @@ function mountFeature(s,f){const ctl=new AbortController(),end=()=>ctl.abort();s
     ready.wrap=cont.cloneNode(false);ready.wrap.classList.add('glt-ready');const span=nb.parentElement.cloneNode(false);const b=nb.cloneNode(false);b.removeAttribute('disabled');b.disabled=false;b.type='button';b.title=READY_TITLE;
     const s=document.createElement('strong');for(const c of nb.querySelector('strong')?.classList||[])s.classList.add(c);b.append(s);span.append(b);ready.wrap.append(span);ready.btn=b;
     b.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();if(ready.pending||ready.blocked)return;try{cur().finishActive?.(false);}catch{}
+     // Capas (experimental): antes de marcar «listo», si queda dibujo de capas sin enviar o un envío en curso, se avisa y no se envía nada.
+     // Nunca se pulsa ni se envía «listo» por esto: «Marcar listo igualmente» es una decisión explícita del usuario.
+     if(!ready.mine&&!ready.forzar){const g=window.GLTCapas?.antesDeListo?.();if(g){window.GLTCore?.ui?.notice?.('capas-listo','«Listo» en espera: '+g.motivos.join(' · ')+'. Lo que no se haya enviado no llegará al álbum.',{level:'warn',action:{label:'Marcar listo igualmente',run:()=>{ready.forzar=true;try{b.click();}finally{ready.forzar=false;}}}});return;}}
+     window.GLTCore?.ui?.notice?.('capas-listo',null);
      ready.mine=!ready.mine;ready.pending=true;const before=proto()?.status?.()?.ready?.sent??0;ready.seen=before;proto()?.ready?.(ready.mine);
      // El comando es síncrono: si MAIN lo rechaza, el error ya está publicado y no se espera nada.
      const now=proto()?.status?.()?.ready;if(now?.lastError){ready.mine=!ready.mine;ready.pending=false;say('No se pudo enviar «listo»: '+now.lastError,4000);readyLabel();return;}readyLabel();if(ready.mine)say('«Listo» se envía después de los trazos pendientes. Si todos están listos (o juegas solo), la ronda termina.',4500);},{signal:ac.signal});
