@@ -66,7 +66,8 @@ Posición manual (arrastre por la cabecera, más de 3 px):
 
 Vigilancia:
 - recolocación al cambiar el tamaño (60 ms);
-- cada segundo: ventanas fuera de la vista, sobre críticos, automáticas que chocan con algo y automáticas compactas o minimizadas que ya caben en grande.
+- cada segundo: ventanas fuera de la vista, sobre críticos, automáticas que chocan con algo y automáticas compactas o minimizadas que ya caben en grande;
+- para saber si ya cabe un modo mejor, el vigilante usa las medidas guardadas, sin volver a medir. `aplicar` y `medir` solo escriben lo que cambia: una ventana quieta no produce mutaciones (prueba W16).
 
 Medida: `medir(v, modo)` aplica un instante los atributos del modo (el CSS del contenido depende de `data-compacto`) y los restaura. Así no se lee el alto de otro modo.
 
@@ -82,7 +83,29 @@ Persistencia: `chrome.storage.local['glt:core:windows']` = `{id: {x, y, manual, 
 | `ventana:*` | Core | no | las demás ventanas gestionadas |
 
 - Se registran con `signal`: al desmontar Lienzo o las capas desaparecen y no queda ninguna.
-- Pendiente: Gartic real no expone un selector estable para la barra de grosor y opacidad de GLT ni para sus avisos. Hoy se cubren con `.options`.
+- Pendiente: la barra de grosor y opacidad de GLT y los avisos no tienen región propia; hoy la barra se cubre con `.options`. Especificación en §5.1.
+
+### 5.1 Especificación: grosor, opacidad y avisos de GLT (no implementada)
+
+Hoy la barra de grosor de GLT y la opacidad solo quedan protegidas porque están dentro de `.options`. Los avisos no tienen región. Diseño propuesto:
+
+| Región | Dueño y lugar de registro | Crítica | Rectángulos | Ciclo de vida |
+|---|---|---|---|---|
+| `lienzo:grosor` | Lienzo, en el `mount` de la función `sizes` (`native-extras.js`) | **sí** | `.glt-size` visible | `api.signal`: desaparece al desactivar Lienzo o la función |
+| `lienzo:opacidad` | Lienzo, junto a la anterior | **sí** | el control de opacidad visible: `.bxopacity` nativo o el control propio de GLT si lo sustituye | `api.signal` |
+| `core:avisos` | Core, en `notice()` al crear `#glt-notices` | no; **sí** mientras tenga un aviso con acción (`.glt-notice-action`) | `#glt-notices` | se quita al vaciarse la caja |
+
+Reglas para todas las regiones:
+1. `rects()` solo lee (`getBoundingClientRect`); no mide con mutaciones ni sondea. Si el elemento no está visible, devuelve `[]`.
+2. Los rectángulos siguen solos los cambios del usuario: por ejemplo, la columna de herramientas movida con el agarre de `native-extras` (su `transform` ya está en el rectángulo).
+3. **Opción nueva `transitoria: true`**, para los avisos: la región se evita al colocar una ventana automática, pero el vigilante no la usa para desplazar una ventana ya colocada. Así un aviso que aparece y desaparece no hace saltar el panel.
+   - Si el aviso tiene acción, es crítico: una ventana encima se aparta, sea automática o manual.
+4. Los identificadores van con el prefijo del dueño y se registran siempre con `signal`.
+
+Pruebas que deberán acompañar la implementación:
+- `hud-ventanas` R2 con las tres regiones en las cinco resoluciones;
+- W16 con un aviso que aparece y desaparece: ninguna ventana manual se mueve y la automática como máximo una vez;
+- un aviso con acción bajo un panel colocado a mano: el panel se aparta y el botón recibe el clic.
 
 ## 6. Migración futura (no realizada: etapa D)
 
