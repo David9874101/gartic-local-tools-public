@@ -42,10 +42,13 @@ function createWindow({id,title,parent=document.documentElement,tag='section',cl
 }
 // Aviso no bloqueante: una sola fila por clave, sin capturar la entrada salvo sus botones. Sin texto, se retira.
 // action={label,run} añade un botón que ejecuta run una sola vez; cada llamada sin action lo quita.
+let regionAvisos=null;
 function notice(key,text,{level='warn',action=null}={}){
  let box=document.getElementById('glt-notices'),row=box?[...box.children].find(x=>x.dataset.key===key):null;
- if(!text){row?.remove();if(box&&!box.children.length)box.remove();return;}
+ if(!text){row?.remove();if(box&&!box.children.length){box.remove();regionAvisos?.();regionAvisos=null;}return;}
  if(!box){box=document.createElement('div');box.id='glt-notices';syncTheme();document.documentElement.append(box);}
+ // Región protegida transitoria del gestor de ventanas: se evita al colocar; crítica solo mientras haya un aviso con acción.
+ if(!regionAvisos&&window.GLTCore?.windows){const b=box;regionAvisos=window.GLTCore.windows.protect('core:avisos',{owner:'Core',transitoria:true,critical:()=>!!b.querySelector('.glt-notice-action'),rects:()=>b.isConnected&&b.getClientRects().length?[b.getBoundingClientRect()]:[]});}
  if(!row){row=document.createElement('div');row.dataset.key=key;row.setAttribute('role','alert');
   const body=document.createElement('span'),close=document.createElement('button');close.type='button';close.textContent='×';close.title='Cerrar aviso';close.setAttribute('aria-label','Cerrar aviso');close.addEventListener('click',()=>notice(key,null));row.append(body,close);box.append(row);}
  row.className='glt-notice glt-notice-'+(level==='error'?'error':'warn');row.firstChild.textContent=text;

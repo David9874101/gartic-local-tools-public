@@ -35,7 +35,7 @@
  // Regiones protegidas: {id, owner, critical, rects()} (los rectángulos pueden cambiar en cada consulta). Core añade las ventanas
  // heredadas de GLT que aún no gestiona (panel de Core, lanzador, Visor, referencias, ajustes y consola de Lienzo) como no críticas.
  const HEREDADAS='#glt-panel,#glt-launcher,#glt-viewer,#glt-reference,#glt-canvas-settings-gear,#glt-canvas-settings-panel,#glt-log-console';
- function todasLasRegiones(excepto){const out=[];for(const r of regiones.values()){let rs=[];try{rs=(r.rects()||[]).filter(Boolean);}catch{}for(const x of rs)if(x.width>0&&x.height>0)out.push({id:r.id,critical:r.critical,r:x});}
+ function todasLasRegiones(excepto){const out=[];for(const r of regiones.values()){let rs=[],crit=r.critical;try{rs=(r.rects()||[]).filter(Boolean);if(typeof crit==='function')crit=!!crit();}catch{crit=false;}for(const x of rs)if(x.width>0&&x.height>0)out.push({id:r.id,critical:!!crit,transitoria:r.transitoria,r:x});}
   for(const e of document.querySelectorAll(HEREDADAS)){if(e.hidden||!e.getClientRects().length)continue;const x=e.getBoundingClientRect();if(x.width>0&&x.height>0)out.push({id:'heredada:'+e.id,critical:false,r:x});}
   for(const v of ventanas.values())if(v!==excepto&&v.el.isConnected){const x=v.el.getBoundingClientRect();out.push({id:'ventana:'+v.id,critical:false,r:x});}return out;}
  const libre=(r,regs,soloCriticas=false)=>r.left>=M-1&&r.top>=M-1&&r.right<=innerWidth-M+1&&r.bottom<=innerHeight-M+1&&!regs.some(g=>(!soloCriticas||g.critical)&&cruza(r,g.r));
@@ -106,16 +106,17 @@
    reposition:()=>colocar(v),resetPosition:()=>{persistido[id]={};escribir();v.minimizadoUsuario=false;colocar(v);},close:cerrar});
   return v.api;}
  /** Registra una región protegida. critical: control que ninguna ventana puede tapar automáticamente. Devuelve la función para quitarla. */
- function proteger(id,{owner='',critical=false,rects,signal}={}){if(typeof rects!=='function')throw Error('rects() requerido');regiones.set(id,{id,owner,critical:!!critical,rects});
-  const off=()=>{if(regiones.get(id)?.rects===rects)regiones.delete(id);programar();};signal?.addEventListener('abort',off,{once:true});programar();return off;}
+ function proteger(id,{owner='',critical=false,rects,signal,transitoria=false}={}){if(typeof rects!=='function')throw Error('rects() requerido');regiones.set(id,{id,owner,critical:typeof critical==='function'?critical:!!critical,rects,transitoria:!!transitoria});
+  // Una región transitoria (avisos) se evita al colocar, pero no desplaza ventanas ya colocadas: ni su alta ni su baja recolocan.
+  const off=()=>{if(regiones.get(id)?.rects===rects){regiones.delete(id);if(!transitoria)programar();}};signal?.addEventListener('abort',off,{once:true});if(!transitoria)programar();return off;}
  // Recolocación: al cambiar el tamaño de la ventana y, cada segundo, si alguna ventana automática choca o una manual cruza críticos.
  let plan=0;function programar(){clearTimeout(plan);plan=setTimeout(()=>{for(const v of ventanas.values())colocar(v);},60);}
  addEventListener('resize',programar);
  setInterval(()=>{if(!ventanas.size)return;for(const v of ventanas.values()){if(!v.el.isConnected)continue;const r=v.el.getBoundingClientRect(),regs=todasLasRegiones(v),p=persistido[v.id]||{};
-  const fuera=r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight,critica=regs.some(g=>g.critical&&cruza(r,g.r)),choca=!p.manual&&!v.minimizadoUsuario&&regs.some(g=>cruza(r,g.r));
+  const fuera=r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight,critica=regs.some(g=>g.critical&&cruza(r,g.r)),choca=!p.manual&&!v.minimizadoUsuario&&regs.some(g=>!g.transitoria&&cruza(r,g.r));
   const mejorable=!p.manual&&!v.minimizadoUsuario&&(v.compacto||v.minimizado)&&cabeMejor(v,regs);if(fuera||critica||choca||mejorable)colocar(v);}},1000);
  leer().then(d=>{persistido=d&&typeof d==='object'?d:{};cargado=true;for(const v of ventanas.values()){v.minimizadoUsuario=!!persistido[v.id]?.min;colocar(v);}});
  Core.windows=Object.freeze({open:abrir,protect:proteger,relayout:programar,
   list:()=>[...ventanas.values()].map(v=>{const r=v.el.getBoundingClientRect();return {id:v.id,owner:v.owner,modo:v.el.dataset.modo,manual:!!persistido[v.id]?.manual,rect:[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)],z:Number(v.el.style.zIndex)||0};}),
-  regions:()=>todasLasRegiones(null).map(g=>({id:g.id,critical:g.critical,rect:[Math.round(g.r.left),Math.round(g.r.top),Math.round(g.r.width),Math.round(g.r.height)]})),get layer(){return capa;}});
+  regions:()=>todasLasRegiones(null).map(g=>({id:g.id,critical:g.critical,transitoria:!!g.transitoria,rect:[Math.round(g.r.left),Math.round(g.r.top),Math.round(g.r.width),Math.round(g.r.height)]})),get layer(){return capa;}});
 })();
