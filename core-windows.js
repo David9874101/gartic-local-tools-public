@@ -52,12 +52,15 @@
   return mejor;}
  // Tamaño de la ventana en un modo, sin cambiar su estado (alto natural del contenido al ancho de ese modo, limitado a la vista).
  // Se aplican un instante los atributos del modo (el CSS del contenido depende de data-compacto) y se restauran: sin repintado intermedio.
- function medir(v,modo){const e=v.el,cs=e.style,prev=cs.width,c=e.hasAttribute('data-compacto'),m=e.hasAttribute('data-min'),w=modo==='compacto'?v.anchoCompacto:v.ancho;
-  cs.width=w+'px';e.toggleAttribute('data-compacto',modo==='compacto');e.removeAttribute('data-min');const h=Math.min(e.scrollHeight||v.alto,innerHeight-2*M);
-  cs.width=prev;e.toggleAttribute('data-compacto',c);e.toggleAttribute('data-min',m);return {w,h};}
- function aplicar(v,r,modo){v.el.style.left=Math.round(r.left)+'px';v.el.style.top=Math.round(r.top)+'px';
-  if(modo==='min'){v.el.setAttribute('data-min','');v.minimizado=true;}else{v.el.removeAttribute('data-min');v.minimizado=false;v.el.style.width=(modo==='compacto'?v.anchoCompacto:v.ancho)+'px';}
-  const c=modo==='compacto';if(c!==v.compacto){v.compacto=c;v.el.toggleAttribute('data-compacto',c);try{v.alCompactar?.(c);}catch{}}v.el.dataset.modo=modo;v.btnMin.innerHTML=v.minimizado?ICONO.restaurar:ICONO.minimizar;v.btnMin.title=v.minimizado?'Restaurar':'Minimizar';}
+ function medir(v,modo){const e=v.el,cs=e.style,prev=cs.width,c=e.hasAttribute('data-compacto'),m=e.hasAttribute('data-min'),w=modo==='compacto'?v.anchoCompacto:v.ancho,c2=modo==='compacto';
+  // Solo se toca lo que difiere del modo medido (sin cambios, sin mutaciones); la medida queda guardada para el vigilante.
+  if(prev!==w+'px')cs.width=w+'px';if(c!==c2)e.toggleAttribute('data-compacto',c2);if(m)e.removeAttribute('data-min');const h=Math.min(e.scrollHeight||v.alto,innerHeight-2*M);
+  if(cs.width!==prev)cs.width=prev;if(c!==c2)e.toggleAttribute('data-compacto',c);if(m)e.setAttribute('data-min','');(v.medidas||={})[modo]={w,h};return {w,h};}
+ // Escribe solo lo que cambia: recolocar en el mismo sitio no produce mutaciones ni trabajo de estilo.
+ function aplicar(v,r,modo){const st=v.el.style,pon=(k,x)=>{if(st[k]!==x)st[k]=x;};pon('left',Math.round(r.left)+'px');pon('top',Math.round(r.top)+'px');
+  const min=modo==='min';v.el.toggleAttribute('data-min',min);v.minimizado=min;if(!min)pon('width',(modo==='compacto'?v.anchoCompacto:v.ancho)+'px');
+  const c=modo==='compacto';if(c!==v.compacto){v.compacto=c;v.el.toggleAttribute('data-compacto',c);try{v.alCompactar?.(c);}catch{}}if(v.el.dataset.modo!==modo)v.el.dataset.modo=modo;
+  if(v.btnMin.dataset.estado!==String(min)){v.btnMin.dataset.estado=String(min);v.btnMin.innerHTML=min?ICONO.restaurar:ICONO.minimizar;v.btnMin.title=min?'Restaurar':'Minimizar';}}
  // Colocación. Automática: completo → compacto → pastilla, siempre fuera de las regiones; con todo ocupado, pastilla sin tapar críticos.
  // Manual (el usuario la movió): se respeta; solo se corrige si queda fuera de la vista o cruza un control crítico.
  function colocar(v,{forzar=false}={}){if(!v.el.isConnected)return;const regs=todasLasRegiones(v),p=persistido[v.id]||{};
@@ -73,6 +76,8 @@
   for(const g of regs.filter(g=>g.critical))for(const c of [rect(g.r.right+M,q.top,r.width,r.height),rect(g.r.left-r.width-M,q.top,r.width,r.height),rect(q.left,g.r.bottom+M,r.width,r.height),rect(q.left,g.r.top-r.height-M,r.width,r.height)]){
    if(libre(c,regs,true)){const dd=Math.hypot(c.left-q.left,c.top-q.top);if(dd<d){d=dd;mejor=c;}}}
   return mejor||hueco(r.width,r.height,regs,true);}
+ // ¿Cabe ya un modo mejor? Con las medidas guardadas (sin medir ni tocar el DOM); sin medida previa, se intenta una vez.
+ function cabeMejor(v,regs){const m=v.medidas?.[v.minimizado?'compacto':'completo'];return !m||!!hueco(m.w,m.h,regs,false);}
  function enfocar(v){v.el.style.zIndex=String(++zSec);for(const o of ventanas.values())o.el.toggleAttribute('data-enfoque',o===v);}
  function guardarPos(v){const r=v.el.getBoundingClientRect();persistido[v.id]={...(persistido[v.id]||{}),x:Math.round(r.left),y:Math.round(r.top),manual:true,compacto:v.compacto,min:v.minimizadoUsuario};escribir();}
  /** Abre (o devuelve) la ventana `id` del módulo `owner`. Se libera con `signal` (aborta → se quita del DOM y del gestor). */
@@ -108,7 +113,7 @@
  addEventListener('resize',programar);
  setInterval(()=>{if(!ventanas.size)return;for(const v of ventanas.values()){if(!v.el.isConnected)continue;const r=v.el.getBoundingClientRect(),regs=todasLasRegiones(v),p=persistido[v.id]||{};
   const fuera=r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight,critica=regs.some(g=>g.critical&&cruza(r,g.r)),choca=!p.manual&&!v.minimizadoUsuario&&regs.some(g=>cruza(r,g.r));
-  const mejorable=!p.manual&&!v.minimizadoUsuario&&(v.compacto||v.minimizado);if(fuera||critica||choca||mejorable)colocar(v);}},1000);
+  const mejorable=!p.manual&&!v.minimizadoUsuario&&(v.compacto||v.minimizado)&&cabeMejor(v,regs);if(fuera||critica||choca||mejorable)colocar(v);}},1000);
  leer().then(d=>{persistido=d&&typeof d==='object'?d:{};cargado=true;for(const v of ventanas.values()){v.minimizadoUsuario=!!persistido[v.id]?.min;colocar(v);}});
  Core.windows=Object.freeze({open:abrir,protect:proteger,relayout:programar,
   list:()=>[...ventanas.values()].map(v=>{const r=v.el.getBoundingClientRect();return {id:v.id,owner:v.owner,modo:v.el.dataset.modo,manual:!!persistido[v.id]?.manual,rect:[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)],z:Number(v.el.style.zIndex)||0};}),
