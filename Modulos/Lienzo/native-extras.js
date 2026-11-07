@@ -101,6 +101,10 @@
    if(box.parentElement!==host)host.append(box);root.dataset.gltSizes='1';show();};
   const soon=()=>{for(const ms of [40,160,360])setTimeout(show,ms);};for(const t of ['keydown','click'])document.addEventListener(t,soon,{capture:true,signal:api.signal});
   place();const timer=setInterval(place,300);
+  // Regiones protegidas críticas del gestor de ventanas de Core: el grosor de GLT y el control de opacidad visible (de Gartic o de GLT).
+  const visible=e=>e&&e.isConnected&&e.getClientRects().length?[e.getBoundingClientRect()]:[];const WM=window.GLTCore?.windows;
+  WM?.protect('lienzo:grosor',{owner:'Lienzo',critical:true,signal:api.signal,rects:()=>visible(box)});
+  WM?.protect('lienzo:opacidad',{owner:'Lienzo',critical:true,signal:api.signal,rects:()=>visible([...document.querySelectorAll('.bxopacity')].find(e=>!e.closest('#glt-root,#glt-capa-ventanas')&&e.getClientRects().length))});
   return()=>{clearInterval(timer);box.remove();delete root.dataset.gltSizes;};}});
 
  // Etiquetas «Grosor», «Opacidad» y «Color» en los bloques de la interfaz de Gartic, para que no se confundan los controles.
