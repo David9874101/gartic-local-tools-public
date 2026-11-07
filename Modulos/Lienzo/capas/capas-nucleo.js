@@ -265,7 +265,8 @@ function tramas(plan,{modelo='M2'}={}){let n=0;for(const v of plan.items)n+=mode
 function duracionMs(plan,opts){const n=tramas(plan,opts);return n?(n-1)*RITMO_MS:0;}
 
 // Decisión de publicar. estado: instantánea del emisor (status de GLTStrokeProtocol + ruta + visibilidad). reloj: salida de restante().
-function decidir({plan,estado,reloj,libro,turnoMs=null,modelo='M2',maxLoteC=20}){const m=[],dur=duracionMs(plan,{modelo});
+// sinPresupuesto: solo el preflight (el momento del envío lo decide otra política, p. ej. envio.estadoEnvio con el reloj).
+function decidir({plan,estado,reloj,libro,turnoMs=null,modelo='M2',maxLoteC=20,sinPresupuesto=false}){const m=[],dur=duracionMs(plan,{modelo});
  if(!plan.compatible)m.push('composición no publicable: '+[...new Set(plan.incidencias.filter(i=>i.grave).map(i=>i.tipo))].join(', '));
  if(!plan.ops.length)m.push('nada que publicar');
  const s=estado||{};
@@ -278,7 +279,8 @@ function decidir({plan,estado,reloj,libro,turnoMs=null,modelo='M2',maxLoteC=20})
   if(plan.ops.some(o=>libro.estadoDe(o.local)!==null))m.push('el plan contiene operaciones ya presentes en el libro');}
  // Presupuesto (E5). B/A: restante − máx(5 s, 10 % del turno) ≥ duración×1,5 + 3 s. C: solo lotes pequeños con confirmación.
  const necesario=dur*1.5+3000;let lote=null,confirmar=false;
- if(!reloj||reloj.clase==='C'){if(plan.ops.length>maxLoteC)m.push(`tiempo desconocido: como mucho ${maxLoteC} operaciones por lote`);confirmar=true;lote=maxLoteC;
+ if(sinPresupuesto){}
+ else if(!reloj||reloj.clase==='C'){if(plan.ops.length>maxLoteC)m.push(`tiempo desconocido: como mucho ${maxLoteC} operaciones por lote`);confirmar=true;lote=maxLoteC;
   if(reloj?.cota&&reloj.ms!=null&&reloj.ms<necesario)m.push('no cabe ni en la cota superior del tiempo');}
  else{const margen=Math.max(5000,.1*(turnoMs??0));if(reloj.ms-margen<necesario)m.push(`no cabe: restante ≈${(reloj.ms/1000).toFixed(1)} s − margen ${(margen/1000).toFixed(1)} s < ${(necesario/1000).toFixed(1)} s`);}
  return {permitido:!m.length,motivos:m,duracionMs:dur,necesarioMs:necesario,clase:reloj?.clase??'C',confirmar,lote};}
@@ -315,5 +317,94 @@ function separarNoEnviado(doc,libro,capaId,{confirmado=false}={}){if(!confirmado
 // publicado se archiva.
 function cerrarTurno(doc){for(const c of doc.capas){if(c.estado==='editable'||c.estado==='pendiente')c.estado='borrador';else if(c.estado==='publicando')c.estado='parcial';else if(c.estado==='publicada')c.estado='archivada';}}
 return {aplicarResultado,separarNoEnviado,cerrarTurno};})();
-window.GLTCapasNucleo=Object.freeze({...M.geometria,...M.reloj,...M.documento,...M.captura,...M.libro,...M.planificador,...M.sincronizar});
+// ── envio.mjs ──
+M.envio=(()=>{
+// Núcleo de capas (experimental, puro) · Envío automático a Gartic SIN botón obligatorio (2026-11-07).
+// Gartic no tiene capas y nada de lo enviado puede retirarse: el álbum es la lista de operaciones en el orden en que llegaron. Por eso:
+//  · Se envía SIEMPRE de abajo arriba y por capas: la «frontera» es la capa más alta con algo enviado (o intentado). Lo que hay por
+//    debajo de la frontera ya no admite trazos (Documento.tapadaPorPublicado) y lo que quedara sin enviar ahí «no se enviará».
+//  · La capa frontera queda «en vivo»: lo que se le añade va al final de la lista, encima de lo enviado y debajo de lo que falta: se
+//    envía al momento sin alterar el orden.
+//  · Las capas por encima de la frontera son LOCALES y totalmente editables hasta que el reloj del turno (E5) obliga a empezar a
+//    enviarlas para que quepan: entonces se envía la más baja con contenido (y así sucesivamente). No se usa una pausa del usuario como
+//    consentimiento: el plazo es el del turno y la cuenta atrás está a la vista. «Enviar ahora» es opcional.
+//  · Sin reloj fiable (clase C: multijugador o tiempo desconocido) no hay envío automático.
+//  · Una capa que no se puede reproducir fielmente (opacidad de capa, borrador sobre lo enviado por debajo, operación sin conversión,
+//    modo no validado) DETIENE el envío y muestra el motivo: no se salta ni se degrada.
+// Nada de esto envía: devuelve decisiones y planes que el integrador ejecuta con el emisor existente (GLTStrokeProtocol.event).
+const {tocan}=M.geometria;
+const {RITMO_MS}=M.planificador;
+const copia=x=>JSON.parse(JSON.stringify(x));
+const huellaDe=s=>{let h=0xcbf29ce484222325n;for(let i=0;i<s.length;i++){h^=BigInt(s.charCodeAt(i));h=h*0x100000001b3n&0xffffffffffffffffn;}return h.toString(16).padStart(16,'0');};
+const ENVIADA=new Set(['escrita','verificada']);
+const enLibro=(libro,local)=>libro?.estadoDe?.(local)!=null;
+// Entradas con operación que todavía no se han enviado ni intentado (contenido efectivo: tras el último «vaciar»).
+function pendientesDe(doc,c,libro){return doc.efectivas(c).filter(e=>(e.v||e.sinConversion)&&!e.publicada&&!enLibro(libro,e.local));}
+function enviadasDe(c,libro){return c.historial.filter(e=>e.v&&(e.publicada||ENVIADA.has(libro?.estadoDe?.(e.local)))).length;}
+// Índice de la capa más alta con algo enviado o intentado (−1 si ninguna).
+function frontera(doc,libro){let f=-1;doc.capas.forEach((c,i)=>{if(c.historial.some(e=>e.v&&(e.publicada||enLibro(libro,e.local))))f=i;});return f;}
+// Plan de envío de lo pendiente de UNA capa (la más baja enviable). Detector conservador; sal distingue una reanudación probada.
+function planDe(doc,libro,capaId,{modo='estandar',sal=''}={}){const i=doc.capas.findIndex(c=>c.id===capaId);if(i<0)throw Error('Capa inexistente');const c=doc.capas[i],inc=[];
+ const grave=(tipo,detalle,local=null)=>inc.push({tipo,capa:c.id,local,detalle,grave:true});
+ if(modo==='secreto'||modo==='cadaver')grave('modo-bloqueado',`Envío de capas bloqueado en ${modo}`);else if(modo!=='estandar')grave('modo-no-validado',`Modo ${modo} sin validar para el envío de capas`);
+ if(!c.visible)grave('capa-oculta','Capa oculta: no se envía');if(c.opacidad<1)grave('opacidad-de-capa','La opacidad de capa no existe en Gartic: pon la capa al 100 % u ocúltala');
+ if(doc.tapadaPorPublicado(c))grave('debajo-de-lo-enviado','Hay capas enviadas por encima: lo nuevo saldría encima de ellas');
+ // Lo que ya hay en la lista por debajo (heredado y lo enviado de las capas inferiores): un borrador de esta capa no puede tocarlo.
+ const debajo=[...doc.heredado.map(v=>({v,capa:'heredado'}))];for(let k=0;k<i;k++)for(const e of doc.efectivas(doc.capas[k]))if(e.v&&(e.publicada||enLibro(libro,e.local)))debajo.push({v:e.v,capa:doc.capas[k].id});
+ const ops=[];for(const e of pendientesDe(doc,c,libro)){if(e.sinConversion){grave('sin-conversion',`${e.origen}: ${e.motivo}`,e.local);continue;}const v=copia(e.v);
+  if(v[0]===2){const t=debajo.find(x=>tocan(v,x.v));if(t){grave('borrador-entre-capas',`El borrador tocaría ${t.capa==='heredado'?'lo heredado':'lo enviado de la capa '+t.capa}: en Gartic lo borraría`,e.local);continue;}}
+  if(v[0]===8)grave('relleno','Relleno y lazo no se envían desde capas',e.local);
+  v[1]=0;ops.push({v,capa:c.id,local:e.local});}
+ const items=ops.map(o=>o.v);return {turno:doc.turno,capas:[c.id],ops,items,incidencias:inc,compatible:!inc.length&&ops.length>0,huella:huellaDe(JSON.stringify(items)+'|'+sal)};}
+const duracionDe=n=>n?(n-1)*RITMO_MS:0;
+// Decisión de la política. reloj: salida de restante() (clase A/B/C y ms); turnoMs: duración del turno; enCurso: envío activo
+// ({capa,total,escritas}); bloqueo: motivo de pausa del integrador (socket, turno, anomalía…); forzar: «Enviar ahora» (opcional).
+function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloqueo=null,forzar=false,modo='estandar',automatico=true}){
+ const f=frontera(doc,libro),filas=[],avisos=[];
+ doc.capas.forEach((c,i)=>{const pend=pendientesDe(doc,c,libro).length,env=enviadasDe(c,libro);let tipo;
+  if(i<f)tipo=pend?'excluida':'enviada';else if(i===f)tipo=pend?'en-vivo-pendiente':'en-vivo';else tipo=!pend?'vacia':c.visible?'local':'oculta';
+  filas.push({id:c.id,nombre:c.nombre,tipo,pendientes:pend,enviadas:env,visible:c.visible});});
+ for(const r of filas){if(r.tipo==='excluida')avisos.push(`«${r.nombre}»: ${r.pendientes} operación(es) por debajo de lo enviado: no se enviarán`);
+  if((r.tipo==='enviada'||r.tipo==='en-vivo')&&!r.visible)avisos.push(`«${r.nombre}» está oculta aquí pero ya está en Gartic`);}
+ const cand=filas.filter((r,i)=>i>=f&&r.pendientes>0),vis=cand.filter(r=>r.visible);const pendientes=vis.reduce((a,r)=>a+r.pendientes,0);
+ const sin=libro?[...libro.ops.values()]:[],escritas=sin.filter(o=>ENVIADA.has(o.estado)).length,verificadas=sin.filter(o=>o.estado==='verificada').length;
+ const base={filas,avisos,pendientes,escritas,verificadas,frontera:f,duracionMs:duracionDe(pendientes)};
+ if(libro?.anomalias?.length)return {...base,estado:'error',motivo:'Anomalía en el envío: '+libro.anomalias[0].motivo,accion:null};
+ // Divergencia: algo enviado ya no está en el contenido local (p. ej. se vació la capa). Gartic lo conserva: no se sigue enviando.
+ const perdida=doc.capas.find(c=>{const ef=new Set(doc.efectivas(c));return c.historial.some(e=>e.v&&(e.publicada||enLibro(libro,e.local))&&!ef.has(e));});
+ if(perdida)return {...base,estado:'error',motivo:`«${perdida.nombre}»: se quitó en local contenido que ya está en Gartic (no se puede retirar del álbum)`,accion:null};
+ if(enCurso)return {...base,estado:'enviando',motivo:`Enviando «${doc.capa(enCurso.capa).nombre}»: ${enCurso.escritas}/${enCurso.total} escritas en el socket`,accion:null};
+ if(bloqueo)return {...base,estado:'pausado',motivo:bloqueo,accion:null};
+ if(!vis.length)return {...base,estado:escritas?(verificadas===escritas?'verificado':'verificacion'):'local',motivo:escritas?(verificadas===escritas?'Todo lo enviado está en la lista del servidor':`${escritas} operación(es) escritas en el socket; la comprobación final es el álbum`):'Nada que enviar todavía',accion:null};
+ const L=vis[0],hiddenDebajo=cand.filter(r=>!r.visible&&doc.capas.findIndex(c=>c.id===r.id)<doc.capas.findIndex(c=>c.id===L.id));
+ for(const r of hiddenDebajo)avisos.push(`«${r.nombre}» está oculta: al enviar las de encima quedará fuera`);
+ const plan=planDe(doc,libro,L.id,{modo});
+ if(!plan.compatible)return {...base,estado:'pausado',motivo:`«${L.nombre}» no se puede enviar fielmente: `+[...new Set(plan.incidencias.map(x=>x.detalle))].join(' · '),accion:null,plan,incompatible:L.id};
+ const enVivo=doc.capas.findIndex(c=>c.id===L.id)===f;
+ if(enVivo)return {...base,estado:'preparando',motivo:'Capa en vivo: lo nuevo se envía al momento',accion:{tipo:'enviar',capa:L.id,motivo:'en-vivo'},plan};
+ if(forzar)return {...base,estado:'preparando',motivo:'Envío solicitado',accion:{tipo:'enviar',capa:L.id,motivo:'manual'},plan};
+ if(!automatico)return {...base,estado:'local',motivo:'Envío automático desactivado',accion:null};
+ if(!reloj||reloj.clase==='C'||!Number.isFinite(reloj.ms))return {...base,estado:'pausado',motivo:'Tiempo del turno desconocido'+(reloj?.motivo?` (${reloj.motivo})`:'')+': el envío automático necesita el reloj del turno. Puedes usar «Enviar ahora».',accion:null,sinReloj:true};
+ const margen=Math.max(5000,.1*(turnoMs||0)),necesario=base.duracionMs*1.5+3000+margen,envioEnMs=reloj.ms-necesario;
+ if(envioEnMs<=0)return {...base,estado:'preparando',motivo:'Hay que empezar a enviar para que quepa en el turno',accion:{tipo:'enviar',capa:L.id,motivo:'tiempo'},plan,envioEnMs:0,necesarioMs:necesario};
+ return {...base,estado:'local',motivo:`Envío automático en ${Math.ceil(envioEnMs/1000)} s`,accion:null,envioEnMs,necesarioMs:necesario};}
+// Lo enviado (escrito o verificado) queda marcado en el documento: no se deshace, mueve ni elimina (reglas del Documento).
+function marcarEnviadas(doc,libro){let n=0;for(const c of doc.capas)for(const e of c.historial){if(!e.v)continue;const o=libro.ops.get(e.local);if(o&&ENVIADA.has(o.estado)&&!e.publicada){e.publicada=true;e.idGartic=o.idGartic;n++;}}return n;}
+// ¿Se puede reanudar sin duplicados ni desorden? Solo si lo que no está confirmado es un SUFIJO de lo intentado y cada operación de ese
+// sufijo se sabe no escrita (cancelada o no entregada) o ausente de la lista del servidor (tras conciliar). Si se puede, se liberan
+// (vuelven a ser pendientes) y el plan siguiente lleva otra sal; si no, se dice por qué y no se reanuda.
+function reanudable(doc,libro,{conLista=false}={}){const ops=[...libro.ops.values()].sort((a,b)=>a.ref-b.ref);
+ if(libro.anomalias.length)return {ok:false,motivo:'Hay anomalías en el libro'};
+ const seguras=new Set(conLista?['cancelada','no_enviada','ausente']:['cancelada','no_enviada']),firmes=new Set(conLista?['verificada']:['escrita','verificada']);
+ const k=ops.findIndex(o=>!firmes.has(o.estado));if(k<0)return {ok:true,liberadas:[]};
+ const resto=ops.slice(k);const mala=resto.find(o=>!seguras.has(o.estado));
+ if(mala)return {ok:false,motivo:mala.estado==='incierta'||mala.estado==='encolada'?'Hay operaciones en estado incierto: se necesita la lista del servidor para saber si llegaron':`Orden no reproducible: una operación posterior está ${mala.estado}`};
+ libro.liberar(resto.map(o=>o.local),{confirmado:true});for(const c of doc.capas)for(const e of c.historial)if(resto.some(o=>o.local===e.local)){e.publicada=false;delete e.idGartic;}
+ return {ok:true,liberadas:resto.map(o=>o.local)};}
+// Antes de «Listo»: ¿queda algo sin enviar o en curso? (el integrador pregunta al usuario; nunca se pulsa «Listo» por esto).
+function antesDeListo(est){if(!est)return null;const r=[];if(est.estado==='enviando')r.push(est.motivo);if(est.pendientes)r.push(`${est.pendientes} operación(es) sin enviar`);
+ if(est.estado==='pausado'||est.estado==='error')r.push('Envío detenido: '+est.motivo);const ex=est.filas.filter(f=>f.tipo==='excluida').reduce((a,f)=>a+f.pendientes,0);if(ex)r.push(`${ex} operación(es) que no se enviarán (debajo de lo enviado)`);
+ return r.length?{motivos:r,enviando:est.estado==='enviando',pendientes:est.pendientes}:null;}
+return {enLibro,pendientesDe,enviadasDe,frontera,planDe,duracionDe,estadoEnvio,marcarEnviadas,reanudable,antesDeListo};})();
+window.GLTCapasNucleo=Object.freeze({...M.geometria,...M.reloj,...M.documento,...M.captura,...M.libro,...M.planificador,...M.sincronizar,...M.envio});
 })();

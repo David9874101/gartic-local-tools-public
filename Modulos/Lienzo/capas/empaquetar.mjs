@@ -3,7 +3,7 @@
 // y la palabra export, encierra cada módulo en su propio ámbito y une sus exportaciones en window.GLTCapasNucleo.
 // Uso: node Modulos/Lienzo/capas/empaquetar.mjs [--comprobar]   (--comprobar: falla si capas-nucleo.js no está al día)
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
-const AQUI=path.dirname(fileURLToPath(import.meta.url)),ORDEN=['geometria','reloj','documento','captura','libro','planificador','sincronizar'];
+const AQUI=path.dirname(fileURLToPath(import.meta.url)),ORDEN=['geometria','reloj','documento','captura','libro','planificador','sincronizar','envio'];
 export function empaquetar(){const partes=[],todas=[];
  for(const m of ORDEN){let s=fs.readFileSync(path.join(AQUI,'nucleo',m+'.mjs'),'utf8');const exp=[];
   s=s.replace(/^import\s*\{([^}]*)\}\s*from\s*'\.\/(\w+)\.mjs';?/gm,(_,n,de)=>{if(!ORDEN.includes(de)||ORDEN.indexOf(de)>=ORDEN.indexOf(m))throw Error(`${m}: importación no admitida de ${de}`);return `const {${n}}=M.${de};`;});

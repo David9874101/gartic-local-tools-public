@@ -37,7 +37,8 @@ export function tramas(plan,{modelo='M2'}={}){let n=0;for(const v of plan.items)
 export function duracionMs(plan,opts){const n=tramas(plan,opts);return n?(n-1)*RITMO_MS:0;}
 
 // Decisión de publicar. estado: instantánea del emisor (status de GLTStrokeProtocol + ruta + visibilidad). reloj: salida de restante().
-export function decidir({plan,estado,reloj,libro,turnoMs=null,modelo='M2',maxLoteC=20}){const m=[],dur=duracionMs(plan,{modelo});
+// sinPresupuesto: solo el preflight (el momento del envío lo decide otra política, p. ej. envio.estadoEnvio con el reloj).
+export function decidir({plan,estado,reloj,libro,turnoMs=null,modelo='M2',maxLoteC=20,sinPresupuesto=false}){const m=[],dur=duracionMs(plan,{modelo});
  if(!plan.compatible)m.push('composición no publicable: '+[...new Set(plan.incidencias.filter(i=>i.grave).map(i=>i.tipo))].join(', '));
  if(!plan.ops.length)m.push('nada que publicar');
  const s=estado||{};
@@ -50,7 +51,8 @@ export function decidir({plan,estado,reloj,libro,turnoMs=null,modelo='M2',maxLot
   if(plan.ops.some(o=>libro.estadoDe(o.local)!==null))m.push('el plan contiene operaciones ya presentes en el libro');}
  // Presupuesto (E5). B/A: restante − máx(5 s, 10 % del turno) ≥ duración×1,5 + 3 s. C: solo lotes pequeños con confirmación.
  const necesario=dur*1.5+3000;let lote=null,confirmar=false;
- if(!reloj||reloj.clase==='C'){if(plan.ops.length>maxLoteC)m.push(`tiempo desconocido: como mucho ${maxLoteC} operaciones por lote`);confirmar=true;lote=maxLoteC;
+ if(sinPresupuesto){}
+ else if(!reloj||reloj.clase==='C'){if(plan.ops.length>maxLoteC)m.push(`tiempo desconocido: como mucho ${maxLoteC} operaciones por lote`);confirmar=true;lote=maxLoteC;
   if(reloj?.cota&&reloj.ms!=null&&reloj.ms<necesario)m.push('no cabe ni en la cota superior del tiempo');}
  else{const margen=Math.max(5000,.1*(turnoMs??0));if(reloj.ms-margen<necesario)m.push(`no cabe: restante ≈${(reloj.ms/1000).toFixed(1)} s − margen ${(margen/1000).toFixed(1)} s < ${(necesario/1000).toFixed(1)} s`);}
  return {permitido:!m.length,motivos:m,duracionMs:dur,necesarioMs:necesario,clase:reloj?.clase??'C',confirmar,lote};}
