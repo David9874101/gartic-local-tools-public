@@ -47,7 +47,7 @@ try{
   const cx=w.left+Math.min(w.width/2,60),cy=w.top+Math.min(w.height/2,14),arriba=document.elementFromPoint(cx,cy);
   return {panel:[Math.round(w.left),Math.round(w.top),Math.round(w.width),Math.round(w.height)],modo:p.dataset.modo||'antiguo',vista:[innerWidth,innerHeight],lienzo:[Math.round(lz.left),Math.round(lz.top),Math.round(lz.width),Math.round(lz.height)],
    tapadoPct:Math.round(1000*inter(w,lz)/(lz.width*lz.height))/10,criticos:nat.filter(e=>cruza(w,e.getBoundingClientRect())).map(e=>e.className),
-   nativosAccesibles:accesibles.filter(a=>!a.ok).map(a=>a.c),panelArriba:!!arriba&&!!arriba.closest('#glt-capas'),regiones:window.GLTCore?.windows?.regions?.().filter(g=>g.critical).map(g=>g.rect),dentro:w.left>=0&&w.top>=0&&w.right<=innerWidth+1&&w.bottom<=innerHeight+1}})()`);
+   nativosAccesibles:accesibles.filter(a=>!a.ok).map(a=>a.c),panelArriba:!!arriba&&!!arriba.closest('#glt-capas'),regiones:window.GLTCore?.windows?.regions?.().filter(g=>g.critical).map(g=>g.rect),ids:[...new Set((window.GLTCore?.windows?.regions?.()||[]).filter(g=>!g.id.startsWith('heredada:')&&!g.id.startsWith('ventana:')).map(g=>g.id+(g.critical?'*':'')+(g.transitoria?'~':'')))],grosorOpacidad:(window.GLTCore?.windows?.regions?.()||[]).filter(g=>/^lienzo:(grosor|opacidad)$/.test(g.id)).filter(g=>cruza(w,{left:g.rect[0],top:g.rect[1],right:g.rect[0]+g.rect[2],bottom:g.rect[1]+g.rect[3]})).map(g=>g.id),dentro:w.left>=0&&w.top>=0&&w.right<=innerWidth+1&&w.bottom<=innerHeight+1}})()`);
  const foto=async n=>{try{const {data}=await page.cdp.send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(evDir,n),Buffer.from(data,'base64'));}catch{}};
  const listeners=async()=>{let n=0;for(const e of ['document','window']){const {result}=await page.cdp.send('Runtime.evaluate',{expression:e});const r=await page.cdp.send('DOMDebugger.getEventListeners',{objectId:result.objectId});n+=r.listeners.length;}return n;};
  const nuevo=await I("!!window.GLTCore?.windows");evid.gestor=nuevo;
@@ -65,6 +65,7 @@ try{
  check('R1 resoluciones: el panel completo o compacto nunca tapa el lienzo por sí solo; la pastilla minimizada, solo si no hay hueco y < 2 %',res.every(r=>r.tapadoPct===0||r.modo==='min'&&r.tapadoPct<2),res.map(r=>`${r.etq}: ${r.modo} ${r.tapadoPct} %`));
  check('R2 resoluciones: no tapa controles críticos, queda dentro de la vista y todos los nativos reciben el clic',res.every(r=>r.criticos.length===0&&r.dentro&&r.nativosAccesibles.length===0),res.filter(r=>r.criticos.length||!r.dentro||r.nativosAccesibles.length));
  check('R3 apilamiento: el panel queda por encima del lienzo de GLT y de la página en todas las resoluciones',res.every(r=>r.panelArriba),res.filter(r=>!r.panelArriba).map(r=>r.etq));
+ if(nuevo&&res[0].ids)check('R5 regiones de grosor y opacidad registradas como críticas y nunca tapadas por el panel',res.every(r=>r.ids.includes('lienzo:grosor*')&&r.ids.includes('lienzo:opacidad*')&&r.grosorOpacidad.length===0),res.map(r=>`${r.etq}: ${r.ids.join(' ')} · tapa ${r.grosorOpacidad.join(',')||'nada'}`));
  check('R4 0 tramas mientras se monta y se recoloca el panel de capas',frames().length===f0,{tramas:frames().length-f0});
  if(!nuevo){evid.nota='Panel anterior (sin GLTCore.windows): solo se miden las resoluciones';throw Object.assign(Error('fin-antes'),{fin:true});}
 
@@ -100,6 +101,15 @@ try{
  await arrastrar(0,0,[tr[0]-pw[2]-12+8,tr[1]+40+((await cab())[1]-pw[1])]);await sleep(1200);const junto=await medir();const q2=await quieto(5000);const junto2=await medir();
  check('W16 las regiones no provocan movimiento continuo: 0 cambios en 5 s (automática a 1366×768; manual junto a las herramientas)',q1===0&&q2===0&&junto.criticos.length===0&&JSON.stringify(junto.panel)===JSON.stringify(junto2.panel),{q1,q2,junto:junto.panel});
  {const [hx2,hy2]=await cab();await M({type:'mouseMoved',x:hx2,y:hy2});for(const n of [1,2]){await M({type:'mousePressed',x:hx2,y:hy2,button:'left',buttons:1,clickCount:n});await M({type:'mouseReleased',x:hx2,y:hy2,button:'left',buttons:0,clickCount:n});}await sleep(400);}
+ {const p0=(await medir()).panel;await I("window.GLTCore.ui.notice('prueba-hud','Aviso de prueba sin acción');true");await sleep(300);const q=await quieto(3000);const reg=await I("window.GLTCore.windows.regions().filter(g=>g.id==='core:avisos')");const p1=(await medir()).panel;
+  await I("window.GLTCore.ui.notice('prueba-hud',null);true");await sleep(300);const fuera=await I("window.GLTCore.windows.regions().filter(g=>g.id==='core:avisos').length");
+  check('W17 aviso sin acción: región core:avisos transitoria y no crítica; el panel automático no se mueve (0 cambios en 3 s) y la región se va con el aviso',reg.length===1&&reg[0].transitoria&&!reg[0].critical&&q===0&&JSON.stringify(p0)===JSON.stringify(p1)&&fuera===0,{reg,q,p0,p1,fuera});}
+ {await I("window.GLTCore.ui.notice('prueba-hud2','Aviso con acción',{action:{label:'Aceptar',run:()=>{window.__avisoPulsado=true;}}});true");await sleep(300);
+  const n=await I("(()=>{const r=document.getElementById('glt-notices').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()");await arrastrar(0,0,[n[0],n[1]+((await cab())[1]-(await medir()).panel[1])]);await sleep(2200);
+  const tras=await medir(),reg=await I("window.GLTCore.windows.regions().filter(g=>g.id==='core:avisos')"),boton=await I("(()=>{const b=document.querySelector('#glt-notices .glt-notice-action');const r=b.getBoundingClientRect();const t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return t===b||b.contains(t)})()");
+  await I("document.querySelector('#glt-notices .glt-notice-action').click();true");const pulsado=await I('!!window.__avisoPulsado');await I("window.GLTCore.ui.notice('prueba-hud2',null);true");
+  check('W18 aviso con acción: la región pasa a crítica, el panel colocado encima se aparta y el botón recibe el clic',reg.length===1&&reg[0].critical&&boton&&pulsado,{reg,boton,pulsado,panel:tras.panel});
+  {const [hx3,hy3]=await cab();await M({type:'mouseMoved',x:hx3,y:hy3});for(const k of [1,2]){await M({type:'mousePressed',x:hx3,y:hy3,button:'left',buttons:1,clickCount:k});await M({type:'mouseReleased',x:hx3,y:hy3,button:'left',buttons:0,clickCount:k});}await sleep(400);}}
  const lista=await I("window.GLTCore.windows.list()");check('W8 una sola ventana registrada, con dueño',lista.length===1&&lista[0].id==='capas'&&/Capas/.test(lista[0].owner),lista);
  // Tema: cambiar el de Core actualiza la ventana sin recargar.
  const bg=await I("(()=>{const r=document.getElementById('glt-root');r.dataset.gltTheme='light';window.GLTCore.ui.syncTheme();const a=getComputedStyle(document.getElementById('glt-capas')).backgroundColor;r.dataset.gltTheme='gartic';window.GLTCore.ui.syncTheme();return [a,getComputedStyle(document.getElementById('glt-capas')).backgroundColor]})()");
@@ -120,11 +130,15 @@ try{
  check('W15 el gestor no altera las coordenadas del lienzo (tamaño interno, estilo de la superficie, anfitrión y escenario)',c0===c1&&c1===c2,{c0:JSON.parse(c0),iguales:[c0===c1,c1===c2],c2:c0===c2?null:JSON.parse(c2)});
  await foto('despues-panel-1920.png');
  // Limpieza: al apagar las capas no queda capa de ventanas, ventana ni listeners de más; al apagar Lienzo, tampoco.
- await setCapas(false);await sleep(500);const limpio=await I("({capa:!!document.getElementById('glt-capa-ventanas'),ventanas:document.querySelectorAll('.glt-v').length,lista:window.GLTCore.windows.list().length,regiones:window.GLTCore.windows.regions().filter(g=>!g.id.startsWith('heredada:')).length})");const lFin=await listeners();
- check('W12 limpieza: sin capa de ventanas, ventanas, regiones del Lienzo ni listeners de más al apagar las capas',!limpio.capa&&limpio.ventanas===0&&limpio.lista===0&&limpio.regiones===0&&lFin===lBase,{limpio,lBase,lFin});
+ await setCapas(false);await sleep(500);const limpio=await I("({capa:!!document.getElementById('glt-capa-ventanas'),ventanas:document.querySelectorAll('.glt-v').length,lista:window.GLTCore.windows.list().length,regiones:window.GLTCore.windows.regions().filter(g=>g.id==='lienzo:superficie'||g.id==='gartic:controles').length})");const lFin=await listeners();
+ check('W12 limpieza: sin capa de ventanas, ventanas, regiones del panel de capas ni listeners de más al apagar las capas',!limpio.capa&&limpio.ventanas===0&&limpio.lista===0&&limpio.regiones===0&&lFin===lBase,{limpio,lBase,lFin});
  for(let i=0;i<3;i++){await setCapas(true);await sleep(500);await setCapas(false);await sleep(300);}const lCic=await listeners(),dup=await I("document.querySelectorAll('#glt-capa-ventanas,.glt-v').length");
  check('W13 tres ciclos de montar y desmontar: sin ventanas duplicadas ni listeners acumulados',dup===0&&lCic===lBase,{dup,lBase,lCic});
  check('W14 0 tramas en toda la prueba del gestor',frames().length===f0,{tramas:frames().length-f0});
+ // W19: al apagar Lienzo no queda ninguna región lienzo:* (grosor y opacidad se liberan con api.signal).
+ {const antes=await I("window.GLTCore.windows.regions().filter(g=>g.id.startsWith('lienzo:')).map(g=>g.id)");await I(SW+'.click()');await until(async()=>await I("!!document.getElementById('glt-guard')?.open")||await lc()!=='ACTIVE',2000).catch(()=>{});
+  await I("document.getElementById('glt-guard-confirm')?.click();true");await until(async()=>await lc()==='LOADED',8000).catch(()=>{});await sleep(400);const despues=await I("window.GLTCore.windows.regions().filter(g=>g.id.startsWith('lienzo:')).map(g=>g.id)");
+  check('W19 al apagar Lienzo se liberan sus regiones (grosor y opacidad incluidas)',antes.includes('lienzo:grosor')&&antes.includes('lienzo:opacidad')&&despues.length===0,{antes,despues});}
  evid.erroresPagina=page.errors.slice(0,10);check('sin excepciones de página',!page.errors.some(e=>/capas|GLTCore|ventan|windows/i.test(e)),page.errors.slice(0,3));
 }catch(e){if(!e.fin)check('ejecución',false,{error:String(e.message||e).slice(0,400)});}
 finally{try{page?.close();}catch{}try{await chrome?.close();}catch{}try{game.close();}catch{}}
