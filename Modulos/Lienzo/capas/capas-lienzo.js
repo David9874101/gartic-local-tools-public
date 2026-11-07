@@ -176,15 +176,19 @@
    lb.despacho({stage:d.stage,d:d.d,packetId:d.packetId,ref});if(envio)envio.escritas=envio.plan.ops.filter(o=>['escrita','parcial'].includes(lb.estadoDe(o.local))||lb.ops.get(o.local)?.paquetes.some(x=>x.stage==='written')).length;});
   // El seguimiento del despacho sigue vivo hasta que termine un envío en curso (para registrar sus cancelaciones).
   let soltarDespacho=false;sig.addEventListener('abort',()=>{if(envio)soltarDespacho=true;else offDespacho?.();},{once:true});
-  function motivoParada(){const st=P()?.status?.(),b=envio.base;if(!st)return 'sin estado del emisor';if(sig.aborted)return 'Lienzo o las capas se desactivaron';if(!st.enabled)return 'envío de GLT desactivado';
-   if(!st.socketOpen||!st.roundContext)return 'socket';if(st.turn!==b.turno)return 'cambio de turno';if(st.openSockets!==1)return 'socket';if(st.roundsEnded!==b.rondas)return 'ronda terminada';
+  function motivoParada(){const st=P()?.status?.(),b=envio.base;if(!st)return 'sin estado del emisor';if(sig.aborted)return 'Lienzo o las capas se desactivaron';
+   // Primero el socket (antes que «envío desactivado», que el emisor también marca durante una reconexión): cerrado, sin ronda, OTRO
+   // socket (captured cuenta los sockets observados: una reconexión rápida puede no verse cerrada en el estado, que llega con retraso)
+   // o turno desconocido (estado aún no recibido tras reconectar). Todo ello exige la lista del servidor para reanudar.
+   if(!st.socketOpen||!st.roundContext||st.captured!==b.socket||st.turn==null||st.openSockets!==1)return 'socket';if(!st.enabled)return 'envío de GLT desactivado';
+   if(st.turn!==b.turno)return 'cambio de turno';if(st.roundsEnded!==b.rondas)return 'ronda terminada';
    if(pantalla()!=='draw')return 'fuera de la pantalla de dibujo';if((st.resync?.resent||0)!==b.reenviadas||st.resync?.state==='resending')return 'resincronización del emisor';if(envio.libro.anomalias.length)return 'anomalía en el libro';return null;}
   // Parar: no alimentar más y retirar de la cola lo que siga sin escribir (orden existente). Lo escrito no se toca ni se reenvía.
   function parar(m){if(!envio||envio.parada)return;envio.parada=m;for(const o of envio.plan.ops){if(envio.libro.estadoDe(o.local)!=='encolada')continue;const ref=envio.libro.ops.get(o.local).ref;P()?.cancelPending?.(o.v[0]>=3?{actionId:ref}:{sourceStrokeId:ref});}}
   async function enviarPlan(plan){const d=N.decidir({plan,estado:instantanea(),reloj:null,libro,sinPresupuesto:true});
    // Preflight no superado: aviso transitorio (se vuelve a evaluar en 2 s); no envía nada ni toca el libro.
    if(!d.permitido){rechazo={motivo:'No se puede enviar ahora: '+d.motivos.join(' · '),t:Date.now()};return;}rechazo=null;
-   const st=P().status(),D=doc,LB=libro;try{LB.abrir(plan);}catch(e){bloqueo='No se puede enviar: '+e.message;return;}envio={plan,libro:LB,doc:D,capa:plan.capas[0],total:plan.ops.length,escritas:0,parada:null,base:{turno:st.turn,rondas:st.roundsEnded,reenviadas:st.resync?.resent||0}};pintarPanel();
+   const st=P().status(),D=doc,LB=libro;try{LB.abrir(plan);}catch(e){bloqueo='No se puede enviar: '+e.message;return;}envio={plan,libro:LB,doc:D,capa:plan.capas[0],total:plan.ops.length,escritas:0,parada:null,base:{turno:st.turn,rondas:st.roundsEnded,reenviadas:st.resync?.resent||0,socket:st.captured}};pintarPanel();
    try{for(const o of plan.ops){
      for(;;){const m=motivoParada();if(m){parar(m);break;}const enVuelo=plan.ops.filter(x=>LB.estadoDe(x.local)==='encolada').length;if(enVuelo<VENTANA&&(P().status().queued||0)<VENTANA*2)break;await espera(30);}
      if(envio.parada)break;LB.encolada(o.local);const ref=LB.ops.get(o.local).ref;
@@ -201,7 +205,8 @@
    if(!conLista&&porSocket){if(libro.planes.length&&[...libro.ops.values()].some(o=>!['verificada'].includes(o.estado)))bloqueo=bloqueo||'Conexión perdida o recarga durante el envío: comprueba con la lista del servidor antes de seguir';return false;}
    if(conLista){const tl=P()?.turnLog?.();if(!tl||tl.turn!==doc.turno||!tl.base){bloqueo='No hay lista del servidor para este turno todavía: no se reanuda';return false;}libro.conciliar(tl.items.map(x=>x.v));}
    const r=N.reanudable(doc,libro,{conLista});if(!r.ok){bloqueo='No se reanuda: '+r.motivo;return false;}
-   if(r.liberadas.length||conLista)salSeq++;if(conLista){for(const p of libro.planes)if(p.motivo==='socket'||p.motivo==='restaurado tras recarga')p.motivo+=' (conciliado)';}bloqueo=null;guardar();return true;}
+   // Solo se guarda si algo cambió (un guardado de más reescribiría el contador de referencias con el valor en memoria).
+   const cambio=r.liberadas.length>0||conLista;if(cambio)salSeq++;if(conLista){for(const p of libro.planes)if(p.motivo==='socket'||p.motivo==='restaurado tras recarga')p.motivo+=' (conciliado)';}bloqueo=null;if(cambio)guardar();return true;}
   function tick(){if(sig.aborted||!doc||!libro||normal)return;const {reloj,turnoMs}=relojTurno();
    if(rechazo&&Date.now()-rechazo.t>2000)rechazo=null;
    sync=N.estadoEnvio({doc,libro,reloj,turnoMs,enCurso:envio?{capa:envio.capa,total:envio.total,escritas:envio.escritas}:null,bloqueo:bloqueo||rechazo?.motivo||null,forzar,automatico:!!ajustes.envio});
