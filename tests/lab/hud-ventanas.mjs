@@ -51,8 +51,11 @@ try{
  const foto=async n=>{try{const {data}=await page.cdp.send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(evDir,n),Buffer.from(data,'base64'));}catch{}};
  const listeners=async()=>{let n=0;for(const e of ['document','window']){const {result}=await page.cdp.send('Runtime.evaluate',{expression:e});const r=await page.cdp.send('DOMDebugger.getEventListeners',{objectId:result.objectId});n+=r.listeners.length;}return n;};
  const nuevo=await I("!!window.GLTCore?.windows");evid.gestor=nuevo;
- await sleep(1200);await fresh();await vista(1920,1080);const lBase=await listeners();const f0=frames().length;
- await setCapas(true);await until(()=>I("document.querySelectorAll('canvas.glt-capas-lienzo').length>=2"),6000);await sleep(800);
+ const coords=()=>I("(()=>{const a=window.__a,s=a.surface,r=e=>{const b=e.getBoundingClientRect();return [b.left,b.top,b.width,b.height].map(x=>Math.round(x*100)/100)};return JSON.stringify({W:a.W,H:a.H,sw:s.width,sh:s.height,st:[s.style.transform,s.style.left,s.style.top,s.style.width,s.style.height],host:r(a.host),stage:r(a.stage),surf:r(s)})})()");
+ // Movimientos del panel durante ms (cambios de style o de modo): debe ser 0 si nada cambia.
+ const quieto=ms=>I(`new Promise(res=>{const p=document.getElementById('glt-capas');let n=0;const o=new MutationObserver(m=>{n+=m.length;});o.observe(p,{attributes:true,attributeFilter:['style','data-modo','data-compacto','data-min']});setTimeout(()=>{o.disconnect();res(n)},${ms});})`);
+ await sleep(1200);await fresh();await vista(1920,1080);const lBase=await listeners();const f0=frames().length;const c0=await coords();
+ await setCapas(true);await until(()=>I("document.querySelectorAll('canvas.glt-capas-lienzo').length>=2"),6000);await sleep(800);const c1=await coords();
 
  // ═══ 1. Resoluciones obligatorias y zoom del navegador (CSS px = pantalla / zoom) ═══
  const RES=[[1920,1080],[1600,900],[1366,768],[1280,720],[1024,768],[1536,864,1.25,'1920×1080 al 125 %'],[1280,720,1.5,'1920×1080 al 150 %'],[1093,615,1.25,'1366×768 al 125 %']];const res=[];
@@ -83,11 +86,20 @@ try{
  const conDlg=await I("({capa:document.getElementById('glt-capa-ventanas')?.hasAttribute('data-dialogo'),pe:getComputedStyle(document.getElementById('glt-capas')).pointerEvents})");
  await page.main("document.getElementById('dlg-prueba').remove();true");await sleep(200);const sinDlg=await I("({capa:document.getElementById('glt-capa-ventanas')?.hasAttribute('data-dialogo'),pe:getComputedStyle(document.getElementById('glt-capas')).pointerEvents})");
  check('W5 diálogo de Gartic abierto: las ventanas de GLT ceden (sin eventos) y vuelven al cerrarlo',conDlg.capa===true&&conDlg.pe==='none'&&sinDlg.capa===false&&sinDlg.pe==='auto',{conDlg,sinDlg});
+ {const p=(await medir()).panel,cx=p[0]+p[2]/2,cy=p[1]+p[3]/2;
+  await page.main(`(()=>{const d=document.createElement('div');d.id='dlg-b';d.setAttribute('role','dialog');d.textContent='Diálogo';Object.assign(d.style,{position:'fixed',left:'${cx-60}px',top:'${cy-30}px',width:'120px',height:'60px',background:'#fff',zIndex:10});document.body.append(d);return true})()`);await sleep(250);
+  const sobre=await page.main(`document.elementFromPoint(${cx},${cy})?.id||null`);await page.main("document.getElementById('dlg-b').remove();true");await sleep(250);
+  check('W5b con una ventana de GLT encima de un diálogo de la página, el clic llega al diálogo',sobre==='dlg-b',{sobre,panel:p});}
  await I("[...document.querySelectorAll('#glt-capas .glt-v-cab button')].find(b=>b.title==='Minimizar').click();true");await sleep(300);const min=await medir();
  await I("[...document.querySelectorAll('#glt-capas .glt-v-cab button')].find(b=>b.title==='Restaurar').click();true");await sleep(300);const rest=await medir();
  check('W6 minimizar (pastilla) y restaurar desde la propia ventana',min.modo==='min'&&min.panel[3]<=40&&rest.modo!=='min'&&rest.panel[3]>100,{min:min.panel,rest:[rest.modo,rest.panel]});
  const [hx,hy]=await cab();await M({type:'mouseMoved',x:hx,y:hy});for(const n of [1,2]){await M({type:'mousePressed',x:hx,y:hy,button:'left',buttons:1,clickCount:n});await M({type:'mouseReleased',x:hx,y:hy,button:'left',buttons:0,clickCount:n});}await sleep(400);const auto=await medir();
  check('W7 doble clic en la cabecera: vuelve a la colocación automática (fuera del lienzo)',auto.tapadoPct===0&&auto.criticos.length===0,auto);
+ await vista(1366,768);const q1=await quieto(5000);await vista(1920,1080);
+ const tr=await I("(()=>{const r=document.querySelector('.tools').getBoundingClientRect();return [r.left,r.top]})()"),pw=(await medir()).panel;
+ await arrastrar(0,0,[tr[0]-pw[2]-12+8,tr[1]+40+((await cab())[1]-pw[1])]);await sleep(1200);const junto=await medir();const q2=await quieto(5000);const junto2=await medir();
+ check('W16 las regiones no provocan movimiento continuo: 0 cambios en 5 s (automática a 1366×768; manual junto a las herramientas)',q1===0&&q2===0&&junto.criticos.length===0&&JSON.stringify(junto.panel)===JSON.stringify(junto2.panel),{q1,q2,junto:junto.panel});
+ {const [hx2,hy2]=await cab();await M({type:'mouseMoved',x:hx2,y:hy2});for(const n of [1,2]){await M({type:'mousePressed',x:hx2,y:hy2,button:'left',buttons:1,clickCount:n});await M({type:'mouseReleased',x:hx2,y:hy2,button:'left',buttons:0,clickCount:n});}await sleep(400);}
  const lista=await I("window.GLTCore.windows.list()");check('W8 una sola ventana registrada, con dueño',lista.length===1&&lista[0].id==='capas'&&/Capas/.test(lista[0].owner),lista);
  // Tema: cambiar el de Core actualiza la ventana sin recargar.
  const bg=await I("(()=>{const r=document.getElementById('glt-root');r.dataset.gltTheme='light';window.GLTCore.ui.syncTheme();const a=getComputedStyle(document.getElementById('glt-capas')).backgroundColor;r.dataset.gltTheme='gartic';window.GLTCore.ui.syncTheme();return [a,getComputedStyle(document.getElementById('glt-capas')).backgroundColor]})()");
@@ -104,6 +116,8 @@ try{
   await M({type:'mouseReleased',x:c[0]+c[2],y:c[1],button:'left',buttons:0,clickCount:1});await sleep(400);}
  const minis=await I("[...document.querySelectorAll('#glt-capas .glt-capas-mini canvas')].map(c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i])n++;return n})");
  check('W11 miniaturas reales: una por capa y la de la capa dibujada con tinta; el trazo en capas no envía nada',minis.length===orden1.length&&minis.some(n=>n>0)&&frames().length===f1,{minis,tramas:frames().length-f1});
+ await vista(1920,1080);const c2=await coords();
+ check('W15 el gestor no altera las coordenadas del lienzo (tamaño interno, estilo de la superficie, anfitrión y escenario)',c0===c1&&c1===c2,{c0:JSON.parse(c0),iguales:[c0===c1,c1===c2],c2:c0===c2?null:JSON.parse(c2)});
  await foto('despues-panel-1920.png');
  // Limpieza: al apagar las capas no queda capa de ventanas, ventana ni listeners de más; al apagar Lienzo, tampoco.
  await setCapas(false);await sleep(500);const limpio=await I("({capa:!!document.getElementById('glt-capa-ventanas'),ventanas:document.querySelectorAll('.glt-v').length,lista:window.GLTCore.windows.list().length,regiones:window.GLTCore.windows.regions().filter(g=>!g.id.startsWith('heredada:')).length})");const lFin=await listeners();
