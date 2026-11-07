@@ -82,5 +82,5 @@ export function reanudable(doc,libro,{conLista=false}={}){const ops=[...libro.op
  return {ok:true,liberadas:resto.map(o=>o.local)};}
 // Antes de «Listo»: ¿queda algo sin enviar o en curso? (el integrador pregunta al usuario; nunca se pulsa «Listo» por esto).
 export function antesDeListo(est){if(!est)return null;const r=[];if(est.estado==='enviando')r.push(est.motivo);if(est.pendientes)r.push(`${est.pendientes} operación(es) sin enviar`);
- if(est.estado==='pausado'||est.estado==='error')r.push('Envío detenido: '+est.motivo);const ex=est.filas.filter(f=>f.tipo==='excluida').reduce((a,f)=>a+f.pendientes,0);if(ex)r.push(`${ex} operación(es) que no se enviarán (debajo de lo enviado)`);
+ if(est.sinReloj)r.push('el envío automático no está disponible (tiempo del turno desconocido)');else if(est.estado==='pausado'||est.estado==='error')r.push('envío detenido: '+est.motivo.replace(/\.$/,''));const ex=est.filas.filter(f=>f.tipo==='excluida').reduce((a,f)=>a+f.pendientes,0);if(ex)r.push(`${ex} operación(es) que no se enviarán (debajo de lo enviado)`);
  return r.length?{motivos:r,enviando:est.estado==='enviando',pendientes:est.pendientes}:null;}
