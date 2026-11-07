@@ -83,11 +83,11 @@ Persistencia: `chrome.storage.local['glt:core:windows']` = `{id: {x, y, manual, 
 | `ventana:*` | Core | no | las demás ventanas gestionadas |
 
 - Se registran con `signal`: al desmontar Lienzo o las capas desaparecen y no queda ninguna.
-- Pendiente: la barra de grosor y opacidad de GLT y los avisos no tienen región propia; hoy la barra se cubre con `.options`. Especificación en §5.1.
+- Grosor, opacidad y avisos: §5.1.
 
-### 5.1 Especificación: grosor, opacidad y avisos de GLT (no implementada)
+### 5.1 Grosor, opacidad y avisos de GLT (implementado en `exp/glt-hud-etapa3`: `58f0580` y `31a7bd4`)
 
-Hoy la barra de grosor de GLT y la opacidad solo quedan protegidas porque están dentro de `.options`. Los avisos no tienen región. Diseño propuesto:
+Implementado según este diseño. Pruebas en `hud-ventanas` (R5, W17, W18 y W19, 26/26). Limitación: un aviso emitido antes de que cargue `core-windows.js` registra su región con el siguiente aviso.
 
 | Región | Dueño y lugar de registro | Crítica | Rectángulos | Ciclo de vida |
 |---|---|---|---|---|
