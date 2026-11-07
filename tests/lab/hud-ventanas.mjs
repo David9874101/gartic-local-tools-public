@@ -77,7 +77,10 @@ try{
  await arrastrar(0,0,[lz[0]+lz[2]/2,lz[1]+lz[3]/2]);const sobre=await medir();await sleep(2300);const sigue=await medir();
  check('W1 el usuario puede arrastrarlo encima del lienzo: se respeta (no se recoloca), queda por encima y arrastrar no dibuja',sobre.tapadoPct>0&&JSON.stringify(sobre.panel)===JSON.stringify(sigue.panel)&&sigue.panelArriba&&frames().length===f1&&(await I("window.GLTCapas.proyecto.documento.capas.every(c=>c.historial.length===0)")),{sobre:sobre.panel,sigue:sigue.panel,tramas:frames().length-f1});
  await vista(1600,900);const trasRes=await medir();
- check('W2 cambio de resolución con posición manual dentro de la vista: se mantiene',JSON.stringify(trasRes.panel.slice(0,2))===JSON.stringify(sigue.panel.slice(0,2)),{antes:sigue.panel,despues:trasRes.panel});
+ // Se mantiene; o, si en la vista nueva la posición manual taparía un control crítico, se aparta lo mínimo (misma x) y deja de taparlo.
+ const tapariaCritico=await I(`(()=>{const p=${JSON.stringify(sigue.panel)},r={left:p[0],top:p[1],right:p[0]+p[2],bottom:p[1]+${trasRes.panel[3]}};return window.GLTCore.windows.regions().filter(g=>g.critical).some(g=>r.left<g.rect[0]+g.rect[2]&&g.rect[0]<r.right&&r.top<g.rect[1]+g.rect[3]&&g.rect[1]<r.bottom)})()`);
+ const igualPos=JSON.stringify(trasRes.panel.slice(0,2))===JSON.stringify(sigue.panel.slice(0,2));
+ check('W2 cambio de resolución con posición manual: se mantiene, salvo que tapara un control crítico (entonces se aparta lo mínimo)',igualPos||(tapariaCritico&&trasRes.panel[0]===sigue.panel[0]&&trasRes.criticos.length===0&&Math.abs(trasRes.panel[1]-sigue.panel[1])<=trasRes.panel[3]),{antes:sigue.panel,despues:trasRes.panel,tapariaCritico});
  await arrastrar(0,0,[1590,450]);await vista(1024,768);const fuera=await medir();
  check('W3 posición manual que queda fuera de la vista al encoger: se recupera dentro y sin tapar críticos',fuera.dentro&&fuera.criticos.length===0,fuera);
  await vista(1920,1080);const tools=await I("(()=>{const r=document.querySelector('.tools').getBoundingClientRect();return [r.left+r.width/2,r.top+40]})()");await arrastrar(0,0,tools);await sleep(1300);const crit=await medir();
