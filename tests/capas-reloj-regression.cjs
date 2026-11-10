@@ -12,7 +12,7 @@ class WS extends EventTarget { constructor() { super(); this.readyState = 1; thi
   vm.createContext(c); for (const f of ['protocol-contract.js', 'protocol-channel.js', 'size-policy.js', 'ws-protocol-main.js']) vm.runInContext(fs.readFileSync(path.join(L, f), 'utf8'), c);
   const ch = c.window.GLTProtocolChannel, ws = new c.window.WebSocket('wss://garticphone.com/');
   const st = () => { let s; const off = ch.on('status', v => { s = v; }); ch.query(); off(); return JSON.parse(JSON.stringify(s)); }, msg = d => ws.dispatchEvent(Object.assign(new Event('message'), { data: d }));
-  assert.deepStrictEqual(st().reloj, { turno: null, inicio: null, origen: null, speed: null, speedVisto: null }, 'sin estado: todo desconocido');
+  assert.deepStrictEqual(st().reloj, { turno: null, ronda: null, inicio: null, origen: null, llegada: 1000, llegadaRuta: null, speed: null, speedVisto: null, speedFuente: null }, 'sin estado del turno: todo desconocido salvo la llegada a /draw');
   msg('42[2,11,{"screen":5,"turnNum":1,"draw":[]}]'); let r = st().reloj;
   assert.deepStrictEqual([r.turno, r.inicio, r.origen, r.speed], [1, 1000, 'evento', null], 'turno nuevo: inicio = llegada del estado');
   ahora = 5000; msg('42[2,11,{"screen":5,"turnNum":1,"draw":[[1,5,["#000000",3,10],1,1]]}]'); assert.strictEqual(st().reloj.inicio, 1000, 'otro estado del mismo turno no reinicia el reloj');

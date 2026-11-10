@@ -183,8 +183,9 @@
  let lastRoute=null,roundsEnded=0,staleRouteIgnored=0;
  function endRound(why){if(!observed&&!intended.size&&!remoteGroups.size&&serverTurn===null)return;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();clearTurnLog();droppedGroups.clear();
   pendingResync=null;awaitingResync=null;observed=null;enabled=false;serverTurn=null;readyState.value=false;readyState.turn=null;nextId=100000+Math.floor(Math.random()*100000);roundsEnded++;lastError='';resyncLog('ronda terminada: '+why);publish();}
- function checkRoute(){const r=(globalThis.location?.pathname||'')+(globalThis.location?.search||'');if(r===lastRoute)return;const prev=lastRoute;lastRoute=r;
-  if(prev!==null&&gameRoute(globalThis.location?.pathname||'').kind==='other')endRound('ruta '+r);else if(prev!==null)publish();}
+ function checkRoute(){const r=(globalThis.location?.pathname||'')+(globalThis.location?.search||'');if(r===lastRoute)return;const prev=lastRoute;lastRoute=r;const kind=gameRoute(globalThis.location?.pathname||'').kind;
+  if(kind==='other')forgetTurnStart();else if(kind==='round'){turnClock.llegada=performance.now();turnClock.llegadaRuta=urlTurn();}
+  if(prev!==null&&kind==='other')endRound('ruta '+r);else if(prev!==null)publish();}
  if(typeof setInterval==='function')setInterval(checkRoute,250);
  function changeTurn(turn){if(observed&&observed.turn!==turn){readyState.value=false;readyState.turn=null;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();clearTurnLog();droppedGroups.clear();pendingResync=null;awaitingResync=null;Object.assign(resync,{state:'idle',missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null});nextId=100000+Math.floor(Math.random()*100000);}}
  const findTurn=(o,d)=>{if(!o||typeof o!=='object'||d>3)return undefined;if(Number.isInteger(o.turnNum))return o.turnNum;for(const v of Object.values(o)){const r=findTurn(v,d+1);if(r!==undefined)return r;}return undefined;};
@@ -192,11 +193,24 @@
  // ese mismo instante (performance.now, mismo origen que el mundo aislado). Si algún estado trae configs.speed o elapsedTime junto a
  // turnNum (al entrar o reconectar, según el bundle; SIN VERIFICAR en tramas reales) se anotan también. No decide nada: quien lo usa
  // clasifica el tiempo como estimado o desconocido. No cambia el flujo.
- const turnClock={turno:null,inicio:null,origen:null,speed:null,speedVisto:null};
+ // Causa del «0 s» con velocidad válida (Chrome del usuario, exp8): el inicio solo se anotaba si cambiaba el NÚMERO de turno, y toda
+ // partida empieza en el turno 0; una segunda partida en la misma página heredaba el inicio de la primera (inicio 15 s tras cargar).
+ // Ahora el inicio pertenece a la ronda (roundsEnded) y se olvida al salir de la ronda o al tocar ajustes del vestíbulo. llegada:
+ // instante en que la ruta entró en la ronda, para que quien lo use compruebe que el inicio es de esta llegada.
+ const turnClock={turno:null,ronda:null,inicio:null,origen:null,llegada:null,llegadaRuta:null,speed:null,speedVisto:null,speedFuente:null};
+ function forgetTurnStart(){if(turnClock.inicio===null&&turnClock.turno===null&&turnClock.llegada===null)return;Object.assign(turnClock,{turno:null,ronda:null,inicio:null,origen:null,llegada:null,llegadaRuta:null});}
+ // Ajustes de la sala (real, 2026-11-09): el estado inicial con configs llega por polling HTTP antes del WebSocket y aquí no se ve.
+ // Por el socket pasan el cambio de ajuste 18 ({speed}; el servidor no lo devuelve al anfitrión) y el de modo 26 (0 = personalizado,
+ // conserva los ajustes; otro valor = preset, que los sustituye: la velocidad pasa a desconocida). Solo lectura.
+ function noteConfig(raw,dir){if(typeof raw!=='string'||!/^42\[2,(18|26),/.test(raw))return;let code,v;try{[,code,v]=JSON.parse(raw.slice(2));}catch{return;}const now=performance.now();
+  if(code===18&&v&&typeof v==='object'&&Object.prototype.hasOwnProperty.call(v,'speed')){if(Number.isInteger(v.speed)){turnClock.speed=v.speed;turnClock.speedFuente='ajuste 18 '+(dir==='out'?'enviado':'recibido');}else{turnClock.speed=null;turnClock.speedFuente='ajuste 18 con velocidad no válida';}turnClock.speedVisto=now;}
+  else if(code===26&&v!==0){turnClock.speed=null;turnClock.speedVisto=now;turnClock.speedFuente='preset '+v+': velocidad no observada';}
+  // Un ajuste solo se cambia en el vestíbulo: no hay turno en curso.
+  forgetTurnStart();publish();}
  const findKey=(o,k,d)=>{if(!o||typeof o!=='object'||d>4)return undefined;if(Object.prototype.hasOwnProperty.call(o,k))return o;for(const v of Object.values(o)){const r=findKey(v,k,d+1);if(r!==undefined)return r;}return undefined;};
- function noteClock(data,turn){try{const now=performance.now(),cf=findKey(data,'configs',0)?.configs;if(Number.isInteger(cf?.speed)){turnClock.speed=cf.speed;turnClock.speedVisto=now;}
-  const el=findKey(data,'elapsedTime',0);if(el&&Number.isInteger(el.turnNum)&&el.turnNum===turn&&Number.isFinite(el.elapsedTime)&&el.elapsedTime>=0&&el.elapsedTime<1e7){turnClock.turno=turn;turnClock.inicio=now-el.elapsedTime;turnClock.origen='servidor';return;}
-  if(turnClock.turno!==turn){turnClock.turno=turn;turnClock.inicio=now;turnClock.origen='evento';}}catch{}}
+ function noteClock(data,turn){try{const now=performance.now(),cf=findKey(data,'configs',0)?.configs;if(Number.isInteger(cf?.speed)){turnClock.speed=cf.speed;turnClock.speedVisto=now;turnClock.speedFuente='estado del servidor';}
+  const el=findKey(data,'elapsedTime',0);if(el&&Number.isInteger(el.turnNum)&&el.turnNum===turn&&Number.isFinite(el.elapsedTime)&&el.elapsedTime>=0&&el.elapsedTime<1e7){turnClock.turno=turn;turnClock.ronda=roundsEnded;turnClock.inicio=now-el.elapsedTime;turnClock.origen='servidor';return;}
+  if(turnClock.turno!==turn||turnClock.ronda!==roundsEnded){turnClock.turno=turn;turnClock.ronda=roundsEnded;turnClock.inicio=now;turnClock.origen='evento';}}catch{}}
  function learnServerState(ws,raw){if(typeof raw!=='string'||!/^4[25]/.test(raw))return;gameSocket=ws;
   if(raw.startsWith('42[2,'+READY_CODE+',')){try{const d=JSON.parse(raw.slice(2))[2];readyState.lastAck={at:Date.now(),ready:d&&typeof d==='object'?d.ready??null:d};publish();}catch{}}
   const at=raw.indexOf('[');if(at<2||at>24||!raw.includes('"turnNum"'))return;let data;try{data=JSON.parse(raw.slice(at));}catch{return;}if(!Array.isArray(data)||data[0]!==2)return;
@@ -210,11 +224,11 @@
   if(ws===awaitingResync&&ws===selected&&observed?.turn===turn){awaitingResync=null;const list=findDraw(data,0);if(!Array.isArray(list)){resync.state='skipped';resync.lastReason='reconexión sin lista de trazos del servidor';}else if(enabled)resyncWith(list);else{pendingResync=list;resync.state='pending';}}
   publish();}
  class TrackedWebSocket extends Native{
-  constructor(...args){super(...args);sockets.add(this);
+  constructor(...args){super(...args);sockets.add(this);if(/\/socket\.io\//.test(String(args[0]))){turnClock.speed=null;turnClock.speedVisto=null;turnClock.speedFuente='socket nuevo: ajustes no observados';}
    // El estado (socketOpen) se publica al cerrarse o abrirse el socket, no solo con la cola: el mundo aislado pausa el dibujo
    // mientras Gartic se reconecta (T1).
-   this.addEventListener('close',()=>publish());this.addEventListener('open',()=>publish());this.addEventListener('message',e=>{if(typeof e.data!=='string')return;learnServerState(this,e.data);const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
-  send(data){onOutbound(this,data);return super.send(data)}
+   this.addEventListener('close',()=>publish());this.addEventListener('open',()=>publish());this.addEventListener('message',e=>{if(typeof e.data!=='string')return;noteConfig(e.data,'in');learnServerState(this,e.data);const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
+  send(data){noteConfig(data,'out');onOutbound(this,data);return super.send(data)}
  }
  Object.setPrototypeOf(TrackedWebSocket,Native);window.WebSocket=TrackedWebSocket;
  function fail(message){lastError=message;publish();}
