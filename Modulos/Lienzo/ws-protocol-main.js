@@ -184,7 +184,7 @@
  function endRound(why){if(!observed&&!intended.size&&!remoteGroups.size&&serverTurn===null)return;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();clearTurnLog();droppedGroups.clear();
   pendingResync=null;awaitingResync=null;observed=null;enabled=false;serverTurn=null;readyState.value=false;readyState.turn=null;nextId=100000+Math.floor(Math.random()*100000);roundsEnded++;lastError='';resyncLog('ronda terminada: '+why);publish();}
  function checkRoute(){const r=(globalThis.location?.pathname||'')+(globalThis.location?.search||'');if(r===lastRoute)return;const prev=lastRoute;lastRoute=r;const kind=gameRoute(globalThis.location?.pathname||'').kind;
-  if(kind==='other')forgetTurnStart();else if(kind==='round'){turnClock.llegada=performance.now();turnClock.llegadaRuta=urlTurn();}
+  if(kind==='other')forgetTurnStart();else if(kind==='round'){turnClock.llegada=globalThis.performance?.now?.()??null;turnClock.llegadaRuta=urlTurn();}
   if(prev!==null&&kind==='other')endRound('ruta '+r);else if(prev!==null)publish();}
  if(typeof setInterval==='function')setInterval(checkRoute,250);
  function changeTurn(turn){if(observed&&observed.turn!==turn){readyState.value=false;readyState.turn=null;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();clearTurnLog();droppedGroups.clear();pendingResync=null;awaitingResync=null;Object.assign(resync,{state:'idle',missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null});nextId=100000+Math.floor(Math.random()*100000);}}
@@ -202,7 +202,7 @@
  // Ajustes de la sala (real, 2026-11-09): el estado inicial con configs llega por polling HTTP antes del WebSocket y aquí no se ve.
  // Por el socket pasan el cambio de ajuste 18 ({speed}; el servidor no lo devuelve al anfitrión) y el de modo 26 (0 = personalizado,
  // conserva los ajustes; otro valor = preset, que los sustituye: la velocidad pasa a desconocida). Solo lectura.
- function noteConfig(raw,dir){if(typeof raw!=='string'||!/^42\[2,(18|26),/.test(raw))return;let code,v;try{[,code,v]=JSON.parse(raw.slice(2));}catch{return;}const now=performance.now();
+ function noteConfig(raw,dir){if(typeof raw!=='string'||!/^42\[2,(18|26),/.test(raw))return;let code,v;try{[,code,v]=JSON.parse(raw.slice(2));}catch{return;}const now=globalThis.performance?.now?.()??null;
   if(code===18&&v&&typeof v==='object'&&Object.prototype.hasOwnProperty.call(v,'speed')){if(Number.isInteger(v.speed)){turnClock.speed=v.speed;turnClock.speedFuente='ajuste 18 '+(dir==='out'?'enviado':'recibido');}else{turnClock.speed=null;turnClock.speedFuente='ajuste 18 con velocidad no válida';}turnClock.speedVisto=now;}
   else if(code===26&&v!==0){turnClock.speed=null;turnClock.speedVisto=now;turnClock.speedFuente='preset '+v+': velocidad no observada';}
   // Un ajuste solo se cambia en el vestíbulo: no hay turno en curso.
