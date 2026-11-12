@@ -229,14 +229,29 @@
   function exportar(){const p=empaquetarProyecto(doc,libro),u=URL.createObjectURL(new Blob([JSON.stringify(p,null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-turno${doc.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('Proyecto de capas exportado (JSON)');}
   // Sustituir el proyecto actual por uno guardado o importado: siempre una acción explícita (dos pulsaciones) y nunca automática.
-  function sustituir(r,origen){const turno=window.GLTStrokeProtocol?.status?.()?.turn??null;sigRefGuardado=Math.max(sigRefGuardado,r.sigRef,r.libro.sigRef);
+  // ¿El libro importado es de ESTE turno de ESTA partida? Toda partida empieza en el turno 0: coincidir el número no basta. La
+  // identidad comprobable es la lista que el servidor tiene del turno: lo que el libro dice haber entregado (con su id de Gartic)
+  // tiene que estar en ella con el mismo contenido. Sin lista no se decide (espera); con coincidencia parcial tampoco.
+  function identidadLibro(lb,turno){const entregadas=[...lb.ops.values()].filter(o=>o.idGartic!=null&&!['planificada','encolada','cancelada','no_enviada'].includes(o.estado));
+   if(!entregadas.length)return {ok:true,motivo:'sin operaciones entregadas'};
+   const tl=window.GLTStrokeProtocol?.turnLog?.();if(!tl||tl.turn!==turno||!tl.base||tl.overflow)return {ok:false,espera:true,motivo:'sin la lista del servidor de este turno: no se puede comprobar de qué partida es el libro'};
+   const sinId=v=>JSON.stringify([v[0],...v.slice(2)]),hay=new Set(tl.items.map(x=>x.v[1]+'|'+sinId(x.v)));
+   const presentes=entregadas.filter(o=>hay.has(o.idGartic+'|'+sinId(o.v))).length;
+   if(presentes===entregadas.length)return {ok:true,motivo:`${presentes} operaciones entregadas constan en este turno`};
+   if(!presentes)return {ok:false,otra:true,motivo:`${entregadas.length} operaciones entregadas del libro no constan en este turno (otra partida, o no llegaron a escribirse)`};
+   return {ok:false,motivo:`solo ${presentes} de ${entregadas.length} operaciones entregadas constan en este turno`};}
+  function sustituir(r,origen){const turno=window.GLTStrokeProtocol?.status?.()?.turn??null;
+   const mismoTurno=r.turno===turno&&r.libro.turno===turno,id=mismoTurno?identidadLibro(r.libro,turno):null;
+   // Sin poder decidir, no se cambia nada: ni el proyecto actual ni el importado (que sigue intacto en su archivo o borrador).
+   if(id&&!id.ok&&!id.otra){say('No se restaura: '+id.motivo,5000);return;}
+   sigRefGuardado=Math.max(sigRefGuardado,r.sigRef,r.libro.sigRef);
    for(const m of montadas.values()){m.painter.finishActive(true);m.painter.dispose();m.canvas.remove();}montadas.clear();
    doc=r.doc;doc.turno=turno;for(const c of doc.capas)if(c.estado==='borrador')doc.transicion(c.id,'editable');
-   // El libro de otro turno no vale aquí; las referencias siguen siendo únicas (contador máximo conocido).
-   libro=r.turno===turno&&r.libro.turno===turno?r.libro:new N.Libro({turno,sigRef:sigRefGuardado});
+   // El libro de otro turno o de otra partida no vale aquí; las referencias siguen siendo únicas (contador máximo conocido).
+   libro=mismoTurno&&id.ok?r.libro:new N.Libro({turno,sigRef:sigRefGuardado});
    // Lo enviado en OTRO turno no está en el álbum de este: se restaura como local (editable y por enviar).
    if(libro!==r.libro)for(const c of doc.capas)for(const e of c.historial){e.publicada=false;delete e.idGartic;}bloqueoIncierto=[...libro.ops.values()].some(o=>o.estado==='incierta');
-   if(!doc.capas.length)doc.crear('Capa 1');for(const c of doc.capas)montarCapa(c);activar(doc.activa||doc.capas.at(-1).id);vivo={clave,doc,libro};persistir();say(`Capas: ${origen} restaurado`,3000);pintarPanel();}
+   if(!doc.capas.length)doc.crear('Capa 1');for(const c of doc.capas)montarCapa(c);activar(doc.activa||doc.capas.at(-1).id);vivo={clave,doc,libro};persistir();say(id?.otra?`Capas: ${origen} restaurado como dibujo local sin enviar: ${id.motivo}`:`Capas: ${origen} restaurado`,id?.otra?6000:3000);pintarPanel();}
   const dosPasos=(k,fn)=>{if(confirmar?.k===k&&Date.now()-confirmar.t<4000){confirmar=null;fn();}else{confirmar={k,t:Date.now()};pintarPanel();}};
   const archivo=el('input',{type:'file',accept:'.json,application/json'});archivo.hidden=true;let importado=null;
   archivo.addEventListener('change',async()=>{const f=archivo.files[0];archivo.value='';try{if(!f)return;if(f.size>MAX_IMPORT)throw Error('El archivo supera 5 MB');importado=leerProyecto(JSON.parse(await f.text()));say('Proyecto válido: pulsa «Usar importado» para sustituir el actual',3500);}catch(e){importado=null;say('No se puede importar: '+e.message,4000);}pintarPanel();},{signal:sig});
