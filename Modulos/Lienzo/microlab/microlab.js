@@ -73,13 +73,14 @@
   async function confirmar(){if(enCurso||usado)return;
    const declaracion={privada:!!cuerpo.querySelector('input[name=privada]')?.checked,normal:!!cuerpo.querySelector('input[name=normal]')?.checked};
    if(!declaracion.privada||!declaracion.normal){api.say?.('Marca las dos confirmaciones para enviar',2500);return;}
-   // Contra clics dobles: la sesión queda consumida y en curso ANTES de cualquier espera.
-   enCurso=true;usado=true;confirmando=false;progreso={escritas:0};const fecha=new Date().toISOString();pintar();
+   // Contra clics dobles: en curso ANTES de cualquier espera. La sesión se consume con la primera orden entregada al emisor: un
+   // preflight bloqueado no es un envío.
+   enCurso=true;confirmando=false;progreso={escritas:0};const refs=new Set();const fecha=new Date().toISOString();pintar();
    const offDespacho=[];let r;
    try{r=await M.transmitir({hechos:conPixeles=>({...hechos(api,declaracion,conPixeles),usado:false,enCurso:false}),
-     enviar:(v,ref)=>P()?.event?.({type:'shape',tool:v[0],points:[[v[3],v[4]],[v[5],v[6]]],color:v[2][0],size:v[2][1],opacity:v[2][2]/10,actionId:ref,capas:true})===true,
+     enviar:(v,ref)=>{usado=true;refs.add(ref);return P()?.event?.({type:'shape',tool:v[0],points:[[v[3],v[4]],[v[5],v[6]]],color:v[2][0],size:v[2][1],opacity:v[2][2]/10,actionId:ref,capas:true})===true;},
      cancelar:ref=>P()?.cancelPending?.({actionId:ref}),
-     suscribir:fn=>{const off=window.GLTProtocolChannel?.on?.('dispatch',d=>{fn(d);if(d?.stage==='written')progreso.escritas++;pintar();});offDespacho.push(off);return off;},
+     suscribir:fn=>{const off=window.GLTProtocolChannel?.on?.('dispatch',d=>{fn(d);if(d?.stage==='written'&&refs.has(d.actionId))progreso.escritas++;pintar();});offDespacho.push(off);return off;},
      referencia:()=>sigRef++,ahora:()=>performance.now(),esperar:ms=>new Promise(x=>setTimeout(x,ms)),signal:sig});}
    catch(e){r={ok:false,estado:'interrumpido',motivo:'Excepción local: '+String(e?.message||e).slice(0,120),ops:[]};}
    finally{enCurso=false;for(const f of offDespacho)f?.();}

@@ -14,7 +14,7 @@ for (const f of ['protocol-adapter.js', 'capas/capas-nucleo.js', 'microlab/micro
 const W = context.window, P = W.GLTStrokeProtocol, M = W.GLTMicrolabNucleo;
 const src = fs.readFileSync(path.join(L, 'microlab/microlab.js'), 'utf8');
 const trozo = k => { const m = new RegExp('\\b' + k + ':(\\(?[a-z,]*\\)?=>[^\\n]*?),\\n').exec(src); assert.ok(m, k + ' en microlab.js'); return m[1]; };
-const enviar = vm.runInContext('(P=>' + trozo('enviar') + ')', context)(() => P), cancelar = vm.runInContext('(P=>' + trozo('cancelar') + ')', context)(() => P);
+const enviar = vm.runInContext('((P,refs)=>{let usado=false;return ' + trozo('enviar') + '})', context)(() => P, new Set()), cancelar = vm.runInContext('(P=>' + trozo('cancelar') + ')', context)(() => P);
 let ok = 0; const t = async (n, f) => { await f(); ok++; console.log('PASS ' + n); };
 (async () => {
   const ws = new W.WebSocket('wss://server01.garticphone.com/socket.io/?EIO=3&transport=websocket');

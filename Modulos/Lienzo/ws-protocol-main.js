@@ -193,8 +193,10 @@
  // ese mismo instante (performance.now, mismo origen que el mundo aislado). Si algún estado trae configs.speed o elapsedTime junto a
  // turnNum (al entrar o reconectar, según el bundle; SIN VERIFICAR en tramas reales) se anotan también. No decide nada: quien lo usa
  // clasifica el tiempo como estimado o desconocido. No cambia el flujo.
- // Causa del «0 s» con velocidad válida (Chrome del usuario, exp8): el inicio solo se anotaba si cambiaba el NÚMERO de turno, y toda
- // partida empieza en el turno 0; una segunda partida en la misma página heredaba el inicio de la primera (inicio 15 s tras cargar).
+ // «0 s» con velocidad válida en el Chrome del usuario (exp8): con pantalla draw y turno de 75 s, el inicio no podía ser el del turno
+ // visible. Mecanismo demostrado en vm: el inicio solo se anotaba si cambiaba el NÚMERO de turno y toda partida empieza en el turno 0,
+ // así que una segunda partida en la misma página heredaba el de la primera (hipótesis más probable; un estado con turnNum en el
+ // vestíbulo produciría lo mismo y lo delata la comprobación de la llegada).
  // Ahora el inicio pertenece a la ronda (roundsEnded) y se olvida al salir de la ronda o al tocar ajustes del vestíbulo. llegada:
  // instante en que la ruta entró en la ronda, para que quien lo use compruebe que el inicio es de esta llegada.
  const turnClock={turno:null,ronda:null,inicio:null,origen:null,llegada:null,llegadaRuta:null,speed:null,speedVisto:null,speedFuente:null};
