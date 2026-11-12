@@ -25,10 +25,11 @@
   if(d.ahoraMs===null)return fin('desconocido','Sin hora monotónica');
   d.transcurridoMs=d.ahoraMs-d.inicioMs;
   if(d.transcurridoMs<0)return fin('contradictorio','El inicio del turno es posterior a ahora');
-  // Por evento, el estado del turno llega y después el cliente navega a /draw: la llegada es posterior y cercana. Si no (página cargada
-  // ya dentro del turno, o un inicio de otra ronda) el inicio no es el del turno visible.
-  if(d.origen==='evento'&&(d.llegadaMs===null||d.llegadaMs<d.inicioMs||d.llegadaMs-d.inicioMs>LIMITES.llegadaMaxMs))
-   return fin('contradictorio','El inicio anotado no corresponde a la llegada a este turno (llegada '+(d.llegadaMs===null?'desconocida':Math.round(d.llegadaMs-d.inicioMs)+' ms tras el inicio')+')');
+  // Por evento, el estado del turno y la navegación a /draw son casi simultáneos (el orden no está medido en real: se acepta cualquiera).
+  // Si la página se cargó ya dentro de la ronda, o la llegada está lejos del inicio, el inicio no es el del turno visible.
+  if(d.origen==='evento'&&r.llegadaCarga===true)return fin('contradictorio','La página se cargó dentro del turno: su inicio real no se conoce');
+  if(d.origen==='evento'&&(d.llegadaMs===null||Math.abs(d.llegadaMs-d.inicioMs)>LIMITES.llegadaMaxMs))
+   return fin('contradictorio','El inicio anotado no corresponde a la llegada a este turno (llegada '+(d.llegadaMs===null?'desconocida':Math.round(d.llegadaMs-d.inicioMs)+' ms respecto al inicio')+')');
   if(d.transcurridoMs>d.duracionMs+2000)return fin('contradictorio','El turno ya debería haber terminado: '+(d.transcurridoMs/1000).toFixed(1)+' s de '+(d.duracionMs/1000).toFixed(1)+' s');
   d.restanteMs=Math.max(0,d.duracionMs-d.transcurridoMs);
   return d.restanteMs>=minimoMs?fin('suficiente','Quedan '+(d.restanteMs/1000).toFixed(1)+' s (estimado'+(d.origen==='servidor'?' con dato del servidor':'')+')')

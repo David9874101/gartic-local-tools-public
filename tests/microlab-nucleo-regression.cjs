@@ -15,6 +15,8 @@ const base = (o = {}) => { const rh = relojH(o.relojHechos || {}); return { orig
   await t('reloj: inicio, duración, transcurrido y restante por separado (speed 3 = 75 s)', () => { const r = M.reloj(relojH()); assert.deepStrictEqual([r.estado, r.duracionMs, r.transcurridoMs, r.restanteMs, r.inicioMs], ['suficiente', 75000, 10000, 65000, 100000]); });
   await t('reloj: el caso del usuario (inicio de otra ronda) no se presenta como «0 s»: es contradictorio', () => {
     const r = M.reloj(relojH({ reloj: { inicio: 15385.7, llegada: 160000 }, ahora: 170000 })); assert.strictEqual(r.estado, 'contradictorio'); assert.strictEqual(r.ok, false); assert.match(r.motivo, /no corresponde a la llegada/); });
+  await t('reloj: la llegada a /draw puede ser algo anterior al evento (orden no medido en real)', () => assert.strictEqual(M.reloj(relojH({ reloj: { llegada: 99700 } })).estado, 'suficiente'));
+  await t('reloj: página cargada dentro del turno → contradictorio (el inicio sería el de la carga)', () => { const r = M.reloj(relojH({ reloj: { llegadaCarga: true } })); assert.strictEqual(r.estado, 'contradictorio'); assert.match(r.motivo, /cargó/); });
   await t('reloj: turno ya vencido según la duración → contradictorio, no insuficiente', () => { const r = M.reloj(relojH({ reloj: { inicio: 0, llegada: 300 }, ahora: 170000 })); assert.strictEqual(r.estado, 'contradictorio'); });
   await t('reloj: velocidad desconocida, preset o reloj condicionado → desconocido (nunca ilimitado)', () => {
     for (const o of [{ reloj: { speed: null, speedFuente: 'preset 4: velocidad no observada' } }, { duracion: null, reloj: { speed: 4 } }]) { const r = M.reloj(relojH(o)); assert.deepStrictEqual([r.estado, r.ok, r.ilimitado], ['desconocido', false, false]); } });

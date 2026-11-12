@@ -184,7 +184,8 @@
  function endRound(why){if(!observed&&!intended.size&&!remoteGroups.size&&serverTurn===null)return;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();clearTurnLog();droppedGroups.clear();
   pendingResync=null;awaitingResync=null;observed=null;enabled=false;serverTurn=null;readyState.value=false;readyState.turn=null;nextId=100000+Math.floor(Math.random()*100000);roundsEnded++;lastError='';resyncLog('ronda terminada: '+why);publish();}
  function checkRoute(){const r=(globalThis.location?.pathname||'')+(globalThis.location?.search||'');if(r===lastRoute)return;const prev=lastRoute;lastRoute=r;const kind=gameRoute(globalThis.location?.pathname||'').kind;
-  if(kind==='other')forgetTurnStart();else if(kind==='round'){turnClock.llegada=globalThis.performance?.now?.()??null;turnClock.llegadaRuta=urlTurn();}
+  // Llegada a una ronda; llegadaCarga: la página se cargó ya dentro de ella (el inicio por evento sería el de la carga, no el del turno).
+  if(kind==='round'){turnClock.llegada=globalThis.performance?.now?.()??null;turnClock.llegadaRuta=urlTurn();turnClock.llegadaCarga=prev===null;}
   if(prev!==null&&kind==='other')endRound('ruta '+r);else if(prev!==null)publish();}
  if(typeof setInterval==='function')setInterval(checkRoute,250);
  function changeTurn(turn){if(observed&&observed.turn!==turn){readyState.value=false;readyState.turn=null;sendEpoch++;remoteGroups.clear();live.clear();intended.clear();clearTurnLog();droppedGroups.clear();pendingResync=null;awaitingResync=null;Object.assign(resync,{state:'idle',missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null});nextId=100000+Math.floor(Math.random()*100000);}}
@@ -197,10 +198,10 @@
  // visible. Mecanismo demostrado en vm: el inicio solo se anotaba si cambiaba el NÚMERO de turno y toda partida empieza en el turno 0,
  // así que una segunda partida en la misma página heredaba el de la primera (hipótesis más probable; un estado con turnNum en el
  // vestíbulo produciría lo mismo y lo delata la comprobación de la llegada).
- // Ahora el inicio pertenece a la ronda (roundsEnded) y se olvida al salir de la ronda o al tocar ajustes del vestíbulo. llegada:
+ // Ahora el inicio pertenece a la ronda (roundsEnded) y se olvida al tocar ajustes del vestíbulo. llegada:
  // instante en que la ruta entró en la ronda, para que quien lo use compruebe que el inicio es de esta llegada.
- const turnClock={turno:null,ronda:null,inicio:null,origen:null,llegada:null,llegadaRuta:null,speed:null,speedVisto:null,speedFuente:null};
- function forgetTurnStart(){if(turnClock.inicio===null&&turnClock.turno===null&&turnClock.llegada===null)return;Object.assign(turnClock,{turno:null,ronda:null,inicio:null,origen:null,llegada:null,llegadaRuta:null});}
+ const turnClock={turno:null,ronda:null,inicio:null,origen:null,llegada:null,llegadaRuta:null,llegadaCarga:null,speed:null,speedVisto:null,speedFuente:null};
+ function forgetTurnStart(){if(turnClock.inicio===null&&turnClock.turno===null&&turnClock.llegada===null)return;Object.assign(turnClock,{turno:null,ronda:null,inicio:null,origen:null,llegada:null,llegadaRuta:null,llegadaCarga:null});}
  // Ajustes de la sala (real, 2026-11-09): el estado inicial con configs llega por polling HTTP antes del WebSocket y aquí no se ve.
  // Por el socket pasan el cambio de ajuste 18 ({speed}; el servidor no lo devuelve al anfitrión) y el de modo 26 (0 = personalizado,
  // conserva los ajustes; otro valor = preset, que los sustituye: la velocidad pasa a desconocida). Solo lectura.

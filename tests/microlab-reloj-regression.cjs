@@ -30,9 +30,12 @@ let ok = 0; const t = (n, f) => { f(); ok++; console.log('PASS ' + n); };
   t('partida 2 en la misma página: el inicio es el de su propio turno 0 (no 15 385,7)', () => { const s = st(), q = queda(s);
     assert.strictEqual(s.reloj.inicio, 160000, 'inicio heredado de la partida anterior: ' + s.reloj.inicio); assert.deepStrictEqual([q.clase, q.ms], ['B', 65000]); });
   t('la llegada a /draw de esta ronda se anota y es posterior al inicio', () => { const r = st().reloj; assert.strictEqual(r.llegada, 160000); assert.ok(r.llegada >= r.inicio); });
+  // Partida 3 sin tocar ajustes (sin trama 18): basta con la ronda para no heredar el inicio.
+  ahora = 200000; ruta('/book'); ahora = 210000; ruta('/lobby'); ahora = 220000; entra('42[2,11,{"screen":5,"turnNum":0,"draw":[]}]'); ruta('/draw');
+  t('partida 3 sin ajuste 18: inicio propio por la ronda', () => { const r = st().reloj; assert.deepStrictEqual([r.inicio, r.speed, r.llegadaCarga], [220000, 3, false]); });
   // Un segundo estado del mismo turno (otro paquete o reconexión sin elapsedTime) no reinicia el reloj: eso daría MÁS tiempo del real.
-  ahora = 175000; entra('42[2,11,{"screen":5,"turnNum":0,"draw":[[6,1,["#000000",1,10],1,1,2,2]]}]');
-  t('otro estado del mismo turno y ronda no rejuvenece el inicio', () => assert.strictEqual(st().reloj.inicio, 160000));
+  ahora = 225000; entra('42[2,11,{"screen":5,"turnNum":0,"draw":[[6,1,["#000000",1,10],1,1,2,2]]}]');
+  t('otro estado del mismo turno y ronda no rejuvenece el inicio', () => assert.strictEqual(st().reloj.inicio, 220000));
   // Un preset en el vestíbulo deja la velocidad desconocida: nunca se interpreta como ilimitado.
   ahora = 300000; ruta('/lobby'); ws.send('42[2,26,4]');
   t('preset: velocidad desconocida, sin inicio de turno', () => { const r = st().reloj; assert.deepStrictEqual([r.speed, r.inicio, r.turno], [null, null, null]); assert.match(r.speedFuente, /preset 4/); });
@@ -42,5 +45,5 @@ let ok = 0; const t = (n, f) => { f(); ok++; console.log('PASS ' + n); };
   // Socket.io nuevo (recarga o reconexión): los ajustes vistos antes ya no se dan por vigentes.
   new c.window.WebSocket('wss://server.garticphone.com/socket.io/?EIO=3&transport=websocket');
   t('socket nuevo: velocidad desconocida', () => assert.strictEqual(st().reloj.speed, null));
-  console.log(`OK microlab-reloj-regression ${ok}/7`);
+  console.log(`OK microlab-reloj-regression ${ok}/8`);
 })().catch(e => { console.error('FAIL', e.message); process.exit(1); });
