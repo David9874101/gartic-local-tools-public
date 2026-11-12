@@ -38,6 +38,8 @@ try{
  check('11 guardas visibles; todas ✓ salvo la declaración',g.length===11&&g.filter(x=>!x.ok).length===1&&/declaracion/.test(g.find(x=>!x.ok)?.t),g.filter(x=>!x.ok));
  check('reloj desglosado en el panel (speed 1 por ajuste 18, 300 s)',await I("/speed 1 \\(ajuste 18 enviado\\) · duración 300\\.0 s/.test(document.querySelector('.glt-ml small:not(.glt-ml-previa small)')?.textContent||[...document.querySelectorAll('.glt-ml small')].map(s=>s.textContent).join('|'))"));
  check('vista previa: 293 px de tinta (1+8+8+4+256+16; los parches 6 y 8 caen dentro), como el recuento del álbum real',await I("(()=>{if(!window.GLTTurnRender)return false;const c=document.querySelector('.glt-ml-previa canvas'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]!==255||d[i+1]!==255||d[i+2]!==255)n++;return n===293})()"),await I("(()=>{const c=document.querySelector('.glt-ml-previa canvas'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0,a=0;for(let i=0;i<d.length;i+=4){if(d[i+3])a++;if(d[i]!==255||d[i+1]!==255||d[i+2]!==255)n++;}return {tr:!!window.GLTTurnRender,n,a,w:c.width}})()"));
+ const relojTxt=()=>I("document.querySelector('.glt-ml-reloj')?.textContent");const r0=await relojTxt();await sleep(1300);
+ check('la línea del reloj avanza sin cambios de guardas',/transcurrido/.test(r0)&&(await relojTxt())!==r0);
  const boton=re=>I(`(()=>{const b=[...document.querySelectorAll('.glt-ml button')].find(b=>new RegExp(${JSON.stringify(re)}).test(b.textContent));if(!b||b.disabled)return false;b.click();return true})()`);
  const antes=salientes().filter(x=>x.code===7).length;
  check('botón principal habilitado',await boton('^Enviar 8 microparches$'));

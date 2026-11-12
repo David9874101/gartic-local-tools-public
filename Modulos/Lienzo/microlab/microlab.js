@@ -59,7 +59,7 @@
    el('div',{class:'glt-ml-previa'},[previa,el('small',{text:'8 microrrectángulos tipo 6, opacos, grosor 1. Vista previa ampliada del recorte (132,32) de 96×96. Máximo 8 operaciones y 12 s; sin Listo.'})]),
    el('div',{class:'glt-ml-estado','data-e':st.e,'aria-live':'polite'},[st.t]),
    el('ul',{class:'glt-ml-g'},(h?.guardas||[]).map(g=>el('li',{'data-ok':String(g.ok)},[(g.ok?'✓ ':'✗ ')+g.id+(g.ok?'':' — '+g.motivo)]))),
-   el('small',{text:relojTexto(h?.guardas.find(g=>g.id==='tiempo')?.valores)}),
+   el('small',{class:'glt-ml-reloj',text:relojTexto(h?.guardas.find(g=>g.id==='tiempo')?.valores)}),
    confirmando?el('div',{class:'glt-ml-conf'},[el('strong',{text:'Confirma antes de enviar'}),
      el('label',{},[el('input',{type:'checkbox',name:'privada'}),el('span',{text:'Es una partida privada y soy el único participante.'})]),
      el('label',{},[el('input',{type:'checkbox',name:'normal'}),el('span',{text:'El modo de la partida es Normal.'})]),
@@ -69,7 +69,9 @@
      el('button',{type:'button',onclick:exportar,...(ultimo||resultado?{}:{disabled:''})},['Exportar resultado'])]));}
   let px=null,pxT=-1e9;
   function evaluar(){if(sig.aborted)return;if(performance.now()-pxT>3000){px=pixeles(api);pxT=performance.now();}const hs=hechos(api,null,px||false),g=M.guardas(hs);ultimo={...g,hechos:hs,listo:M.listoParaConfirmar(hs)};
-   const k=JSON.stringify([g.guardas.map(x=>x.ok+x.motivo),estadoTexto().t,confirmando,ultimo.listo]);if(k!==clave&&!confirmando){clave=k;pintar();}}
+   const k=JSON.stringify([g.guardas.map(x=>x.ok+x.motivo),estadoTexto().t,confirmando,ultimo.listo]);if(k!==clave&&!confirmando){clave=k;pintar();}
+   // El reloj avanza aunque ninguna guarda cambie: su línea se actualiza sin repintar el panel.
+   else{const r=cuerpo.querySelector('.glt-ml-reloj'),t=relojTexto(g.guardas.find(x=>x.id==='tiempo')?.valores);if(r&&r.textContent!==t)r.textContent=t;}}
   async function confirmar(){if(enCurso||usado)return;
    const declaracion={privada:!!cuerpo.querySelector('input[name=privada]')?.checked,normal:!!cuerpo.querySelector('input[name=normal]')?.checked};
    if(!declaracion.privada||!declaracion.normal){api.say?.('Marca las dos confirmaciones para enviar',2500);return;}
