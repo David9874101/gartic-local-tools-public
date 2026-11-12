@@ -22,8 +22,11 @@ Las ramas exp1–exp8, sus commits, informes, evidencias e instalables **no se h
 
 Problemas estructurales de esa cadena:
 - La prueba vivía **dentro de Capas**, con sus estados, su libro, la restauración de borradores y la reserva de proyecto. Un turno «vacío» dependía de contadores de Capas (`historial`, `libro`, `operacionesRegistradas`), no de lo que hay en el lienzo ni en el servidor.
-- El intento se guardaba **por perfil** en `chrome.storage`. Se consumía antes de enviar, también cuando se bloqueaba, y no se restablecía: cada prueba fallida pedía una instalación nueva (exp2…exp7).
-- Cada revisión añadió capas de diagnóstico sobre las anteriores (`diagnostico`, `diagnosticoFinal`, `observacionActual`, `diagnosticoTiempoFinal`…), sin corregir las dos causas reales de bloqueo: el reloj y el libro.
+- El intento se guardaba **por perfil** en `chrome.storage`. Se reservaba después del preflight y antes de la primera orden: un envío que se interrumpía dejaba el perfil sin intento, y no se restablecía.
+  - HIPÓTESIS: por eso aparecen tantas copias nuevas en `dist/` (exp2…exp8).
+- Cada revisión añadió capas de diagnóstico sobre las anteriores (`diagnostico`, `diagnosticoFinal`, `observacionActual`, `diagnosticoTiempoFinal`…).
+  - exp8 sí corrigió `speed=null` (ajustes 18/26).
+  - Seguían sin corregir el inicio del turno heredado de otra partida y el libro conservado por número de turno.
 
 ## 2. Componentes conservados y descartados
 
@@ -43,7 +46,7 @@ Problemas estructurales de esa cadena:
 **Descartados:**
 - la integración en el panel de Capas;
 - la marca de intento por perfil;
-- el muestreo y repintado (`ab369fa`, `86ef237`), que no hacen falta aquí; Capas queda como en `5ed39c1`;
+- el muestreo y repintado (`ab369fa`, `86ef237`), que no hacen falta aquí; Capas queda como en `5ed39c1`, salvo la verificación de identidad del libro (`a2cc274`);
 - los diagnósticos duplicados.
 
 Base `5ed39c1`: último cambio de producto de Capas y envío. `19ebbae` solo añade laboratorio y documentos; desde `ab369fa` empiezan el repintado y la cadena del laboratorio.
@@ -162,7 +165,9 @@ Archivos de evidencia:
 
 **PASS PROTOCOLO y PASS FIDELIDAD** del patrón de 8 operaciones opacas, por segunda vez y con la implementación nueva.
 
-Defecto de interfaz visto en real: la línea del reloj no avanzaba si no cambiaba ninguna guarda; el cálculo sí era fresco. Corregido en `e0d9276` y validado en el humo simulado (15/15), no en real.
+Defectos de interfaz vistos en real, ninguno del envío:
+- La línea del reloj no avanzaba si no cambiaba ninguna guarda; el cálculo sí era fresco. Corregido en `e0d9276` y validado en el humo simulado (15/15), no en real.
+- La vista previa se veía a 96 px (1:1). Ahora se amplía a 192 px sin suavizado. Sin validar en real.
 
 ## 8. Limitaciones pendientes
 
@@ -179,6 +184,7 @@ Defecto de interfaz visto en real: la línea del reloj no avanzaba si no cambiab
   - no cubre lienzos de otro tamaño;
   - exige Capas desactivado.
 - La declaración de sala privada y modo Normal es del usuario; GLT no verifica los participantes.
+- El contraste del panel no se ha medido con temas personalizados: usa solo tokens `--glt-*`, igual que Capas.
 - Pendientes:
   - `run-plan` (requiere el Chrome de `127.0.0.1:9223`);
   - `fixtures` completo (requiere autorización).
