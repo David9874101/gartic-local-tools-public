@@ -70,6 +70,8 @@
         "Modulos/Lienzo/native-extras.js",
         "Modulos/Lienzo/capas/capas-nucleo.js",
         "Modulos/Lienzo/capas/capas-lienzo.js",
+        "Modulos/Lienzo/microlab/microlab-nucleo.js",
+        "Modulos/Lienzo/microlab/microlab.js",
         "Modulos/Lienzo/delivery-status.js",
         "Modulos/Lienzo/canvas-cursor.js",
         "canvas-shortcuts.js",
