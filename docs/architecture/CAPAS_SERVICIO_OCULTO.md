@@ -1,0 +1,150 @@
+# Capas · Servicio de planificación multicapa en un documento oculto (`chrome.offscreen`)
+
+Rama `exp/glt-capas-multicapa-integracion`, worktree `glt-capas-multicapa-wt`. Fecha: 2026-11-13. **Solo pruebas locales**: Gartic simulado en loopback, perfiles temporales, sin partidas reales y sin enviar nada al servidor de Gartic Phone. Continúa [CAPAS_COMPOSICION_INTEGRACION.md](CAPAS_COMPOSICION_INTEGRACION.md) (§13: causa raíz).
+
+## 1. Qué cambia
+
+El plan de publicación de la composición (borrador entre capas) ya **no se calcula en la página de Gartic**. Se calcula en un documento oculto de la propia extensión, donde las lecturas del lienzo son exactas también con Brave Shields activo. El usuario no tiene que tocar Shields ni opciones gráficas.
+
+No cambian: el algoritmo del planificador (`repintado.mjs`, sin tocar), la sonda del ráster, el límite de 400 operaciones, la validación de fidelidad, el emisor, el publicador normal, `painter.js`, `turn-render.js`, Core, READY ni la estable. El ajuste «Repintado multicapa» sigue **desactivado por defecto**.
+
+## 2. Arquitectura
+
+```
+Capas (content script, garticphone.com)          service worker                    documento oculto (extensión)
+capas-lienzo.js                                  planificador-sw.js                planificador-oculto.html / .js
+  instantánea normalizada ── gltCapasPlan ──▶  valida remitente, forma, tamaño
+                                                un cálculo a la vez, cola        ── gltCapasOculto + testigo ──▶ valida de forma estricta
+                                                crea / reutiliza / cierra                                       (núcleo) y recalcula la huella
+                                                                                                                 sonda → planificador → sonda
+  valida con SU instantánea  ◀── respuesta ──   comprueba solicitud y huella     ◀── plan, métricas y sondas ──
+  (validarComposicion) y decide
+```
+
+| Pieza | Archivo | Papel |
+|---|---|---|
+| Solicitud y validación (puras) | `nucleo/composicion.mjs`: `solicitudDe`, `validarSolicitudPlan`, `huellaInstantanea` | Lo único que viaja es la instantánea normalizada (capas visibles, opacidad, operaciones con id 0, entradas cubiertas, turno y huella). El destino la valida y **recalcula la huella**. |
+| Intermediario | `Modulos/Lienzo/capas/planificador-sw.js` (lo carga `background.js` con `importScripts`, aislado en un `try`) | Remitente, operación, identificador, tamaño, concurrencia, cancelación, límite de tiempo y ciclo de vida del documento. |
+| Cálculo | `planificador-oculto.html` + `planificador-oculto.js` (cargan `turn-render.js`, `capas-nucleo.js` y `capas-repintado.js`) | Ejecuta el planificador validado con la sonda antes y después. Sin WebSocket, red ni almacenamiento. |
+| Decisión | `capas-lienzo.js` | Pide, descarta lo antiguo, valida con `N.validarComposicion` y entrega el plan a la política. El envío sigue por el emisor existente. |
+| Permiso | `manifest.json`: `offscreen` | `capas-repintado.js` deja de inyectarse en la página (solo lo usa el documento oculto). |
+
+### Mensajes
+
+- `gltCapasPlan` (content script → worker): `{op:'planificar', solicitud:<UUID>, snap}` o `{op:'cancelar', solicitud?}`.
+- `gltCapasOculto` (worker → documento): `{testigo, op:'hola'|'planificar', solicitud, snap}`.
+- Respuesta: `{ok:true, solicitud, huella, res, raster:{antes,despues}, ms}` o `{ok:false, solicitud, error, detalle}`.
+- Errores: `entrada`, `sustituida`, `duplicada`, `cancelada`, `tiempo`, `ocupado`, `sin-offscreen`, `interno`; en Capas, además, `canal` (worker suspendido o mensaje sin respuesta).
+
+### Seguridad del intercambio
+
+- **Una web no puede pedir cálculos:** no hay `externally_connectable` y el documento no es un recurso accesible desde la web. Medido: en el mundo principal de la página, `chrome.runtime` no existe.
+- **Worker:** exige `sender.id` de esta extensión, pestaña, marco principal y URL de `https://garticphone.com/`. Otro remitente no recibe respuesta.
+- **Documento oculto:** solo atiende a un remitente de esta extensión **sin pestaña** (el worker) que presente el **testigo** aleatorio con el que el worker lo creó en esta vida. Un content script (siempre trae pestaña) no puede hablarle. Abierto en una pestaña, es inerte (sin testigo).
+- **Entrada:** forma y límites en el worker (≤ 1,5 MB, ≤ 8 capas, ≤ 424 operaciones, ≤ 20 005 números por operación); en el documento, validación estricta con las reglas del núcleo: solo pinceles y borradores válidos del protocolo, id 0, ≤ 24 borradores, coordenadas acotadas, identificadores con forma fija, y **huella recalculada**. Una instantánea modificada se rechaza.
+- **Salida:** Capas no confía en la respuesta. Exige la misma solicitud y la misma huella, y valida el plan con su propia instantánea (operaciones válidas, originales en orden, sondas, fidelidad).
+- Nada de credenciales ni datos de sala: solo operaciones de dibujo.
+
+### Concurrencia, cancelación y tiempos
+
+- Un cálculo a la vez. Por pestaña solo cuenta la **última** solicitud: la anterior recibe `sustituida` y, si estaba en curso, se aborta. Cola de 4. Un identificador repetido se rechaza (`duplicada`).
+- El planificador es síncrono: **abortar = cerrar el documento oculto**; se recrea en el siguiente uso.
+- Límite de tiempo: 60 s en el worker y 75 s en Capas. Al superarlo, esa instantánea queda **bloqueada** con el motivo.
+- Fallos transitorios (`canal`, `ocupado`, `interno`): hasta 3 intentos por instantánea, con espera creciente; después, bloqueada con el motivo.
+- Capas cancela al desmontar, al cambiar de turno y al editar durante un cálculo.
+
+### Ciclo de vida y suspensión del worker
+
+- El documento se crea en el primer uso, se **reutiliza** y se cierra tras 20 s sin trabajo.
+- Va ligado a un testigo de **esta vida** del worker. Si el worker se suspende y vuelve, el documento que quedara no tiene testigo válido: se cierra y se crea otro.
+- Si el worker muere a mitad de cálculo, la solicitud falla (`canal`) sin plan; Capas reintenta.
+
+### Sin resultados antiguos
+
+Una respuesta solo se aplica si a la vez: es la de la solicitud vigente; el documento montado es el mismo; y la huella del proyecto **en ese momento** es la de la respuesta. La huella incluye el turno. Editar, sustituir el proyecto o cambiar de turno la descartan y la política pide otro cálculo.
+
+## 3. HECHOS OBSERVADOS (pruebas locales, 2026-11-13)
+
+Extensión MV3 real cargada en un navegador con perfil temporal, frente al Gartic simulado. Sin red.
+
+| Batería | Resultado |
+|---|---|
+| `tests/capas-nucleo/todas.mjs` (27 nuevas de la solicitud: Q1–Q27) | **181/181** |
+| `tests/lab/capas-planificador-servicio.mjs` (Chrome) | **34/34** (79 s) |
+| `tests/lab/capas-composicion.mjs` (Chrome): cálculo, edición, tiempo insuficiente, 321/321, corte de socket y reanudación | **17/17** (114 s) |
+| `tests/lab/capas-composicion.mjs` en **Brave con Shields activo** | **17/17** (113 s) |
+| `tests/lab/capas-planificador-entornos.mjs` × 5 entornos | ver tabla siguiente |
+| `tests/lab/capas-raster-ab.mjs --navegador brave` | 12/12 |
+| `tests/lab/capas-ilustracion.mjs` (`mini`, `naturales`, `contenidos`) | 23/23, 20/20, 25/25 ([informe](CAPAS_ILUSTRACION_PRUEBA.md)) |
+| Regresiones: `tests/*.cjs` y `tests/*.js` | **45/45** |
+| `capas-envio` 21/21 · `capas-locales` 22/22 · `capas-validacion` 22/22 · `capas-rendimiento` 4/4 · `capas-envio-interrupciones` 8/8 · `capas-composicion-modelo` 25/25 · `hud-ventanas` 26/26 · `microlab-simulado` 15/15 | PASS |
+
+### Entornos (`capas-planificador-entornos.mjs`, mismo fixture en el turno 0)
+
+| Entorno | Lecturas en la página | Lecturas en el documento oculto | Sonda | Resultado en Capas |
+|---|---|---|---|---|
+| Chrome 157 | exactas | exactas | `0745481a` | **321 aceptado** (8/8) |
+| **Brave, Shields activo** | **alteradas** (536 px de un color sólido; 494 px dependientes del contenido) | **exactas** | `0745481a` | **321 aceptado** (8/8), sin pedir cambios |
+| Brave, Shields desactivado (preferencias del perfil temporal) | exactas | exactas | `0745481a` | **321 aceptado** (8/8) |
+| Chrome `--disable-gpu` (ráster de CPU) | exactas | exactas | `d8324fc3` | **bloqueado**: «ráster sin validar en el álbum real (huella d8324fc3, cpu…)» (6/6) |
+| Chrome `--enable-features=SkiaGraphite` | exactas | exactas | `ea432544` | **bloqueado**: no determinista y sin validar (6/6) |
+
+### Criterio A: fixture de referencia desde Capas y por el servicio
+
+`speedpaintFail.json`, turno 0: instantánea `294b3172a5476848`; ráster `0745481a`; **321 operaciones = 126 pinceles (6 predictores) + 195 rectángulos**; 0 px en la zona borrada (1151 px); fuera de la zona, igual que publicar sin borradores; plan **idéntico operación a operación** al validado en el álbum real (`laboratorio/multicapa/planes/speedpaintFail-raster-album-321.json`), cuya predicción coincidió con el álbum real con 0 px (P2–P4, U1).
+
+### Lo que cubre la batería del servicio
+
+- **P** ciclo de vida: sin documento al arrancar, creado una vez, reutilizado, cerrado por inactividad y recreado.
+- **M** 14 mensajes malformados rechazados como `entrada` con su motivo, incluida la **instantánea modificada** (un punto cambiado con la misma huella) y la demasiado grande.
+- **R** remitentes: la página no tiene canal; un content script no alcanza el documento oculto; una pestaña que no es de Gartic no obtiene plan; el documento abierto en una pestaña es inerte.
+- **C** doble solicitud (`sustituida`), colisión de identificadores (`duplicada`).
+- **X** cancelación a mitad de cálculo y límite de tiempo (el documento se cierra y se recrea).
+- **W** worker detenido con documento vivo (el huérfano se cierra, se crea otro, 321); worker detenido a mitad de cálculo (sin plan, nunca uno a medias); recuperación en la solicitud siguiente.
+- **U** desde Capas: turno 0; edición durante el cálculo (el resultado anterior no se aplica); reintento tras perder el worker; bloqueo con motivo si el cálculo no termina y recálculo al editar; cambio de turno a mitad de cálculo; 0 tramas y 0 «listo».
+
+### Transporte y libro (simulado)
+
+321/321 tramas `d:1`, idénticas al plan y en su orden, ids consecutivos, un solo envío con doble clic, 0 READY. Tiempo insuficiente: no se inicia. Corte de socket: «envío parcial», sin reenvío; «Comprobar y reanudar» completa con la lista del servidor sin duplicados. Igual en Chrome y en Brave con Shields.
+
+## 4. HIPÓTESIS (no demostradas)
+
+- Que el ráster del documento oculto en el **Brave personal del usuario** dé `0745481a`. Aquí lo da en Brave sin ventana con perfil temporal y la misma GPU; los diagnósticos anteriores del usuario apuntaban a lecturas alteradas, no a otro ráster. Si allí no coincidiera, quedará bloqueado con el motivo del ráster.
+- Que el álbum real, visto en Brave, se pinte con el ráster validado. La alteración de Shields afecta a las lecturas, no al pintado; no se ha medido en un álbum real.
+- Que el motivo de creación `DOM_PARSER` sea aceptable para una futura revisión de tienda. La API no ofrece un motivo específico para lienzos; funciona en Chrome 157 y Brave 157.
+
+## 5. Bloqueos que se conservan
+
+Opacidad de capa < 100 %, formas, lazo y relleno, más de 24 borradores, más de 400 operaciones, heredado o fondo, algo ya enviado en el turno, modo no estándar, sin reloj fiable o sin tiempo, predicción no exacta, ráster sin validar o no determinista, lecturas alteradas en el propio documento oculto, navegador sin `chrome.offscreen`, cálculo que no termina. Sin el ajuste, todo como antes.
+
+## 6. Problemas restantes
+
+1. **Sin validar en Gartic real:** la integración completa (extensión con Capas, servicio oculto y envío). Solo lo está el plan de 321.
+2. **Sin medir en ventana normal ni en el perfil del usuario:** todo se ejecutó sin ventana y con perfiles temporales.
+3. **Límite de 400 operaciones:** la ilustración con borrados «naturales» necesita 580 y queda bloqueada ([informe](CAPAS_ILUSTRACION_PRUEBA.md)). En real solo se han medido lotes de hasta 321.
+4. **Ráster de otro equipo:** solo esta máquina (NVIDIA, D3D11).
+5. **No ejecutadas** (larga duración o Chrome 9223, sin autorización): `run-fixtures` completo, `run-plan`, Night Lab. Sin ellas no se declara una candidata completamente validada.
+6. `GLTCapasPlanificador.ajustarTiempos` existe en el worker para ensayar tiempos; ningún mensaje lo alcanza (solo el depurador del propio worker).
+7. Observado en el arnés, no investigado: con un proyecto vivo de un turno anterior, el borrador **guardado en el almacenamiento** no se ofrece al montar si el estado del turno nuevo aún no ha llegado (se ofrece el proyecto anterior en memoria). Es anterior a este cambio.
+
+## 7. CAMBIOS PROPUESTOS (requieren autorización)
+
+- Una partida real individual según el protocolo del §8.
+- Medir el diagnóstico en el Brave personal (exportar el diagnóstico de composición desde el panel, sin partida de grupo).
+- Decidir si se amplía el límite de 400 tras medir un lote mayor en real.
+
+## 8. Protocolo mínimo para una prueba real (PENDIENTE DE AUTORIZACIÓN; no ejecutado)
+
+Objetivo único: comprobar que la **integración** (no el algoritmo) produce en el álbum real lo mismo que en simulado.
+
+1. Instalar `dist/glt-4.7.0-capas-composicion-exp4` en el perfil de laboratorio. Abrir la guarda del laboratorio con presupuesto: **1 partida, 1 envío, 0 READY, 6 minutos**.
+2. Sala privada propia, **un solo participante** verificado por captura y CDP antes de START. NORMAL, SLOW (300 s).
+3. En Core: «Capas» y «Repintado multicapa (experimental)». En el panel: «Más» → «Importar JSON…» → `speedpaintFail.json` → «Usar importado» (dos pulsaciones).
+4. Esperar «Composición: 321 operaciones · ≈45 s». **Criterio de aborto antes de enviar:** cualquier otra cifra, cualquier bloqueo o una sonda distinta de `0745481a` → no enviar, exportar el diagnóstico y cerrar.
+5. Pulsar «Enviar ahora» **una vez**. No pulsar «Listo».
+6. Si el envío se detiene (socket, turno): **no reintentar ni pulsar «Comprobar y reanudar»**; exportar el diagnóstico y dejar que el turno termine.
+7. Al terminar el turno, consultar el álbum; guardar la lista del evento 9 y el ráster del álbum.
+8. Comparar con `research-tools/fidelity/multicapa-analisis-321.mjs`: 321 operaciones iguales byte a byte al plan, ids consecutivos, 0 px frente a la predicción.
+9. Cerrar el navegador con `Browser.close` y verificar el cierre. Sin segundo intento automático: un fallo se analiza con la evidencia antes de pedir otra partida.
+
+Variante B (después, autorización aparte): el mismo protocolo en Brave con Shields activo.

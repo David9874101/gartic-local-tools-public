@@ -282,3 +282,9 @@ En Chrome, todos los orígenes leen exacto y dan 321 (control).
   - devolver plan y sonda;
   - que la sonda siga ejecutándose en ese documento (la composición solo se acepta con lecturas exactas y la huella validada).
 - Mientras tanto, la alternativa para el usuario es desactivar en Shields la protección contra huellas solo para garticphone.com. Es un ajuste normal del sitio y reversible, pero rebaja esa protección.
+
+## 14. Servicio oculto implementado (2026-11-13, solo local)
+
+La recomendación del §13 está implementada: el plan se calcula en un documento oculto de la extensión (`chrome.offscreen`) a través del service worker, con mensajería validada. Arquitectura, seguridad, pruebas (Chrome, Brave con y sin Shields, ráster de CPU y Skia Graphite), problemas restantes y protocolo mínimo para una prueba real: [CAPAS_SERVICIO_OCULTO.md](CAPAS_SERVICIO_OCULTO.md). Ilustración de prueba por capas: [CAPAS_ILUSTRACION_PRUEBA.md](CAPAS_ILUSTRACION_PRUEBA.md).
+
+Lo que queda sin efecto de los apartados anteriores: el cálculo ya no bloquea la página (§9.2) y `capas-repintado.js` ya no se inyecta en Gartic. Los §1–§8 siguen vigentes salvo «calcula en la página»: calcula el documento oculto y valida la página.
