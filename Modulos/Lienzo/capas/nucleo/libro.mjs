@@ -11,17 +11,31 @@
 // publicación nueva. El contador viaja con el libro exportado; el integrador debe compartirlo entre turnos.
 // Política R1 (sin reenvío automático): toda escritura de una operación que el libro dio por cancelada, no enviada o ya escrita se
 // registra como ANOMALÍA «escritura no solicitada» (p. ej. la resincronización de RC1 tras reconectar) y bloquea nuevas publicaciones.
+// Composición (repintado multicapa, 2026-11-13): un plan cuyas operaciones NO son entradas del documento (locales sintéticos) y que
+// representa a muchas entradas («cubre»). Se guarda el plan entero CONGELADO. Mientras exista, cada entrada cubierta tiene el estado
+// AGREGADO de la composición (escrita solo si todas sus operaciones lo están): cuenta como enviada o intentada para la frontera, deshacer,
+// vaciar y planificar. Solo se abre en un libro vacío; su continuación solo reabre lo que el libro liberó (sufijo no escrito).
 const copia=x=>JSON.parse(JSON.stringify(x)),sinId=v=>{const w=copia(v);w[1]=0;return JSON.stringify(w);};
 const FINALES=new Set(['escrita','verificada','distinta','ausente','cancelada','no_enviada','parcial','incierta']);
 export class Libro{
- constructor({turno=null,sigRef=7000000}={}){this.turno=turno;this.sigRef=sigRef;this.planes=[];this.ops=new Map();this.anomalias=[];this.huellas=new Set();}
+ constructor({turno=null,sigRef=7000000}={}){this.turno=turno;this.sigRef=sigRef;this.planes=[];this.ops=new Map();this.anomalias=[];this.huellas=new Set();this.composiciones=[];this.cubiertas=new Map();}
  // Abre un plan (de planificador.planificar). Rechaza: otro turno, huella repetida, operaciones ya presentes en el libro o anomalías.
  abrir(plan){if(plan.turno!==this.turno)throw Error(`Plan del turno ${plan.turno} en el libro del turno ${this.turno}`);
   if(this.anomalias.length)throw Error('Hay anomalías sin resolver: no se publica');if(this.huellas.has(plan.huella))throw Error('Este plan ya se abrió en este turno');
   if(this.planes.some(p=>!p.cerrado))throw Error('Ya hay un plan en curso');
-  for(const o of plan.ops)if(this.ops.has(o.local))throw Error('La operación '+o.local+' ya está en el libro ('+this.ops.get(o.local).estado+')');
+  for(const o of plan.ops)if(this.ops.has(o.local)||this.cubiertas.has(o.local))throw Error('La operación '+o.local+' ya está en el libro ('+this.estadoDe(o.local)+')');
+  const pc=plan.composicion;let comp=null;
+  if(pc){if(pc.turno!==this.turno)throw Error('Composición de otro turno');
+   if(pc.continuacion){comp=this.composiciones.find(c=>c.id===pc.id);if(!comp)throw Error('Continuación de una composición inexistente');
+    if(plan.ops.some(o=>!comp.locales.includes(o.local)||JSON.stringify(o.v)!==JSON.stringify(comp.items[comp.locales.indexOf(o.local)])))throw Error('La continuación no coincide con el plan congelado');}
+   else{if(this.ops.size||this.planes.length||this.composiciones.length)throw Error('La composición solo se abre en un libro vacío (turno sin nada enviado)');
+    if(!Array.isArray(pc.cubre)||!pc.cubre.length||plan.ops.length!==pc.total)throw Error('Composición incompleta');
+    for(const l of pc.cubre)if(this.cubiertas.has(l))throw Error('Entrada cubierta dos veces: '+l);}}
+  else if(plan.ops.some(o=>this.cubiertas.has(o.local)))throw Error('El plan contiene entradas de una composición');
+  if(pc&&!pc.continuacion){comp={id:pc.id,turno:pc.turno,capa:plan.capas[0],total:pc.total,locales:plan.ops.map(o=>o.local),items:plan.ops.map(o=>copia(o.v)),cubre:[...pc.cubre],abierta:plan.huella};
+   this.composiciones.push(comp);for(const l of comp.cubre)this.cubiertas.set(l,comp.id);}
   const ref=this.sigRef;this.sigRef+=plan.ops.length;const p={huella:plan.huella,turno:plan.turno,abierto:true,cerrado:false,motivo:null,locales:plan.ops.map(o=>o.local)};
-  plan.ops.forEach((o,k)=>this.ops.set(o.local,{local:o.local,capa:o.capa,v:copia(o.v),ref:ref+k,estado:'planificada',idGartic:null,paquetes:[]}));
+  plan.ops.forEach((o,k)=>this.ops.set(o.local,{local:o.local,capa:o.capa,v:copia(o.v),ref:ref+k,estado:'planificada',idGartic:null,paquetes:[],...(comp?{composicion:comp.id,indice:comp.locales.indexOf(o.local)}:{})}));
   this.huellas.add(plan.huella);this.planes.push(p);return p;}
  porRef(ref){for(const o of this.ops.values())if(o.ref===ref)return o;return null;}
  encolada(local){const o=this.ops.get(local);if(!o||o.estado!=='planificada')throw Error('No se puede encolar '+local);o.estado='encolada';}
@@ -53,11 +67,22 @@ export class Libro{
  // Para reabrir esas operaciones en un plan nuevo se retiran del libro (quedan en la capa como locales). Requiere confirmación.
  liberar(locales,{confirmado=false}={}){if(!confirmado)throw Error('Liberar operaciones exige confirmación del usuario');const ok=new Set(this.restoPublicable());
   for(const l of locales){if(!ok.has(l))throw Error('La operación '+l+' no se puede volver a publicar ('+this.ops.get(l)?.estado+')');this.ops.delete(l);}}
- estadoDe(local){return this.ops.get(local)?.estado??null;}
+ estadoDe(local){const o=this.ops.get(local);if(o)return o.estado;const c=this.cubiertas.get(local);return c?this.estadoComposicion(c):null;}
+ // Estado agregado de una composición (las operaciones liberadas para continuar cuentan como pendientes).
+ estadoComposicion(id){const c=this.composiciones.find(x=>x.id===id);if(!c)return null;const e=c.locales.map(l=>this.ops.get(l)?.estado??'liberada');
+  if(e.every(x=>x==='verificada'))return 'verificada';if(e.every(x=>x==='escrita'||x==='verificada'))return 'escrita';
+  if(e.some(x=>x==='planificada'||x==='encolada'))return 'encolada';if(e.some(x=>x==='incierta'))return 'incierta';return 'parcial';}
+ // La composición sin terminar (alguna operación no escrita): solo puede haber una por libro.
+ composicionActiva(){return this.composiciones.find(c=>!['escrita','verificada'].includes(this.estadoComposicion(c.id)))||null;}
+ resumenComposicion(id){const c=this.composiciones.find(x=>x.id===id);if(!c)return null;const r={};for(const l of c.locales){const e=this.ops.get(l)?.estado??'liberada';r[e]=(r[e]||0)+1;}
+  return {id:c.id,total:c.total,cubre:c.cubre.length,estado:this.estadoComposicion(c.id),estados:r,ids:c.locales.map(l=>this.ops.get(l)?.idGartic??null)};}
  resumen(p=null){const ls=p?p.locales:[...this.ops.keys()],r={};for(const l of ls){const e=this.ops.get(l)?.estado;if(e)r[e]=(r[e]||0)+1;}return {estados:r,anomalias:this.anomalias.length,motivo:p?.motivo??null};}
- exportar(){return copia({schema:'glt-libro-capas-v1',turno:this.turno,sigRef:this.sigRef,planes:this.planes,ops:[...this.ops.values()],anomalias:this.anomalias,huellas:[...this.huellas]});}
+ exportar(){return copia({schema:'glt-libro-capas-v1',turno:this.turno,sigRef:this.sigRef,planes:this.planes,ops:[...this.ops.values()],anomalias:this.anomalias,huellas:[...this.huellas],...(this.composiciones.length?{composiciones:this.composiciones}:{})});}
  // Al restaurar (recarga), lo que estaba encolado pasa a «incierta»: no se sabe si se escribió. Nunca se reenvía por ello.
  static importar(j){if(j?.schema!=='glt-libro-capas-v1')throw Error('Libro inválido');const l=new Libro({turno:j.turno,sigRef:Number.isInteger(j.sigRef)?j.sigRef:7000000});l.planes=copia(j.planes);l.anomalias=copia(j.anomalias||[]);l.huellas=new Set(j.huellas||[]);
   for(const o of j.ops||[])l.ops.set(o.local,{...copia(o),estado:o.estado==='encolada'?'incierta':o.estado==='planificada'?'no_enviada':o.estado});
-  for(const p of l.planes)if(!p.cerrado){p.cerrado=true;p.motivo='restaurado tras recarga';}return l;}
+  for(const p of l.planes)if(!p.cerrado){p.cerrado=true;p.motivo='restaurado tras recarga';}
+  for(const c of j.composiciones||[]){if(!c||typeof c.id!=='string'||!Array.isArray(c.locales)||!Array.isArray(c.items)||!Array.isArray(c.cubre)||c.locales.length!==c.items.length)throw Error('Libro inválido: composición');
+   l.composiciones.push(copia(c));for(const x of c.cubre)l.cubiertas.set(x,c.id);}
+  return l;}
 }

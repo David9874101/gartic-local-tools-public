@@ -1,0 +1,83 @@
+// Núcleo de capas (experimental, puro) · Publicación por COMPOSICIÓN (repintado multicapa, 2026-11-13).
+// Problema: Gartic no tiene capas; un borrador de una capa superior, enviado tal cual, borraría también lo de las capas de debajo.
+// Solución validada en Gartic real (speedpaintFail, 321 operaciones: álbum = predicción, 0 px): publicar la composición entera como una
+// lista SIN borradores: los trazos originales en orden de capas, pinceles «predictores» donde un borrador cambia la composición y
+// rectángulos tipo 6 opacos que corrigen exactamente la zona que los borradores cambian. El plan lo calcula repintado.mjs (con canvas,
+// en el ráster del álbum); aquí solo se decide cuándo aplica, se congela una instantánea y se valida el plan antes de aceptarlo.
+// Alcance deliberadamente estrecho (lo único demostrado): turno vacío (nada enviado ni intentado), sin heredado ni fondo, capas visibles al
+// 100 %, solo pinceles y borradores, modo estándar. Todo lo demás conserva el bloqueo con su motivo.
+// Nada de esto envía: devuelve decisiones y planes que el integrador ejecuta con el emisor existente.
+import {validarOp} from './documento.mjs';
+import {planificar,RITMO_MS} from './planificador.mjs';
+export const COMPOSICION=Object.freeze({maxOps:400,maxBorradores:24,maxPredictoresPorBorrador:12,W:1516,H:848});
+const copia=x=>JSON.parse(JSON.stringify(x));
+const fnv=s=>{let h=0xcbf29ce484222325n;for(let i=0;i<s.length;i++){h^=BigInt(s.charCodeAt(i));h=h*0x100000001b3n&0xffffffffffffffffn;}return h.toString(16).padStart(16,'0');};
+const sinId=v=>{const w=copia(v);w[1]=0;return w;};
+const conContenido=(doc,c)=>doc.efectivas(c).some(e=>e.v||e.sinConversion);
+// Instantánea INMUTABLE de lo que se publicaría: capas visibles (de abajo arriba) con su opacidad y sus operaciones efectivas (id 0), las
+// entradas locales que cubre y una huella que cambia con cualquier edición (contenido, orden, visibilidad, opacidad o entradas).
+export function instantanea(doc){const capas=[],cubre=[];
+ for(const c of doc.capas){if(!c.visible)continue;const ef=doc.efectivas(c).filter(e=>e.v);capas.push({id:c.id,opacidad:c.opacidad,ops:ef.map(e=>sinId(e.v))});for(const e of ef)cubre.push(e.local);}
+ const tope=capas.filter(c=>c.ops.length).at(-1)?.id??null;
+ const huella=fnv(JSON.stringify({turno:doc.turno,capas:capas.map(c=>[c.id,c.opacidad,c.ops]),cubre}));
+ return Object.freeze({turno:doc.turno,capas,cubre,tope,huella,operaciones:capas.reduce((n,c)=>n+c.ops.length,0),borradores:capas.reduce((n,c)=>n+c.ops.filter(v=>v[0]===2).length,0)});}
+// Forma que espera repintado.mjs (la misma que un documento: capas visibles con historial de entradas {v}).
+export const documentoDe=snap=>({capas:snap.capas.map(c=>({visible:true,opacidad:c.opacidad,historial:c.ops.map(v=>({v:copia(v)}))}))});
+// ¿Hace falta? Solo si el plan ordinario de todo el documento (hasta la capa visible más alta con contenido) choca por borrador entre capas.
+export function necesitaComposicion(doc,{modo='estandar'}={}){const tope=[...doc.capas].reverse().find(c=>c.visible&&conContenido(doc,c));if(!tope)return null;
+ const p=planificar(doc,{hasta:tope.id,modo}),g=p.incidencias.filter(i=>i.grave);
+ return g.some(i=>i.tipo==='borrador-entre-capas')?{tope:tope.id,incidencias:g}:null;}
+// ¿Se puede publicar como composición? Motivos concretos si no (se conserva el bloqueo). avisos: no bloquean.
+export function elegible(doc,libro,{modo='estandar'}={}){const m=[],avisos=[];
+ if(modo!=='estandar')m.push(`modo ${modo} sin validar para la composición`);
+ if(doc.heredado?.length||doc.fondo?.length)m.push('el turno trae dibujo heredado o fondo (la composición parte de un lienzo en blanco)');
+ if(libro&&(libro.ops.size||libro.planes.length||libro.composiciones?.length))m.push('ya se envió o intentó algo en este turno (la composición solo se publica entera desde un turno vacío)');
+ const vis=doc.capas.filter(c=>c.visible);let borr=0;
+ for(const c of vis){const ef=doc.efectivas(c);
+  if(c.estado!=='editable')m.push(`«${c.nombre}» está en estado ${c.estado}`);
+  if(c.opacidad<1&&ef.some(e=>e.v))m.push(`«${c.nombre}» tiene opacidad de capa < 100 % (sin validar)`);
+  if(ef.some(e=>e.sinConversion))m.push(`«${c.nombre}» tiene lazo o relleno sin conversión`);
+  if(ef.some(e=>e.v&&e.v[0]!==1&&e.v[0]!==2))m.push(`«${c.nombre}» tiene formas geométricas (solo se han validado pinceles y borradores)`);
+  borr+=ef.filter(e=>e.v?.[0]===2).length;}
+ if(borr>COMPOSICION.maxBorradores)m.push(`${borr} borradores (máximo ${COMPOSICION.maxBorradores} para el planificador experimental)`);
+ const iTope=doc.capas.findLastIndex(c=>c.visible&&conContenido(doc,c));
+ for(const [i,c] of doc.capas.entries())if(!c.visible&&i<iTope&&conContenido(doc,c))avisos.push(`«${c.nombre}» está oculta: queda fuera de la composición y ya no se enviará`);
+ return {ok:!m.length,motivos:[...new Set(m)],avisos,borradores:borr};}
+// Validación del resultado de repintado.mjs contra la instantánea. Exige: solo pinceles (1) y rectángulos (6) válidos del protocolo,
+// dentro de 1516×848, id 0, rectángulos de grosor 1 y opacidad 10; las operaciones originales (sin borradores) en su orden; predictores
+// acotados; tolerancia 0 y fidelidad prevista exacta (0 px en la zona que cambian los borradores; fuera, idéntico a publicar sin borradores).
+export function validarComposicion(snap,res){const m=[],plan=res?.plan,{W,H}=COMPOSICION;
+ if(!Array.isArray(plan)||!plan.length)return {ok:false,motivos:['plan vacío o ausente']};
+ if(plan.length>COMPOSICION.maxOps)m.push(`${plan.length} operaciones (máximo ${COMPOSICION.maxOps})`);
+ let pinceles=0,rect=0;
+ for(const [k,v] of plan.entries()){const e=validarOp(v),pre=`operación ${k+1}: `;if(e){m.push(pre+e);break;}if(v[1]!==0){m.push(pre+'id distinto de 0');break;}
+  if(v[0]===6){rect++;if(v[2][1]!==1||v[2][2]!==10||!(v[3]>=0&&v[4]>=0&&v[5]<=W&&v[6]<=H&&v[5]>v[3]&&v[6]>v[4])){m.push(pre+'rectángulo fuera de lo validado');break;}continue;}
+  if(v[0]!==1){m.push(pre+'tipo '+v[0]+' no admitido en la composición');break;}pinceles++;
+  let x=v[3],y=v[4];if(!(x>=0&&y>=0&&x<=W&&y<=H)){m.push(pre+'pincel fuera del lienzo');break;}
+  let fuera=false;for(let i=5;i+1<v.length;i+=2){x+=v[i];y+=v[i+1];if(!(x>=0&&y>=0&&x<=W&&y<=H)){fuera=true;break;}}if(fuera){m.push(pre+'pincel fuera del lienzo');break;}}
+ // Los originales (todo lo de la instantánea salvo los borradores) deben estar en el plan, en orden y antes de los rectángulos.
+ const orig=snap.capas.flatMap(c=>c.ops.filter(v=>v[0]!==2)).map(v=>JSON.stringify(v)),txt=plan.map(v=>JSON.stringify(v));let j=0,primerRect=plan.findIndex(v=>v[0]===6);if(primerRect<0)primerRect=plan.length;
+ for(let k=0;k<primerRect&&j<orig.length;k++)if(txt[k]===orig[j])j++;
+ if(j!==orig.length)m.push(`faltan operaciones originales o cambió su orden (${j}/${orig.length})`);
+ if(plan.slice(primerRect).some(v=>v[0]!==6))m.push('hay pinceles después de los rectángulos');
+ const predictores=pinceles-orig.length;if(predictores<0||predictores>snap.borradores*COMPOSICION.maxPredictoresPorBorrador)m.push(`predictores fuera de rango (${predictores})`);
+ if(res.tol!==0||res.soloZona!=='cambios')m.push('el plan no es el exacto por zona de cambios (tolerancia 0)');
+ if(!res.dentroDeZona||res.dentroDeZona.px!==0)m.push(`la predicción no es exacta en la zona de los borradores (${res.dentroDeZona?.px??'?'} px)`);
+ if(res.fueraIgualAPublicacionNormal!==true)m.push('fuera de la zona, la predicción no coincide con publicar sin borradores');
+ return {ok:!m.length,motivos:m,operaciones:plan.length,pinceles,rectangulos:rect,originales:orig.length,predictores,duracionMs:duracionComposicion(plan.length),
+  fidelidad:{zonaPx:res.enZona??null,dentroDeZona:res.dentroDeZona??null,fueraIgualAPublicacionNormal:res.fueraIgualAPublicacionNormal??null,frenteALaVistaPorCapas:res.metricas?{px:res.metricas.px,max:res.metricas.max}:null}};}
+export const duracionComposicion=n=>n?(n-1)*RITMO_MS:0;
+// Plan de envío de una composición ya validada (para Libro.abrir y el integrador). Locales sintéticos «m<huella>:<índice>»: no son entradas
+// del documento; las entradas que la composición representa van en «cubre».
+export function planComposicion(snap,items,{sal=''}={}){const id=snap.huella,tope=snap.tope;if(!tope)throw Error('Composición sin contenido');
+ const its=items.map(v=>sinId(v)),ops=its.map((v,k)=>({v,capa:tope,local:`m${id.slice(0,12)}:${k}`,indice:k}));
+ return {turno:snap.turno,capas:[tope],ops,items:its,incidencias:[],compatible:true,huella:fnv(JSON.stringify(its)+'|'+id+'|'+sal),
+  composicion:{id,turno:snap.turno,total:its.length,cubre:[...snap.cubre],continuacion:false}};}
+// Continuación de una composición interrumpida: SOLO el sufijo que el libro liberó (no escrito o ausente del servidor, tras reanudable),
+// con el plan CONGELADO (nunca se recalcula ni se reenvía lo anterior).
+export function continuacionComposicion(libro,{sal=''}={}){const c=libro.composicionActiva?.();if(!c)return null;
+ const faltan=c.locales.map((l,k)=>({l,k})).filter(x=>!libro.ops.has(x.l));if(!faltan.length)return null;
+ const k0=faltan[0].k;if(faltan.some((x,i)=>x.k!==k0+i)||k0+faltan.length!==c.locales.length)throw Error('Lo pendiente de la composición no es un sufijo: no se continúa');
+ const ops=faltan.map(x=>({v:copia(c.items[x.k]),capa:c.capa,local:x.l,indice:x.k}));
+ return {turno:c.turno,capas:[c.capa],ops,items:ops.map(o=>o.v),incidencias:[],compatible:true,huella:fnv(JSON.stringify(ops.map(o=>o.v))+'|'+c.id+'|continuación '+k0+'|'+sal),
+  composicion:{id:c.id,turno:c.turno,total:c.locales.length,continuacion:true,desde:k0}};}

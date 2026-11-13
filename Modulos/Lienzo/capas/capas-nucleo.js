@@ -173,17 +173,31 @@ M.libro=(()=>{
 // publicación nueva. El contador viaja con el libro exportado; el integrador debe compartirlo entre turnos.
 // Política R1 (sin reenvío automático): toda escritura de una operación que el libro dio por cancelada, no enviada o ya escrita se
 // registra como ANOMALÍA «escritura no solicitada» (p. ej. la resincronización de RC1 tras reconectar) y bloquea nuevas publicaciones.
+// Composición (repintado multicapa, 2026-11-13): un plan cuyas operaciones NO son entradas del documento (locales sintéticos) y que
+// representa a muchas entradas («cubre»). Se guarda el plan entero CONGELADO. Mientras exista, cada entrada cubierta tiene el estado
+// AGREGADO de la composición (escrita solo si todas sus operaciones lo están): cuenta como enviada o intentada para la frontera, deshacer,
+// vaciar y planificar. Solo se abre en un libro vacío; su continuación solo reabre lo que el libro liberó (sufijo no escrito).
 const copia=x=>JSON.parse(JSON.stringify(x)),sinId=v=>{const w=copia(v);w[1]=0;return JSON.stringify(w);};
 const FINALES=new Set(['escrita','verificada','distinta','ausente','cancelada','no_enviada','parcial','incierta']);
 class Libro{
- constructor({turno=null,sigRef=7000000}={}){this.turno=turno;this.sigRef=sigRef;this.planes=[];this.ops=new Map();this.anomalias=[];this.huellas=new Set();}
+ constructor({turno=null,sigRef=7000000}={}){this.turno=turno;this.sigRef=sigRef;this.planes=[];this.ops=new Map();this.anomalias=[];this.huellas=new Set();this.composiciones=[];this.cubiertas=new Map();}
  // Abre un plan (de planificador.planificar). Rechaza: otro turno, huella repetida, operaciones ya presentes en el libro o anomalías.
  abrir(plan){if(plan.turno!==this.turno)throw Error(`Plan del turno ${plan.turno} en el libro del turno ${this.turno}`);
   if(this.anomalias.length)throw Error('Hay anomalías sin resolver: no se publica');if(this.huellas.has(plan.huella))throw Error('Este plan ya se abrió en este turno');
   if(this.planes.some(p=>!p.cerrado))throw Error('Ya hay un plan en curso');
-  for(const o of plan.ops)if(this.ops.has(o.local))throw Error('La operación '+o.local+' ya está en el libro ('+this.ops.get(o.local).estado+')');
+  for(const o of plan.ops)if(this.ops.has(o.local)||this.cubiertas.has(o.local))throw Error('La operación '+o.local+' ya está en el libro ('+this.estadoDe(o.local)+')');
+  const pc=plan.composicion;let comp=null;
+  if(pc){if(pc.turno!==this.turno)throw Error('Composición de otro turno');
+   if(pc.continuacion){comp=this.composiciones.find(c=>c.id===pc.id);if(!comp)throw Error('Continuación de una composición inexistente');
+    if(plan.ops.some(o=>!comp.locales.includes(o.local)||JSON.stringify(o.v)!==JSON.stringify(comp.items[comp.locales.indexOf(o.local)])))throw Error('La continuación no coincide con el plan congelado');}
+   else{if(this.ops.size||this.planes.length||this.composiciones.length)throw Error('La composición solo se abre en un libro vacío (turno sin nada enviado)');
+    if(!Array.isArray(pc.cubre)||!pc.cubre.length||plan.ops.length!==pc.total)throw Error('Composición incompleta');
+    for(const l of pc.cubre)if(this.cubiertas.has(l))throw Error('Entrada cubierta dos veces: '+l);}}
+  else if(plan.ops.some(o=>this.cubiertas.has(o.local)))throw Error('El plan contiene entradas de una composición');
+  if(pc&&!pc.continuacion){comp={id:pc.id,turno:pc.turno,capa:plan.capas[0],total:pc.total,locales:plan.ops.map(o=>o.local),items:plan.ops.map(o=>copia(o.v)),cubre:[...pc.cubre],abierta:plan.huella};
+   this.composiciones.push(comp);for(const l of comp.cubre)this.cubiertas.set(l,comp.id);}
   const ref=this.sigRef;this.sigRef+=plan.ops.length;const p={huella:plan.huella,turno:plan.turno,abierto:true,cerrado:false,motivo:null,locales:plan.ops.map(o=>o.local)};
-  plan.ops.forEach((o,k)=>this.ops.set(o.local,{local:o.local,capa:o.capa,v:copia(o.v),ref:ref+k,estado:'planificada',idGartic:null,paquetes:[]}));
+  plan.ops.forEach((o,k)=>this.ops.set(o.local,{local:o.local,capa:o.capa,v:copia(o.v),ref:ref+k,estado:'planificada',idGartic:null,paquetes:[],...(comp?{composicion:comp.id,indice:comp.locales.indexOf(o.local)}:{})}));
   this.huellas.add(plan.huella);this.planes.push(p);return p;}
  porRef(ref){for(const o of this.ops.values())if(o.ref===ref)return o;return null;}
  encolada(local){const o=this.ops.get(local);if(!o||o.estado!=='planificada')throw Error('No se puede encolar '+local);o.estado='encolada';}
@@ -215,13 +229,24 @@ class Libro{
  // Para reabrir esas operaciones en un plan nuevo se retiran del libro (quedan en la capa como locales). Requiere confirmación.
  liberar(locales,{confirmado=false}={}){if(!confirmado)throw Error('Liberar operaciones exige confirmación del usuario');const ok=new Set(this.restoPublicable());
   for(const l of locales){if(!ok.has(l))throw Error('La operación '+l+' no se puede volver a publicar ('+this.ops.get(l)?.estado+')');this.ops.delete(l);}}
- estadoDe(local){return this.ops.get(local)?.estado??null;}
+ estadoDe(local){const o=this.ops.get(local);if(o)return o.estado;const c=this.cubiertas.get(local);return c?this.estadoComposicion(c):null;}
+ // Estado agregado de una composición (las operaciones liberadas para continuar cuentan como pendientes).
+ estadoComposicion(id){const c=this.composiciones.find(x=>x.id===id);if(!c)return null;const e=c.locales.map(l=>this.ops.get(l)?.estado??'liberada');
+  if(e.every(x=>x==='verificada'))return 'verificada';if(e.every(x=>x==='escrita'||x==='verificada'))return 'escrita';
+  if(e.some(x=>x==='planificada'||x==='encolada'))return 'encolada';if(e.some(x=>x==='incierta'))return 'incierta';return 'parcial';}
+ // La composición sin terminar (alguna operación no escrita): solo puede haber una por libro.
+ composicionActiva(){return this.composiciones.find(c=>!['escrita','verificada'].includes(this.estadoComposicion(c.id)))||null;}
+ resumenComposicion(id){const c=this.composiciones.find(x=>x.id===id);if(!c)return null;const r={};for(const l of c.locales){const e=this.ops.get(l)?.estado??'liberada';r[e]=(r[e]||0)+1;}
+  return {id:c.id,total:c.total,cubre:c.cubre.length,estado:this.estadoComposicion(c.id),estados:r,ids:c.locales.map(l=>this.ops.get(l)?.idGartic??null)};}
  resumen(p=null){const ls=p?p.locales:[...this.ops.keys()],r={};for(const l of ls){const e=this.ops.get(l)?.estado;if(e)r[e]=(r[e]||0)+1;}return {estados:r,anomalias:this.anomalias.length,motivo:p?.motivo??null};}
- exportar(){return copia({schema:'glt-libro-capas-v1',turno:this.turno,sigRef:this.sigRef,planes:this.planes,ops:[...this.ops.values()],anomalias:this.anomalias,huellas:[...this.huellas]});}
+ exportar(){return copia({schema:'glt-libro-capas-v1',turno:this.turno,sigRef:this.sigRef,planes:this.planes,ops:[...this.ops.values()],anomalias:this.anomalias,huellas:[...this.huellas],...(this.composiciones.length?{composiciones:this.composiciones}:{})});}
  // Al restaurar (recarga), lo que estaba encolado pasa a «incierta»: no se sabe si se escribió. Nunca se reenvía por ello.
  static importar(j){if(j?.schema!=='glt-libro-capas-v1')throw Error('Libro inválido');const l=new Libro({turno:j.turno,sigRef:Number.isInteger(j.sigRef)?j.sigRef:7000000});l.planes=copia(j.planes);l.anomalias=copia(j.anomalias||[]);l.huellas=new Set(j.huellas||[]);
   for(const o of j.ops||[])l.ops.set(o.local,{...copia(o),estado:o.estado==='encolada'?'incierta':o.estado==='planificada'?'no_enviada':o.estado});
-  for(const p of l.planes)if(!p.cerrado){p.cerrado=true;p.motivo='restaurado tras recarga';}return l;}
+  for(const p of l.planes)if(!p.cerrado){p.cerrado=true;p.motivo='restaurado tras recarga';}
+  for(const c of j.composiciones||[]){if(!c||typeof c.id!=='string'||!Array.isArray(c.locales)||!Array.isArray(c.items)||!Array.isArray(c.cubre)||c.locales.length!==c.items.length)throw Error('Libro inválido: composición');
+   l.composiciones.push(copia(c));for(const x of c.cubre)l.cubiertas.set(x,c.id);}
+  return l;}
 }
 return {Libro};})();
 // ── planificador.mjs ──
@@ -317,6 +342,92 @@ function separarNoEnviado(doc,libro,capaId,{confirmado=false}={}){if(!confirmado
 // publicado se archiva.
 function cerrarTurno(doc){for(const c of doc.capas){if(c.estado==='editable'||c.estado==='pendiente')c.estado='borrador';else if(c.estado==='publicando')c.estado='parcial';else if(c.estado==='publicada')c.estado='archivada';}}
 return {aplicarResultado,separarNoEnviado,cerrarTurno};})();
+// ── composicion.mjs ──
+M.composicion=(()=>{
+// Núcleo de capas (experimental, puro) · Publicación por COMPOSICIÓN (repintado multicapa, 2026-11-13).
+// Problema: Gartic no tiene capas; un borrador de una capa superior, enviado tal cual, borraría también lo de las capas de debajo.
+// Solución validada en Gartic real (speedpaintFail, 321 operaciones: álbum = predicción, 0 px): publicar la composición entera como una
+// lista SIN borradores: los trazos originales en orden de capas, pinceles «predictores» donde un borrador cambia la composición y
+// rectángulos tipo 6 opacos que corrigen exactamente la zona que los borradores cambian. El plan lo calcula repintado.mjs (con canvas,
+// en el ráster del álbum); aquí solo se decide cuándo aplica, se congela una instantánea y se valida el plan antes de aceptarlo.
+// Alcance deliberadamente estrecho (lo único demostrado): turno vacío (nada enviado ni intentado), sin heredado ni fondo, capas visibles al
+// 100 %, solo pinceles y borradores, modo estándar. Todo lo demás conserva el bloqueo con su motivo.
+// Nada de esto envía: devuelve decisiones y planes que el integrador ejecuta con el emisor existente.
+const {validarOp}=M.documento;
+const {planificar,RITMO_MS}=M.planificador;
+const COMPOSICION=Object.freeze({maxOps:400,maxBorradores:24,maxPredictoresPorBorrador:12,W:1516,H:848});
+const copia=x=>JSON.parse(JSON.stringify(x));
+const fnv=s=>{let h=0xcbf29ce484222325n;for(let i=0;i<s.length;i++){h^=BigInt(s.charCodeAt(i));h=h*0x100000001b3n&0xffffffffffffffffn;}return h.toString(16).padStart(16,'0');};
+const sinId=v=>{const w=copia(v);w[1]=0;return w;};
+const conContenido=(doc,c)=>doc.efectivas(c).some(e=>e.v||e.sinConversion);
+// Instantánea INMUTABLE de lo que se publicaría: capas visibles (de abajo arriba) con su opacidad y sus operaciones efectivas (id 0), las
+// entradas locales que cubre y una huella que cambia con cualquier edición (contenido, orden, visibilidad, opacidad o entradas).
+function instantanea(doc){const capas=[],cubre=[];
+ for(const c of doc.capas){if(!c.visible)continue;const ef=doc.efectivas(c).filter(e=>e.v);capas.push({id:c.id,opacidad:c.opacidad,ops:ef.map(e=>sinId(e.v))});for(const e of ef)cubre.push(e.local);}
+ const tope=capas.filter(c=>c.ops.length).at(-1)?.id??null;
+ const huella=fnv(JSON.stringify({turno:doc.turno,capas:capas.map(c=>[c.id,c.opacidad,c.ops]),cubre}));
+ return Object.freeze({turno:doc.turno,capas,cubre,tope,huella,operaciones:capas.reduce((n,c)=>n+c.ops.length,0),borradores:capas.reduce((n,c)=>n+c.ops.filter(v=>v[0]===2).length,0)});}
+// Forma que espera repintado.mjs (la misma que un documento: capas visibles con historial de entradas {v}).
+const documentoDe=snap=>({capas:snap.capas.map(c=>({visible:true,opacidad:c.opacidad,historial:c.ops.map(v=>({v:copia(v)}))}))});
+// ¿Hace falta? Solo si el plan ordinario de todo el documento (hasta la capa visible más alta con contenido) choca por borrador entre capas.
+function necesitaComposicion(doc,{modo='estandar'}={}){const tope=[...doc.capas].reverse().find(c=>c.visible&&conContenido(doc,c));if(!tope)return null;
+ const p=planificar(doc,{hasta:tope.id,modo}),g=p.incidencias.filter(i=>i.grave);
+ return g.some(i=>i.tipo==='borrador-entre-capas')?{tope:tope.id,incidencias:g}:null;}
+// ¿Se puede publicar como composición? Motivos concretos si no (se conserva el bloqueo). avisos: no bloquean.
+function elegible(doc,libro,{modo='estandar'}={}){const m=[],avisos=[];
+ if(modo!=='estandar')m.push(`modo ${modo} sin validar para la composición`);
+ if(doc.heredado?.length||doc.fondo?.length)m.push('el turno trae dibujo heredado o fondo (la composición parte de un lienzo en blanco)');
+ if(libro&&(libro.ops.size||libro.planes.length||libro.composiciones?.length))m.push('ya se envió o intentó algo en este turno (la composición solo se publica entera desde un turno vacío)');
+ const vis=doc.capas.filter(c=>c.visible);let borr=0;
+ for(const c of vis){const ef=doc.efectivas(c);
+  if(c.estado!=='editable')m.push(`«${c.nombre}» está en estado ${c.estado}`);
+  if(c.opacidad<1&&ef.some(e=>e.v))m.push(`«${c.nombre}» tiene opacidad de capa < 100 % (sin validar)`);
+  if(ef.some(e=>e.sinConversion))m.push(`«${c.nombre}» tiene lazo o relleno sin conversión`);
+  if(ef.some(e=>e.v&&e.v[0]!==1&&e.v[0]!==2))m.push(`«${c.nombre}» tiene formas geométricas (solo se han validado pinceles y borradores)`);
+  borr+=ef.filter(e=>e.v?.[0]===2).length;}
+ if(borr>COMPOSICION.maxBorradores)m.push(`${borr} borradores (máximo ${COMPOSICION.maxBorradores} para el planificador experimental)`);
+ const iTope=doc.capas.findLastIndex(c=>c.visible&&conContenido(doc,c));
+ for(const [i,c] of doc.capas.entries())if(!c.visible&&i<iTope&&conContenido(doc,c))avisos.push(`«${c.nombre}» está oculta: queda fuera de la composición y ya no se enviará`);
+ return {ok:!m.length,motivos:[...new Set(m)],avisos,borradores:borr};}
+// Validación del resultado de repintado.mjs contra la instantánea. Exige: solo pinceles (1) y rectángulos (6) válidos del protocolo,
+// dentro de 1516×848, id 0, rectángulos de grosor 1 y opacidad 10; las operaciones originales (sin borradores) en su orden; predictores
+// acotados; tolerancia 0 y fidelidad prevista exacta (0 px en la zona que cambian los borradores; fuera, idéntico a publicar sin borradores).
+function validarComposicion(snap,res){const m=[],plan=res?.plan,{W,H}=COMPOSICION;
+ if(!Array.isArray(plan)||!plan.length)return {ok:false,motivos:['plan vacío o ausente']};
+ if(plan.length>COMPOSICION.maxOps)m.push(`${plan.length} operaciones (máximo ${COMPOSICION.maxOps})`);
+ let pinceles=0,rect=0;
+ for(const [k,v] of plan.entries()){const e=validarOp(v),pre=`operación ${k+1}: `;if(e){m.push(pre+e);break;}if(v[1]!==0){m.push(pre+'id distinto de 0');break;}
+  if(v[0]===6){rect++;if(v[2][1]!==1||v[2][2]!==10||!(v[3]>=0&&v[4]>=0&&v[5]<=W&&v[6]<=H&&v[5]>v[3]&&v[6]>v[4])){m.push(pre+'rectángulo fuera de lo validado');break;}continue;}
+  if(v[0]!==1){m.push(pre+'tipo '+v[0]+' no admitido en la composición');break;}pinceles++;
+  let x=v[3],y=v[4];if(!(x>=0&&y>=0&&x<=W&&y<=H)){m.push(pre+'pincel fuera del lienzo');break;}
+  let fuera=false;for(let i=5;i+1<v.length;i+=2){x+=v[i];y+=v[i+1];if(!(x>=0&&y>=0&&x<=W&&y<=H)){fuera=true;break;}}if(fuera){m.push(pre+'pincel fuera del lienzo');break;}}
+ // Los originales (todo lo de la instantánea salvo los borradores) deben estar en el plan, en orden y antes de los rectángulos.
+ const orig=snap.capas.flatMap(c=>c.ops.filter(v=>v[0]!==2)).map(v=>JSON.stringify(v)),txt=plan.map(v=>JSON.stringify(v));let j=0,primerRect=plan.findIndex(v=>v[0]===6);if(primerRect<0)primerRect=plan.length;
+ for(let k=0;k<primerRect&&j<orig.length;k++)if(txt[k]===orig[j])j++;
+ if(j!==orig.length)m.push(`faltan operaciones originales o cambió su orden (${j}/${orig.length})`);
+ if(plan.slice(primerRect).some(v=>v[0]!==6))m.push('hay pinceles después de los rectángulos');
+ const predictores=pinceles-orig.length;if(predictores<0||predictores>snap.borradores*COMPOSICION.maxPredictoresPorBorrador)m.push(`predictores fuera de rango (${predictores})`);
+ if(res.tol!==0||res.soloZona!=='cambios')m.push('el plan no es el exacto por zona de cambios (tolerancia 0)');
+ if(!res.dentroDeZona||res.dentroDeZona.px!==0)m.push(`la predicción no es exacta en la zona de los borradores (${res.dentroDeZona?.px??'?'} px)`);
+ if(res.fueraIgualAPublicacionNormal!==true)m.push('fuera de la zona, la predicción no coincide con publicar sin borradores');
+ return {ok:!m.length,motivos:m,operaciones:plan.length,pinceles,rectangulos:rect,originales:orig.length,predictores,duracionMs:duracionComposicion(plan.length),
+  fidelidad:{zonaPx:res.enZona??null,dentroDeZona:res.dentroDeZona??null,fueraIgualAPublicacionNormal:res.fueraIgualAPublicacionNormal??null,frenteALaVistaPorCapas:res.metricas?{px:res.metricas.px,max:res.metricas.max}:null}};}
+const duracionComposicion=n=>n?(n-1)*RITMO_MS:0;
+// Plan de envío de una composición ya validada (para Libro.abrir y el integrador). Locales sintéticos «m<huella>:<índice>»: no son entradas
+// del documento; las entradas que la composición representa van en «cubre».
+function planComposicion(snap,items,{sal=''}={}){const id=snap.huella,tope=snap.tope;if(!tope)throw Error('Composición sin contenido');
+ const its=items.map(v=>sinId(v)),ops=its.map((v,k)=>({v,capa:tope,local:`m${id.slice(0,12)}:${k}`,indice:k}));
+ return {turno:snap.turno,capas:[tope],ops,items:its,incidencias:[],compatible:true,huella:fnv(JSON.stringify(its)+'|'+id+'|'+sal),
+  composicion:{id,turno:snap.turno,total:its.length,cubre:[...snap.cubre],continuacion:false}};}
+// Continuación de una composición interrumpida: SOLO el sufijo que el libro liberó (no escrito o ausente del servidor, tras reanudable),
+// con el plan CONGELADO (nunca se recalcula ni se reenvía lo anterior).
+function continuacionComposicion(libro,{sal=''}={}){const c=libro.composicionActiva?.();if(!c)return null;
+ const faltan=c.locales.map((l,k)=>({l,k})).filter(x=>!libro.ops.has(x.l));if(!faltan.length)return null;
+ const k0=faltan[0].k;if(faltan.some((x,i)=>x.k!==k0+i)||k0+faltan.length!==c.locales.length)throw Error('Lo pendiente de la composición no es un sufijo: no se continúa');
+ const ops=faltan.map(x=>({v:copia(c.items[x.k]),capa:c.capa,local:x.l,indice:x.k}));
+ return {turno:c.turno,capas:[c.capa],ops,items:ops.map(o=>o.v),incidencias:[],compatible:true,huella:fnv(JSON.stringify(ops.map(o=>o.v))+'|'+c.id+'|continuación '+k0+'|'+sal),
+  composicion:{id:c.id,turno:c.turno,total:c.locales.length,continuacion:true,desde:k0}};}
+return {COMPOSICION,instantanea,documentoDe,necesitaComposicion,elegible,validarComposicion,duracionComposicion,planComposicion,continuacionComposicion};})();
 // ── envio.mjs ──
 M.envio=(()=>{
 // Núcleo de capas (experimental, puro) · Envío automático a Gartic SIN botón obligatorio (2026-11-07).
@@ -332,8 +443,13 @@ M.envio=(()=>{
 //  · Una capa que no se puede reproducir fielmente (opacidad de capa, borrador sobre lo enviado por debajo, operación sin conversión,
 //    modo no validado) DETIENE el envío y muestra el motivo: no se salta ni se degrada.
 // Nada de esto envía: devuelve decisiones y planes que el integrador ejecuta con el emisor existente (GLTStrokeProtocol.event).
+// Composición (repintado multicapa, EXPERIMENTAL, solo con usarComposicion): si en un turno vacío el documento entero solo choca por
+// borrador entre capas, se publica la composición completa de una vez (composicion.mjs) en lugar de capa a capa. Exige el reloj del turno
+// (A/B) y que quepa con margen: nunca se empieza un envío que previsiblemente quedaría incompleto. Su continuación tras una parada exige
+// SIEMPRE la lista del servidor (conciliar), con el plan congelado.
 const {tocan}=M.geometria;
 const {RITMO_MS}=M.planificador;
+const {necesitaComposicion,elegible,instantanea,duracionComposicion}=M.composicion;
 const copia=x=>JSON.parse(JSON.stringify(x));
 const huellaDe=s=>{let h=0xcbf29ce484222325n;for(let i=0;i<s.length;i++){h^=BigInt(s.charCodeAt(i));h=h*0x100000001b3n&0xffffffffffffffffn;}return h.toString(16).padStart(16,'0');};
 const ENVIADA=new Set(['escrita','verificada']);
@@ -359,7 +475,31 @@ function planDe(doc,libro,capaId,{modo='estandar',sal=''}={}){const i=doc.capas.
 const duracionDe=n=>n?(n-1)*RITMO_MS:0;
 // Decisión de la política. reloj: salida de restante() (clase A/B/C y ms); turnoMs: duración del turno; enCurso: envío activo
 // ({capa,total,escritas}); bloqueo: motivo de pausa del integrador (socket, turno, anomalía…); forzar: «Enviar ahora» (opcional).
-function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloqueo=null,forzar=false,modo='estandar',automatico=true}){
+// Margen de arranque de la composición (cada tick es de 400 ms) y holgura mínima para no empezar algo que no cabe.
+const ARRANQUE_COMPOSICION_MS=1500;
+const cabeComposicion=(dur,reloj,turnoMs)=>{const margen=Math.max(5000,.1*(turnoMs||0));return {margen,necesario:dur*1.5+3000+margen,minimo:dur*1.2+3000+margen,envioEnMs:reloj.ms-(dur*1.5+3000+margen)};};
+// Decisión de la composición (turno vacío). composicion: lo que el integrador calculó ({snapshot,estado:'lista'|'bloqueada',motivo,duracionMs,…}).
+function decidirComposicion(base,{doc,libro,reloj,turnoMs,forzar,automatico,modo,composicion}){
+ const el=elegible(doc,libro,{modo});base.avisos.push(...el.avisos);
+ if(!el.ok)return {...base,estado:'pausado',motivo:'Borrador entre capas: no se puede publicar como composición ('+el.motivos.join(' · ')+'). No se envía nada.',accion:null,composicion:{estado:'bloqueada',motivos:el.motivos}};
+ const snap=instantanea(doc);
+ if(!composicion||composicion.snapshot!==snap.huella)return {...base,estado:'local',motivo:'Preparando la composición por capas…',accion:{tipo:'calcular-composicion',snapshot:snap.huella},composicion:{estado:'calculando',snapshot:snap.huella}};
+ if(composicion.estado!=='lista')return {...base,estado:'pausado',motivo:'Composición no publicable: '+(composicion.motivo||'motivo desconocido')+'. No se envía nada.',accion:null,composicion:{estado:'bloqueada',snapshot:snap.huella,motivos:[composicion.motivo]}};
+ const dur=composicion.duracionMs,info={estado:'lista',snapshot:snap.huella,operaciones:composicion.operaciones,duracionMs:dur,fidelidad:composicion.fidelidad??null};
+ const b={...base,duracionMs:dur,composicion:info};
+ if(!automatico&&!forzar)return {...b,estado:'local',motivo:'Envío automático desactivado (composición lista)',accion:null};
+ if(!reloj||reloj.clase==='C'||!Number.isFinite(reloj.ms))return {...b,estado:'pausado',motivo:'Tiempo del turno desconocido'+(reloj?.motivo?` (${reloj.motivo})`:'')+': la composición se envía entera de una vez y necesita el reloj del turno (partida individual con velocidad conocida).',accion:null,sinReloj:true};
+ const t=cabeComposicion(dur,reloj,turnoMs);
+ if(reloj.ms<t.minimo)return {...b,estado:'pausado',motivo:`No cabe: la composición necesita ≈${Math.ceil(t.minimo/1000)} s y quedan ≈${Math.floor(reloj.ms/1000)} s. No se inicia un envío que quedaría incompleto.`,accion:null,noCabe:true,necesarioMs:t.minimo};
+ if(forzar||t.envioEnMs<=ARRANQUE_COMPOSICION_MS)return {...b,estado:'preparando',motivo:forzar?'Envío de la composición solicitado':'Hay que empezar a enviar la composición para que quepa en el turno',accion:{tipo:'enviar-composicion',snapshot:snap.huella},envioEnMs:0,necesarioMs:t.necesario};
+ return {...b,estado:'local',motivo:`Composición lista (${composicion.operaciones} operaciones, ≈${Math.ceil(dur/1000)} s): envío automático en ${Math.ceil(t.envioEnMs/1000)} s`,accion:null,envioEnMs:t.envioEnMs,necesarioMs:t.necesario};}
+// Composición interrumpida: continuar SOLO el sufijo liberado (tras conciliar con la lista del servidor), si cabe.
+function decidirContinuacion(base,{libro,reloj,turnoMs,comp}){const r=libro.resumenComposicion(comp.id),faltan=comp.locales.filter(l=>!libro.ops.has(l)).length,info={estado:'parcial',...r,faltan};
+ if(!faltan)return {...base,estado:'pausado',motivo:`Envío parcial de la composición (${r.estados.escrita||0}/${r.total} escritas): comprueba con la lista del servidor antes de seguir`,accion:null,composicion:info};
+ const dur=duracionComposicion(faltan);if(!reloj||reloj.clase==='C'||!Number.isFinite(reloj.ms))return {...base,estado:'pausado',motivo:'Envío parcial de la composición: tiempo del turno desconocido, no se continúa',accion:null,composicion:info,sinReloj:true};
+ const t=cabeComposicion(dur,reloj,turnoMs);if(reloj.ms<t.minimo)return {...base,estado:'pausado',motivo:`Envío parcial de la composición: lo que falta (${faltan} operaciones) ya no cabe en el turno. Lo enviado se queda en Gartic.`,accion:null,composicion:info,noCabe:true};
+ return {...base,estado:'preparando',motivo:`Continuando la composición: faltan ${faltan} de ${r.total}`,accion:{tipo:'continuar-composicion'},composicion:info,duracionMs:dur};}
+function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloqueo=null,forzar=false,modo='estandar',automatico=true,usarComposicion=false,composicion=null}){
  const f=frontera(doc,libro),filas=[],avisos=[];
  doc.capas.forEach((c,i)=>{const pend=pendientesDe(doc,c,libro).length,env=enviadasDe(c,libro);let tipo;
   if(i<f)tipo=pend?'excluida':'enviada';else if(i===f)tipo=pend?'en-vivo-pendiente':'en-vivo';else tipo=!pend?'vacia':c.visible?'local':'oculta';
@@ -373,11 +513,15 @@ function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloqueo=nul
  // Divergencia: algo enviado ya no está en el contenido local (p. ej. se vació la capa). Gartic lo conserva: no se sigue enviando.
  const perdida=doc.capas.find(c=>{const ef=new Set(doc.efectivas(c));return c.historial.some(e=>e.v&&(e.publicada||enLibro(libro,e.local))&&!ef.has(e));});
  if(perdida)return {...base,estado:'error',motivo:`«${perdida.nombre}»: se quitó en local contenido que ya está en Gartic (no se puede retirar del álbum)`,accion:null};
- if(enCurso)return {...base,estado:'enviando',motivo:`Enviando «${doc.capa(enCurso.capa).nombre}»: ${enCurso.escritas}/${enCurso.total} escritas en el socket`,accion:null};
- if(bloqueo)return {...base,estado:'pausado',motivo:bloqueo,accion:null};
+ if(enCurso)return {...base,estado:'enviando',motivo:enCurso.composicion?`Enviando la composición: ${enCurso.escritas}/${enCurso.total} escritas en el socket`:`Enviando «${doc.capa(enCurso.capa).nombre}»: ${enCurso.escritas}/${enCurso.total} escritas en el socket`,accion:null,...(enCurso.composicion?{composicion:{estado:'enviando'}}:{})};
+ const comp=libro?.composicionActiva?.()||null;
+ if(bloqueo)return {...base,estado:'pausado',motivo:bloqueo,accion:null,...(comp?{composicion:{estado:'parcial',...libro.resumenComposicion(comp.id)}}:{})};
+ if(comp)return decidirContinuacion(base,{libro,reloj,turnoMs,comp});
+ const hecha=libro?.composiciones?.at?.(-1);if(hecha)base.composicion={...libro.resumenComposicion(hecha.id),estado:'enviada'};
  if(!vis.length)return {...base,estado:escritas?(verificadas===escritas?'verificado':'verificacion'):'local',motivo:escritas?(verificadas===escritas?'Todo lo enviado está en la lista del servidor':`${escritas} operación(es) escritas en el socket; la comprobación final es el álbum`):'Nada que enviar todavía',accion:null};
  const L=vis[0],hiddenDebajo=cand.filter(r=>!r.visible&&doc.capas.findIndex(c=>c.id===r.id)<doc.capas.findIndex(c=>c.id===L.id));
  for(const r of hiddenDebajo)avisos.push(`«${r.nombre}» está oculta: al enviar las de encima quedará fuera`);
+ if(usarComposicion&&f<0&&!libro?.ops.size&&!libro?.planes.length&&necesitaComposicion(doc,{modo}))return decidirComposicion(base,{doc,libro,reloj,turnoMs,forzar,automatico,modo,composicion});
  const plan=planDe(doc,libro,L.id,{modo});
  if(!plan.compatible)return {...base,estado:'pausado',motivo:`«${L.nombre}» no se puede enviar fielmente: `+[...new Set(plan.incidencias.map(x=>x.detalle))].join(' · '),accion:null,plan,incompatible:L.id};
  const enVivo=doc.capas.findIndex(c=>c.id===L.id)===f;
@@ -389,12 +533,16 @@ function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloqueo=nul
  if(envioEnMs<=0)return {...base,estado:'preparando',motivo:'Hay que empezar a enviar para que quepa en el turno',accion:{tipo:'enviar',capa:L.id,motivo:'tiempo'},plan,envioEnMs:0,necesarioMs:necesario};
  return {...base,estado:'local',motivo:`Envío automático en ${Math.ceil(envioEnMs/1000)} s`,accion:null,envioEnMs,necesarioMs:necesario};}
 // Lo enviado (escrito o verificado) queda marcado en el documento: no se deshace, mueve ni elimina (reglas del Documento).
-function marcarEnviadas(doc,libro){let n=0;for(const c of doc.capas)for(const e of c.historial){if(!e.v)continue;const o=libro.ops.get(e.local);if(o&&ENVIADA.has(o.estado)&&!e.publicada){e.publicada=true;e.idGartic=o.idGartic;n++;}}return n;}
+// Entradas cubiertas por una composición: se marcan cuando TODA la composición está escrita (estado agregado); sin id propio.
+function marcarEnviadas(doc,libro){let n=0;for(const c of doc.capas)for(const e of c.historial){if(!e.v||e.publicada)continue;const o=libro.ops.get(e.local);if(o&&ENVIADA.has(o.estado)){e.publicada=true;e.idGartic=o.idGartic;n++;continue;}
+  const comp=libro.cubiertas?.get(e.local);if(comp&&ENVIADA.has(libro.estadoComposicion(comp))){e.publicada=true;e.composicion=comp;n++;}}return n;}
 // ¿Se puede reanudar sin duplicados ni desorden? Solo si lo que no está confirmado es un SUFIJO de lo intentado y cada operación de ese
 // sufijo se sabe no escrita (cancelada o no entregada) o ausente de la lista del servidor (tras conciliar). Si se puede, se liberan
 // (vuelven a ser pendientes) y el plan siguiente lleva otra sal; si no, se dice por qué y no se reanuda.
 function reanudable(doc,libro,{conLista=false}={}){const ops=[...libro.ops.values()].sort((a,b)=>a.ref-b.ref);
  if(libro.anomalias.length)return {ok:false,motivo:'Hay anomalías en el libro'};
+ // Composición sin terminar: solo con la lista del servidor (estado observado), nunca por el despacho local.
+ if(!conLista&&libro.composicionActiva?.())return {ok:false,motivo:'Envío parcial de la composición: se necesita la lista del servidor para saber qué llegó'};
  const seguras=new Set(conLista?['cancelada','no_enviada','ausente']:['cancelada','no_enviada']),firmes=new Set(conLista?['verificada']:['escrita','verificada']);
  const k=ops.findIndex(o=>!firmes.has(o.estado));if(k<0)return {ok:true,liberadas:[]};
  const resto=ops.slice(k);const mala=resto.find(o=>!seguras.has(o.estado));
@@ -405,6 +553,6 @@ function reanudable(doc,libro,{conLista=false}={}){const ops=[...libro.ops.value
 function antesDeListo(est){if(!est)return null;const r=[];if(est.estado==='enviando')r.push(est.motivo);if(est.pendientes)r.push(`${est.pendientes} operación(es) sin enviar`);
  if(est.sinReloj)r.push('el envío automático no está disponible (tiempo del turno desconocido)');else if(est.estado==='pausado'||est.estado==='error')r.push('envío detenido: '+est.motivo.replace(/\.$/,''));const ex=est.filas.filter(f=>f.tipo==='excluida').reduce((a,f)=>a+f.pendientes,0);if(ex)r.push(`${ex} operación(es) que no se enviarán (debajo de lo enviado)`);
  return r.length?{motivos:r,enviando:est.estado==='enviando',pendientes:est.pendientes}:null;}
-return {enLibro,pendientesDe,enviadasDe,frontera,planDe,duracionDe,estadoEnvio,marcarEnviadas,reanudable,antesDeListo};})();
-window.GLTCapasNucleo=Object.freeze({...M.geometria,...M.reloj,...M.documento,...M.captura,...M.libro,...M.planificador,...M.sincronizar,...M.envio});
+return {enLibro,pendientesDe,enviadasDe,frontera,planDe,duracionDe,ARRANQUE_COMPOSICION_MS,estadoEnvio,marcarEnviadas,reanudable,antesDeListo};})();
+window.GLTCapasNucleo=Object.freeze({...M.geometria,...M.reloj,...M.documento,...M.captura,...M.libro,...M.planificador,...M.sincronizar,...M.composicion,...M.envio});
 })();
