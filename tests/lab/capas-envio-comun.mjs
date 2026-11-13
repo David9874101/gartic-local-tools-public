@@ -7,13 +7,17 @@ export async function arnes(nombre,{presupuestoMs=280000}={}){
  const lab=path.resolve(opt('--lab',path.join(repo,'../research-tools'))),glt=path.resolve(opt('--glt',repo)),output=opt('--out',path.join(repo,`tests/results/${nombre}.json`));
  const T=fs.mkdtempSync(path.join(os.tmpdir(),'glt-envio-')),sleep=ms=>new Promise(r=>setTimeout(r,ms));
  let helper=fs.readFileSync(path.join(lab,'lib/ext-lab.mjs'),'utf8').replace('  reapOrphanLabChromes();','  // Solo este navegador.');
+ // Variantes de navegador (solo laboratorio, perfil temporal): GLT_LAB_BROWSER elige el ejecutable (lo lee ext-lab), GLT_LAB_FLAGS añade
+ // opciones de arranque (p. ej. --disable-gpu o --enable-features=SkiaGraphite) y GLT_LAB_PREFS siembra las preferencias del perfil.
+ if(process.env.GLT_LAB_FLAGS)helper=helper.replace("'--window-size=1280,900',","'--window-size=1280,900',"+process.env.GLT_LAB_FLAGS.split(' ').filter(Boolean).map(x=>JSON.stringify(x)).join(',')+",");
+ let perfil=null;if(process.env.GLT_LAB_PREFS){perfil=fs.mkdtempSync(path.join(os.tmpdir(),'glt-lab-chrome-'));fs.mkdirSync(path.join(perfil,'Default'),{recursive:true});fs.copyFileSync(process.env.GLT_LAB_PREFS,path.join(perfil,'Default','Preferences'));}
  for(const n of ['recorder','chrome'])helper=helper.replace(`'./${n}.mjs'`,JSON.stringify(pathToFileURL(path.join(lab,`lib/${n}.mjs`)).href));fs.writeFileSync(path.join(T,'ext-lab.mjs'),helper);
  let fake=fs.readFileSync(path.join(lab,'lib/fake-game.mjs'),'utf8').replace('if (len === 126) { len =','if (len === 126) { if(buf.length-i<4)break; len =').replace('i += h + 4 + len; } };','i += h + 4 + len; } return buf.subarray(i); };').replace("sock.on('data', parse);","let pending=Buffer.alloc(0);sock.on('data',chunk=>{pending=Buffer.concat([pending,chunk]);pending=parse(pending);});");fs.writeFileSync(path.join(T,'fake-game.mjs'),fake);
  const {prepareExtension,launchExtChrome}=await import(pathToFileURL(path.join(T,'ext-lab.mjs'))),{startFakeGame}=await import(pathToFileURL(path.join(T,'fake-game.mjs')));
  const rows=[],started=Date.now(),evid={};const game=await startFakeGame(),ext=path.join(T,'ext');
  const check=(n,ok,ev)=>{rows.push({name:n,ok:!!ok,evidence:ev});console.log((ok?'ok ':'FALLO ')+n+' '+JSON.stringify(ev??{}).slice(0,360));};
  const frameTxt=t=>{const b=Buffer.from(t);return Buffer.concat([b.length<126?Buffer.from([0x81,b.length]):b.length<65536?Buffer.from([0x81,126,b.length>>8,b.length&255]):Buffer.from([0x81,127,0,0,0,0,(b.length>>>24)&255,(b.length>>16)&255,(b.length>>8)&255,b.length&255]),b]);};
- prepareExtension(glt,ext,game.origin,{probe:path.join(lab,'lib/lab-probe.js')});const chrome=await launchExtChrome(ext,{});
+ prepareExtension(glt,ext,game.origin,{probe:path.join(lab,'lib/lab-probe.js')});const chrome=await launchExtChrome(ext,perfil?{profileDir:perfil}:{});
  const page=await chrome.openPage(game.origin+'/es/lobby');const I=e=>page.isolated(e),M=p=>page.cdp.send('Input.dispatchMouseEvent',p);
  const SW="[...document.querySelectorAll('details')].find(x=>/LIENZO/.test(x.querySelector('summary')?.textContent)&&x.querySelector('summary input[type=checkbox]')).querySelector('summary input[type=checkbox]')";
  const until=async(f,ms=7000)=>{const t=Date.now();while(Date.now()-t<ms){if(Date.now()-started>presupuestoMs)throw Error('presupuesto agotado');if(await f())return true;await sleep(40);}throw Error('espera agotada');};
@@ -27,10 +31,10 @@ export async function arnes(nombre,{presupuestoMs=280000}={}){
  const setCapas=(v,envio=true)=>I(`new Promise(res=>chrome.storage.local.set({gltCapas:{activo:${v},envio:${envio}}},()=>{window.GLTNativeCanvas.remountFeatures();res(true)}))`);
  let round=0;const T75=75000;
  // Turno nuevo: vestíbulo con UN participante (para que el reloj valga como estimación) y estado con velocidad RÁPIDO y tiempo transcurrido.
- const turno=async({transcurrido=0,participantes=1,extra={}}={})=>{await page.main("window.__screen('/es/lobby')");await sleep(250);
+ const turno=async({transcurrido=0,participantes=1,extra={},numero=null}={})=>{await page.main("window.__screen('/es/lobby')");await sleep(250);
   await page.main(`(()=>{document.getElementById('app').innerHTML='<div class="lobby"><div class="user-container">${'<div class="user">J</div>'.repeat(participantes)}</div></div>';return true})()`);
   if(await lc()!=='ACTIVE'){await I(SW+'.click()');await until(async()=>await lc()==='ACTIVE');}await sleep(1300);
-  await page.main(`window.__draw('/es/draw?${++round}')`);await sleep(200);estado({screen:5,turnNum:round,draw:[],configs:{speed:3},elapsedTime:transcurrido,...extra});
+  round=numero??round+1;await page.main(`window.__draw('/es/draw?${round}')`);await sleep(200);estado({screen:5,turnNum:round,draw:[],configs:{speed:3},elapsedTime:transcurrido,...extra});
   await until(()=>I("window.GLTNativeCanvas.state==='ACTIVE'"));await sleep(500);await feat();await until(()=>I("document.querySelectorAll('canvas.glt-capas-lienzo').length>=1&&!!window.GLTCapas?.envio"),8000);return round;};
  // «Pasa el tiempo»: otro estado del mismo turno con más tiempo transcurrido (el emisor anota el inicio con elapsedTime).
  const tiempo=transcurrido=>estado({screen:5,turnNum:round,draw:[],configs:{speed:3},elapsedTime:transcurrido});
@@ -63,4 +67,4 @@ export async function arnes(nombre,{presupuestoMs=280000}={}){
  const fin=async()=>{try{page.close();}catch{}try{await chrome.close();}catch{}try{game.close();}catch{}const ok=rows.filter(r=>r.ok).length;fs.mkdirSync(path.dirname(output),{recursive:true});
   fs.writeFileSync(output,JSON.stringify({glt,ok,total:rows.length,rows,evid,ms:Date.now()-started},null,1));console.log(`${ok}/${rows.length} correctas (${Math.round((Date.now()-started)/1000)} s)`);process.exitCode=ok===rows.length?0:1;};
  await sleep(1200);
- return {page,I,M,game,check,evid,sleep,until,lc,SW,tramas,listos,lista,estado,turno,tiempo,sync,trazos,boton,filaClic,proyecto,esperado,sinId,comparar,compararModelo,setCapas,fin,T75,round:()=>round,frameTxt};}
+ return {chrome,lab,page,I,M,game,check,evid,sleep,until,lc,SW,tramas,listos,lista,estado,turno,tiempo,sync,trazos,boton,filaClic,proyecto,esperado,sinId,comparar,compararModelo,setCapas,fin,T75,round:()=>round,frameTxt};}
