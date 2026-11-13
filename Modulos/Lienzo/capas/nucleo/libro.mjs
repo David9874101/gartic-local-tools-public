@@ -80,7 +80,10 @@ export class Libro{
  exportar(){return copia({schema:'glt-libro-capas-v1',turno:this.turno,sigRef:this.sigRef,planes:this.planes,ops:[...this.ops.values()],anomalias:this.anomalias,huellas:[...this.huellas],...(this.composiciones.length?{composiciones:this.composiciones}:{})});}
  // Al restaurar (recarga), lo que estaba encolado pasa a «incierta»: no se sabe si se escribió. Nunca se reenvía por ello.
  static importar(j){if(j?.schema!=='glt-libro-capas-v1')throw Error('Libro inválido');const l=new Libro({turno:j.turno,sigRef:Number.isInteger(j.sigRef)?j.sigRef:7000000});l.planes=copia(j.planes);l.anomalias=copia(j.anomalias||[]);l.huellas=new Set(j.huellas||[]);
-  for(const o of j.ops||[])l.ops.set(o.local,{...copia(o),estado:o.estado==='encolada'?'incierta':o.estado==='planificada'?'no_enviada':o.estado});
+  // Un plan guardado A MITAD de su envío (marca enCurso del integrador) no es una foto del instante de la recarga: lo que constaba
+  // «planificada» pudo escribirse después del último guardado. Entonces pasa a «incierta» (nunca se reenvía sin conciliar), no a «no_enviada».
+  const aMitad=(j.planes||[]).some(p=>!p.cerrado&&p.enCurso);
+  for(const o of j.ops||[])l.ops.set(o.local,{...copia(o),estado:o.estado==='encolada'?'incierta':o.estado==='planificada'?(aMitad?'incierta':'no_enviada'):o.estado});
   for(const p of l.planes)if(!p.cerrado){p.cerrado=true;p.motivo='restaurado tras recarga';}
   for(const c of j.composiciones||[]){if(!c||typeof c.id!=='string'||!Array.isArray(c.locales)||!Array.isArray(c.items)||!Array.isArray(c.cubre)||c.locales.length!==c.items.length)throw Error('Libro inválido: composición');
    l.composiciones.push(copia(c));for(const x of c.cubre)l.cubiertas.set(x,c.id);}

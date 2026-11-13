@@ -259,11 +259,13 @@
    // rechazada se anula: no queda pendiente para dispararse más tarde.
    if(!d.permitido){rechazo={motivo:'No se puede enviar ahora: '+d.motivos.join(' · '),t:Date.now()};if(origen.manual)forzar=null;return;}rechazo=null;
    inicios=[...inicios.slice(-9),{...origen,turno:doc?.turno??null,operaciones:plan.ops.length,composicion:!!plan.composicion,fecha:new Date().toISOString()}];
-   const st=P().status(),D=doc,LB=libro;try{LB.abrir(plan);}catch(e){bloqueo='No se puede enviar: '+e.message;return;}envio={plan,libro:LB,doc:D,capa:plan.capas[0],total:plan.ops.length,escritas:0,parada:null,composicion:!!plan.composicion,base:{turno:st.turn,rondas:st.roundsEnded,reenviadas:st.resync?.resent||0,socket:st.captured}};pintarPanel();
+   const st=P().status(),D=doc,LB=libro;try{LB.abrir(plan);}catch(e){bloqueo='No se puede enviar: '+e.message;return;}
+   // El libro se guarda al abrir el plan y cada ≤1 s durante el envío (marca enCurso): una recarga a mitad no lo olvida ni lo duplica.
+   const abierto=LB.planes.at(-1);if(abierto&&!abierto.cerrado)abierto.enCurso=true;let guardadoEnvio=0;const guardarEnvio=()=>{if(D===doc){guardadoEnvio=Date.now();clearTimeout(guardarT);persistir();}};envio={plan,libro:LB,doc:D,capa:plan.capas[0],total:plan.ops.length,escritas:0,parada:null,composicion:!!plan.composicion,base:{turno:st.turn,rondas:st.roundsEnded,reenviadas:st.resync?.resent||0,socket:st.captured}};guardarEnvio();pintarPanel();
    const ord=plan.composicion?ordenesComposicion:(o,ref)=>ordenes(o,ref);
    try{for(const o of plan.ops){
      for(;;){const m=motivoParada();if(m){parar(m);break;}const enVuelo=plan.ops.filter(x=>LB.estadoDe(x.local)==='encolada').length;if(enVuelo<VENTANA&&(P().status().queued||0)<VENTANA*2)break;await espera(30);}
-     if(envio.parada)break;LB.encolada(o.local);const ref=LB.ops.get(o.local).ref;
+     if(envio.parada)break;if(Date.now()-guardadoEnvio>1000)guardarEnvio();LB.encolada(o.local);const ref=LB.ops.get(o.local).ref;
      for(const ev of ord(plan.composicion?o.v:o,ref))if(P().event(ev)===false){parar('el emisor no admitió una operación');break;}if(envio.parada)break;}
     for(let i=0;i<800&&plan.ops.some(x=>LB.estadoDe(x.local)==='encolada');i++){const m=!envio.parada&&motivoParada();if(m)parar(m);await espera(25);}
    }finally{const par=envio.parada,esComp=envio.composicion;LB.cerrar(par||'completo');N.marcarEnviadas(D,LB);envio=null;

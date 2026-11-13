@@ -5,6 +5,13 @@ import {ok,lanza,P,recta,ColaSimulada,eventos} from './comun.mjs';
 const prep=()=>{const d=new Documento({turno:1}),a=d.crear('A');for(let i=0;i<8;i++)d.dibujar(a,P('#202020',4+i,10,recta(20+i*150,50,90+i*150,600)));const L=new Libro({turno:1}),cola=new ColaSimulada({alDespacho:e=>L.despacho(e)}),plan=planificar(d,{hasta:a});return {d,a,L,cola,plan};};
 
 console.log('— recarga a mitad de la publicación');
+// Guardado A MITAD del envío (marca enCurso del integrador, 2026-11-13): el guardado es anterior a la recarga, así que lo «planificado»
+// pudo escribirse después. Debe quedar incierto, nunca «no_enviada» (que se reenviaría y duplicaría).
+{const {L,cola,plan}=prep();L.abrir(plan);L.planes.at(-1).enCurso=true;
+ plan.ops.slice(0,3).forEach(o=>{const e=L.ops.get(o.local);L.encolada(o.local);for(const ev of eventos(o.v,e.ref))cola.event(ev);});cola.paso();cola.paso();
+ const R=Libro.importar(JSON.parse(JSON.stringify(L.exportar()))),st=R.resumen().estados;
+ ok('U0 plan guardado a mitad de su envío: lo escrito sigue escrito; lo encolado y lo planificado pasan a «incierta» (nada a «no_enviada»)',st.escrita===2&&st.incierta===6&&!st.no_enviada,st);
+ ok('U0b y nada de ello es publicable sin conciliar',R.restoPublicable().length===0);}
 {const {L,cola,plan}=prep();L.abrir(plan);
  // Se entregan 5 operaciones a la cola y se escriben 3; la página se recarga (el registro de la cola se pierde).
  plan.ops.slice(0,5).forEach(o=>{const e=L.ops.get(o.local);L.encolada(o.local);for(const ev of eventos(o.v,e.ref))cola.event(ev);});cola.paso();cola.paso();cola.paso();
