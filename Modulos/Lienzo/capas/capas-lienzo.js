@@ -349,6 +349,11 @@
   function identidadLibro(lb,turno){const entregadas=[...lb.ops.values()].filter(o=>o.idGartic!=null&&!['planificada','encolada','cancelada','no_enviada'].includes(o.estado));
    if(!entregadas.length)return {ok:true,motivo:'sin operaciones entregadas'};
    const tl=window.GLTStrokeProtocol?.turnLog?.();if(!tl||tl.turn!==turno||!tl.base||tl.overflow)return {ok:false,espera:true,motivo:'sin la lista del servidor de este turno: no se puede comprobar de qué partida es el libro'};
+   // Composición interrumpida: la identidad se prueba con la conciliación por contenido (sobre una copia, sin tocar el libro). Si la lista
+   // del servidor es la base registrada + un prefijo exacto del plan, el libro es de este turno aunque falten operaciones que el libro
+   // daba por escritas (se escribieron en el socket pero el servidor no las guardó: quedarán «ausentes»).
+   const ca=lb.composicionActiva?.();if(ca?.base&&tl.items.every(x=>x.o==='s')){const r=N.Libro.importar(lb.exportar()).reconciliarComposicion(ca.id,tl.items.map(x=>x.v));
+    if(r.ok)return {ok:true,motivo:`composición: el servidor tiene un prefijo exacto del plan (${r.confirmadas} de ${r.total})`};}
    const sinId=v=>JSON.stringify([v[0],...v.slice(2)]),hay=new Set(tl.items.map(x=>x.v[1]+'|'+sinId(x.v)));
    const presentes=entregadas.filter(o=>hay.has(o.idGartic+'|'+sinId(o.v))).length;
    if(presentes===entregadas.length)return {ok:true,motivo:`${presentes} operaciones entregadas constan en este turno`};

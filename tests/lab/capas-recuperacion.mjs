@@ -18,7 +18,10 @@ const preparar=async()=>{await escribir();await turno({transcurrido:0,extra:LENT
 // Recarga: el servidor simulado manda el estado del turno con la lista que recibió (L) o la que se le indique; después se restaura el borrador.
 // lista0: función que devuelve la lista del servidor (se evalúa tras recargar, con lo que de verdad llegó).
 const recargar=async(lista0,{antesDelEstado=null}={})=>{const rT=round();await page.cdp.send('Page.reload',{});await sleep(1500);await page.main(`window.__draw('/es/draw?${rT}')`).catch(()=>{});await sleep(400);
- const L0=typeof lista0==='function'?await lista0():lista0;if(antesDelEstado)await antesDelEstado();estado({screen:5,turnNum:rT,draw:L0,configs:{speed:1},elapsedTime:30000});await until(()=>I("window.GLTNativeCanvas?.state==='ACTIVE'"),10000);
+ const L0=typeof lista0==='function'?await lista0():lista0;if(antesDelEstado)await antesDelEstado();
+ // El estado se manda con el socket de la página recargada ya abierto (antes se podía perder) y se espera a que la lista quede aprendida.
+ await until(()=>I('!!window.GLTStrokeProtocol?.status?.()?.socketOpen'),10000);await sleep(300);estado({screen:5,turnNum:rT,draw:L0,configs:{speed:1},elapsedTime:30000});
+ await until(()=>I(`(()=>{const t=window.GLTStrokeProtocol?.turnLog?.();return !!t?.base&&t.turn===${rT}})()`),8000);await until(()=>I("window.GLTNativeCanvas?.state==='ACTIVE'"),10000);
  await until(()=>I("[...document.querySelectorAll('#glt-capas button')].some(b=>/Restaurar borrador/.test(b.textContent))"),10000);await boton('Restaurar borrador');await sleep(150);await boton('Sustituir');await sleep(1500);};
 const panel=()=>I("document.querySelector('#glt-capas .glt-capas-composicion')?.textContent||''");
 const terminar=async(ms=90000)=>{try{return await until(async()=>(await sync())?.estado==='verificacion',ms);}catch(e){const s=await sync().catch(()=>null);throw Error('espera agotada: '+JSON.stringify({estado:s?.estado,motivo:s?.motivo,composicion:s?.composicion?.estado,temporal:s?.temporal}));}};
@@ -56,6 +59,17 @@ try{
   const g0=tramas().length;await boton('^Comprobar y reanudar$');await terminar();const nuevos=tramas().slice(g0).map(x=>x.p.v[1]),colision=nuevos.filter(id=>Lsrv.some(v=>v[1]===id));
   evid.r6={n0,servidor:Lsrv.map(v=>v[1]),nuevosPrimeros:nuevos.slice(0,5)};
   check('R6 tras recargar, los ids nuevos no repiten ningún id que ya está en la lista del servidor',nuevos.length>0&&colision.length===0,{colisiones:colision.length,n0,servidorIds:Lsrv.map(v=>v[1]),primerosNuevos:nuevos.slice(0,4)});}
+ if(quiero('R7')){// ═══ R7. El servidor no guardó la última operación recibida (sufijo perdido): se concilia el prefijo y se reenvía esa una sola vez ═══
+  await preparar();const f0=tramas().length;await boton('^Enviar ahora$');await until(async()=>(tramas().length-f0)>=40,30000);let L0=null;await recargar(()=>{L0=lista(f0).slice(0,-1);return L0;});
+  const p7=await panel(),b7=await hay('Comprobar y reanudar'),s7=await sync(),pr7=await proyecto(),av7=await I("[...document.querySelectorAll('*')].filter(e=>/No se restaura|restaurado/.test(e.textContent)&&e.children.length===0).map(e=>e.textContent).slice(0,3)");evid.r7={panel:p7,boton:b7,motivo:s7?.motivo,srv:L0.length,libroOps:pr7?.libro?.ops?.length,comp:pr7?.libro?.composiciones?.length,avisos:av7};console.log('R7 antes',JSON.stringify(evid.r7).slice(0,500));
+  const g0=tramas().length;await boton('^Comprobar y reanudar$');await terminar();const nuevos=tramas().slice(g0).map(x=>x.p.v),srvMasNuevos=[...L0,...nuevos];
+  check('R7 sufijo perdido en el servidor: continúa desde la primera ausente; servidor + reenviado = plan exacto, sin duplicados',b7&&igualPlan(srvMasNuevos)&&new Set(srvMasNuevos.map(v=>v[1])).size===srvMasNuevos.length,{boton:b7,servidor:L0.length,nuevos:nuevos.length,motivo:s7?.motivo});}
+ if(quiero('R8')){// ═══ R8. Doble clic síncrono en «Comprobar y reanudar» ═══
+  await preparar();const f0=tramas().length;await boton('^Enviar ahora$');await until(async()=>(tramas().length-f0)>=40,30000);let L0=null;await recargar(()=>{L0=lista(f0);return L0;});
+  const b8=await hay('Comprobar y reanudar'),s8=await sync();console.log('R8 antes',JSON.stringify({boton:b8,motivo:s8?.motivo}).slice(0,400));
+  const g0=tramas().length,dc=await I("(()=>{const b=[...document.querySelectorAll('#glt-capas button')].find(b=>b.textContent==='Comprobar y reanudar');if(!b)return false;b.click();b.click();return true})()");await terminar();
+  const nuevos=tramas().slice(g0).map(x=>x.p.v),todo=[...L0,...nuevos];
+  check('R8 doble clic en «Comprobar y reanudar»: un solo envío, plan exacto, sin duplicados',dc&&igualPlan(todo)&&new Set(todo.map(v=>v[1])).size===todo.length,{dobleClic:dc,servidor:L0.length,nuevos:nuevos.length});}
  check('R9 en toda la batería: ningún «listo» (15)',listos().length===0,{listos:listos().length});
 }catch(e){check('ejecución',false,{error:String(e?.stack||e).slice(0,500)});}
 await h.fin();
