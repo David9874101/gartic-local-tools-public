@@ -280,8 +280,8 @@
    const r=N.reanudable(doc,libro,{conLista});if(!r.ok){bloqueo='No se reanuda: '+r.motivo;return false;}
    // Solo se guarda si algo cambió (un guardado de más reescribiría el contador de referencias con el valor en memoria).
    const cambio=r.liberadas.length>0||conLista;if(cambio)salSeq++;if(conLista){for(const p of libro.planes)if(p.motivo==='socket'||p.motivo==='restaurado tras recarga')p.motivo+=' (conciliado)';}bloqueo=null;if(cambio)guardar();return true;}
-  let temporal='DESCONOCIDO',relojVisto=null;
-  function tick(){if(sig.aborted||!doc||!libro||normal)return;const rt=relojTurno(),{reloj,turnoMs}=rt;temporal=rt.temporal;relojVisto=reloj;
+  let temporal='DESCONOCIDO',relojVisto=null,syncT=0;
+  function tick(){if(sig.aborted||!doc||!libro||normal)return;syncT=Date.now();const rt=relojTurno(),{reloj,turnoMs}=rt;temporal=rt.temporal;relojVisto=reloj;
    if(rechazo&&Date.now()-rechazo.t>2000)rechazo=null;const fz=forzado();
    sync=N.estadoEnvio({doc,libro,reloj,turnoMs,enCurso:envio?{capa:envio.capa,total:envio.total,escritas:envio.escritas,composicion:envio.composicion}:null,bloqueo:bloqueo||rechazo?.motivo||null,forzar:fz,automatico:!!ajustes.envio,usarComposicion:!!ajustes.repintado,composicion:comp});
    sync.temporal=temporal;const a=sync.accion;
@@ -387,8 +387,10 @@
       enviada:C.estado==='verificada'||C.estados?.verificada===C.total?`Composición enviada y comprobada con la lista del servidor (${C.total})`:`Composición enviada a nivel de transporte (${C.total} operaciones) · álbum no verificado`}[C.estado];
      if(txt)caja.append(el('div',{class:'glt-capas-sub glt-capas-composicion','data-composicion':C.estado,text:txt}));}
     for(const a of sync.avisos)caja.append(el('div',{class:'glt-capas-sub glt-capas-aviso-envio',text:'⚠ '+a}));
-    // «Enviar ahora» solo cuando hay algo listo: con composición, solo con el plan calculado y aceptado (nunca mientras se prepara).
-    const bs=[];if(sync.pendientes&&!envio&&(sync.estado==='local'||sync.sinReloj)&&!(C&&(sync.sinReloj||sync.noCabe||C.estado!=='lista')))bs.push(el('button',{type:'button',onclick:enviarAhora,title:'Opcional: empieza a enviar ya (lo enviado no se puede retirar)'},['Enviar ahora']));
+    // «Enviar ahora» solo cuando hay algo listo: con composición, solo con el plan calculado y aceptado (nunca mientras se prepara) y
+    // con un estado posterior a la última edición (si no, el botón respondería a la instantánea anterior).
+    if(C&&ultimaEdicion>=syncT)claveSync='';// estado anterior a la edición: el próximo pulso vuelve a pintar el panel
+    const bs=[];if(sync.pendientes&&!envio&&(sync.estado==='local'||sync.sinReloj)&&!(C&&(sync.sinReloj||sync.noCabe||C.estado!=='lista'||ultimaEdicion>=syncT)))bs.push(el('button',{type:'button',onclick:enviarAhora,title:'Opcional: empieza a enviar ya (lo enviado no se puede retirar)'},['Enviar ahora']));
     if(bloqueo&&/lista del servidor|Conexión perdida|incierto/.test(bloqueo))bs.push(el('button',{type:'button',onclick:comprobarYReanudar,title:'Concilia con la lista del servidor y reanuda solo si no hay duplicados ni desorden'},['Comprobar y reanudar']));
     if(bs.length)caja.append(el('div',{class:'glt-capas-mas'},bs));caja.setAttribute('data-extra','');cuerpo.append(caja);}
    const filaEnvio=new Map((sync?.filas||[]).map(f=>[f.id,f]));
