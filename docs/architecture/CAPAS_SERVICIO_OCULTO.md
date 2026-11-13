@@ -236,3 +236,41 @@ Lápiz (`glt-perfil`, tres mediciones): sin impacto demostrable frente a la fase
 **Pruebas:** núcleo 204/204, `capas-optimizacion` 5/5 (nueva), modelo 25/25 (el plan de 321 sigue byte a byte), servicio 34/34, composición 17/17, detención 10/10 y Node 45/45.
 
 **Pendiente:** el plan optimizado (≠ plan base) no se ha publicado en Gartic real; solo el de 321 sin optimizar lo está. Sin la búsqueda global de Codex (1180), que costaría unos 15 s por cálculo.
+
+## 13. Recuperación exacta de una publicación interrumpida (EXP9, 2026-11-13; `d185f23`…`9dd8e98`; rama `exp/glt-capas-recuperacion`)
+
+### Auditoría: qué se puede verificar (HECHOS, código y bundle de referencia)
+| Dato | Verificable | Fuente y garantía |
+|---|---|---|
+| Turno | Sí | `turnNum` del estado del servidor |
+| Sala o partida | **No directamente**: no se guardan códigos de sala | Indirecta: la lista del servidor debe empezar por la `base` registrada y contener un prefijo del plan, algo prácticamente imposible en otra sala o turno |
+| Plan exacto | Sí | `libro.composiciones[].items`, congelado al abrir y guardado con la huella de integridad del proyecto |
+| Lo publicado: contenido, orden e ids | **Sí** | Lista `draw` del estado que el servidor envía al reconectar o recargar (`turnLog`, origen `s`) |
+| Escrito en el socket | Solo localmente | Despacho `written` del emisor, guardado cada ≤1 s. **No es confirmación** |
+| En vuelo o incierto | Se resuelve con la lista | Tras recargar, lo no comprobado queda «incierta» hasta conciliar |
+
+### Garantías que se dan (y las que no)
+- **Se continúa solo si** la lista del servidor = `base` + **un prefijo exacto del plan**: mismo contenido (todos los campos salvo el id), mismo orden, ids únicos y coherentes con los anotados. Se reanuda exactamente desde la primera operación ausente.
+- **No se depende de contadores locales.** Lo que el libro creía escrito, pero el servidor no tiene, se trata como ausente; lo que el libro no llegó a anotar, pero el servidor sí tiene, cuenta como comprobado.
+- **Operaciones de varios mensajes:** en la composición cada operación es un único `d:1` completo (`mergeCreate` exigido en la verificación previa). Un trazo incompleto en el servidor no coincide en contenido y **bloquea**.
+- **Checkpoint perdido o dañado:** si el turno ya tiene operaciones en el servidor que el proyecto no registra, no se publica una composición nueva encima.
+- **Lo que NO se garantiza (HIPÓTESIS):**
+  - Que la lista enviada por el servidor al reconectar incluya **todo** lo que procesará del socket anterior. Si el servidor procesara una trama del socket viejo **después** de enviar el estado al nuevo, esa operación parecería ausente y se reenviaría (duplicado). TCP entrega en orden y el cierre llega tras los datos, pero no está medido en Gartic.
+  - Que una recarga en una **sala anónima en solitario** conserve la sala. Medido el 2026-11-01: «Recargar la pestaña pierde la sala anónima en solitario». En ese caso no hay nada que recuperar y la comprobación bloquea (otro turno o estado remoto).
+  - Que nadie entre a mitad de partida: tras recargar se usa la marca `solitario` de la composición.
+- **Envío por capas (sin composición):** sigue con la conciliación por id. Tras recargar a mitad, lo incierto bloquea; no hay recuperación por contenido.
+
+### Ids
+Tras recargar, el `nextId` del emisor es aleatorio (100000–199999). **Riesgo razonado, no reproducido de forma determinista:** podía coincidir con ids que ya están en el turno. Ahora sube por encima del mayor id de la lista del servidor (R6: los nuevos empiezan en máx + 1).
+
+### Pruebas
+- Núcleo 220/220, con 16 pruebas nuevas de conciliación: prefijos de 0, k y n; otro estado remoto; contenido u orden distinto; trazo incompleto; extras; huecos; ids repetidos o distintos; sin base; idempotencia; sufijo exacto.
+- `capas-recuperacion` R1–R6 en verde, por separado. R1/R2: 60 escritas, 53 conocidas por el libro → 321 exactas sin duplicados.
+- Regresiones: detener 10/10, composición 17/17, envío 21/21, interrupciones 8/8, optimización 5/5, ilimitado 11/11, locales 22/22, validación 22/22, borrador entre turnos 5/5, servicio 34/34, modelo 25/25, ajuste 7/7 y Node 45/45. Lápiz sin cambios frente a EXP8.
+
+### Experimentos controlados para validar una publicación larga en OBRA MAESTRA (pendientes de autorización)
+1. **Recarga en solitario (sin enviar nada):** comprobar si la sala persiste tras recargar con y sin cuenta iniciada, y si el estado de reconexión trae `draw` con lo ya dibujado. Es la condición previa de toda la recuperación.
+2. **Lista tras reconectar:** dibujar 5 trazos nativos, recargar y comparar la lista recibida con lo enviado (ids y contenido).
+3. **Envío y corte limpio:** composición de ≤400 operaciones en OBRA MAESTRA (reloj detenido); «Detener envío» hacia la mitad; recargar; «Comprobar y reanudar». Álbum = plan en los 4 canales; ids únicos.
+4. **Recarga a mitad sin detener**, para medir la carrera socket viejo / estado nuevo: repetir 3–5 veces y comprobar cero duplicados en el álbum.
+5. Solo después, y con autorización aparte, discutir publicaciones de más de 400 operaciones. Este cambio no toca el límite.
