@@ -144,3 +144,43 @@ Casos cubiertos:
 6. Esperar al envío automático (unos 100 s antes del final) o pulsar «Enviar ahora».
 7. Al acabar: «Composición enviada a nivel de transporte (321 operaciones) · álbum no verificado».
 8. Exportar el diagnóstico («Más» → «Exportar diagnóstico de composición») y comparar el álbum con `research-tools/fidelity/multicapa-analisis-321.mjs`.
+
+## 11. Diagnóstico del FAIL de 836 operaciones (2026-11-13, solo local)
+
+Diagnóstico recibido: `glt-capas-composicion-turno0-2026-11-130643.json`, generado en el navegador del usuario, no en el laboratorio: no hay ninguna sesión del laboratorio a esa hora. Resultado: 836 operaciones (120 pinceles, 716 rectángulos), diez «ninguno», zona de 1655 px, fuera de la zona distinto de la publicación normal, 753 px a ≤ 2 de la vista por capas y 1216 ms. Bloqueado y sin envío.
+
+**HECHOS OBSERVADOS**
+- **Entrada idéntica.** La instantánea del diagnóstico (`294b3172a5476848`) es la misma que calcula la prueba local desde `speedpaintFail.json`. La huella cubre turno, ids y orden de capas, visibilidad, opacidad, las 130 operaciones normalizadas (120 pinceles y 10 borradores) y las 130 entradas. La importación conserva todo lo que usan los predictores: puntos, grosor y color de cada borrador, y orden. No es un problema de normalización ni de importación.
+- **Configuración idéntica:** `tol 0`, `modo 'elegido'`, `soloZona 'cambios'`, el mismo código.
+- **El ráster no fue determinista en ese navegador.** Con los diez «ninguno», el plan base y la «publicación sin borradores» son la misma lista pintada dos veces. Los rectángulos solo van dentro de la zona. Que difieran fuera de la zona implica que el mismo dibujo dio píxeles distintos. Eso explica la zona mayor (1655 frente a 1151) y que ningún predictor mejorara el total.
+- **El plan depende del ráster.** Misma instantánea y misma configuración, en Chrome 157 sin ventana:
+
+| Ráster | Huella de la sonda | Plan | Determinista | Validación (antes, 035dfa6) | Validación (después) |
+|---|---|---|---|---|---|
+| Lienzo 2D acelerado (Ganesh, el del álbum validado) | `0745481a` | **321** | sí | aceptado | **aceptado** |
+| Sin acelerar o `--disable-gpu` | `d8324fc3` | 353 | sí | **aceptado (defecto)** | bloqueado: ráster sin validar |
+| `--enable-features=SkiaGraphite` | `ea432544` | 267–281 | **no** (3–6 bytes) | bloqueado solo por azar | bloqueado: ráster sin validar |
+
+- Con 0, 40, 120 y 250 lienzos vivos en la página sale siempre 321: no es la presión de lienzos.
+- Las simulaciones de un cambio a CPU a mitad del cálculo y de ruido en las lecturas no reproducen la firma de 836.
+
+**HIPÓTESIS (respaldada, no demostrada en el equipo del usuario)**
+El navegador del usuario pintaba el lienzo 2D con un backend distinto del validado, probablemente Skia Graphite, que Chrome activa por experimento de campo en perfiles normales. Ese backend coincide en el tiempo (más rápido), en la falta de determinismo y en el bloqueo por la fidelidad fuera de la zona. El 836 exacto no se ha reproducido: depende de su GPU y de su backend. Se confirmaría con `chrome://gpu` («Skia Backend») o con el diagnóstico nuevo, que ahora incluye navegador, GPU y sonda.
+
+**Defecto corregido (514e46c)**
+- La validación solo comprobaba la coherencia interna. Con un ráster determinista pero distinto del validado (lienzo sin acelerar), el plan de 353 **se aceptaba y se habría enviado**. Con Graphite, una ejecución que saliera determinista también podía colarse.
+- Ahora el cálculo hace una **sonda del ráster** antes y después del plan: figura fija, determinismo, modo y el propio dibujo pintado dos veces. El plan solo se acepta con la huella del ráster validado en el álbum real (`0745481a`) y estable durante el cálculo. Si no, queda bloqueado con el motivo.
+- No se ha tocado el algoritmo (el plan sigue siendo idéntico byte a byte), ni el límite de 400, ni la validación de fidelidad.
+- El diagnóstico exporta ahora el plan calculado aunque esté bloqueado, el navegador, la GPU y la sonda.
+
+**Pruebas antes y después**
+- Antes (035dfa6): sin acelerar, 353 aceptado; con Graphite, bloqueado solo por la fidelidad.
+- Después:
+  - `capas-composicion-modelo` 25/25: R7 (ráster validado), R8 (sin sonda, rechazado) y X (sin acelerar y Graphite: misma instantánea, bloqueado por el ráster);
+  - núcleo 151/151 (V1–V6 de `validarRaster`);
+  - integración con la extensión real 17/17 (la sonda reconoce `0745481a` dentro de la extensión; 321);
+  - regresiones de Capas en PASS;
+  - diagnóstico reproducible: `tests/lab/capas-composicion-raster.mjs [--vivos …] [--flags …]`.
+
+**Consecuencia**
+La composición solo se publica en un navegador cuyo ráster sea el validado. En el navegador del usuario quedará bloqueada con el motivo «ráster sin validar» hasta medir y validar ese ráster en un álbum real. No se fuerza el 321.
