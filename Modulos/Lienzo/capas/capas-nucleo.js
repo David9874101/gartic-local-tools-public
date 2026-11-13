@@ -219,6 +219,9 @@ M.libro=(()=>{
 // vaciar y planificar. Solo se abre en un libro vacío; su continuación solo reabre lo que el libro liberó (sufijo no escrito).
 const copia=x=>JSON.parse(JSON.stringify(x)),sinId=v=>{const w=copia(v);w[1]=0;return JSON.stringify(w);};
 const FINALES=new Set(['escrita','verificada','distinta','ausente','cancelada','no_enviada','parcial','incierta']);
+// Huella de una lista del servidor (FNV-1a 32 sobre su JSON exacto, ids incluidos): identifica el estado remoto del turno al empezar a
+// publicar una composición, sin guardar ningún dato de sala.
+const huellaListaServidor=items=>{const s=JSON.stringify(items||[]);let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h.toString(16).padStart(8,'0')+':'+(items||[]).length;};
 class Libro{
  constructor({turno=null,sigRef=7000000}={}){this.turno=turno;this.sigRef=sigRef;this.planes=[];this.ops=new Map();this.anomalias=[];this.huellas=new Set();this.composiciones=[];this.cubiertas=new Map();}
  // Abre un plan (de planificador.planificar). Rechaza: otro turno, huella repetida, operaciones ya presentes en el libro o anomalías.
@@ -234,7 +237,7 @@ class Libro{
     if(!Array.isArray(pc.cubre)||!pc.cubre.length||plan.ops.length!==pc.total)throw Error('Composición incompleta');
     for(const l of pc.cubre)if(this.cubiertas.has(l))throw Error('Entrada cubierta dos veces: '+l);}}
   else if(plan.ops.some(o=>this.cubiertas.has(o.local)))throw Error('El plan contiene entradas de una composición');
-  if(pc&&!pc.continuacion){comp={id:pc.id,turno:pc.turno,capa:plan.capas[0],total:pc.total,locales:plan.ops.map(o=>o.local),items:plan.ops.map(o=>copia(o.v)),cubre:[...pc.cubre],abierta:plan.huella};
+  if(pc&&!pc.continuacion){comp={id:pc.id,turno:pc.turno,capa:plan.capas[0],total:pc.total,locales:plan.ops.map(o=>o.local),items:plan.ops.map(o=>copia(o.v)),cubre:[...pc.cubre],abierta:plan.huella,base:pc.base&&Number.isInteger(pc.base.n)&&typeof pc.base.huella==='string'?{n:pc.base.n,huella:pc.base.huella}:null,solitario:pc.solitario===true};
    this.composiciones.push(comp);for(const l of comp.cubre)this.cubiertas.set(l,comp.id);}
   const ref=this.sigRef;this.sigRef+=plan.ops.length;const p={huella:plan.huella,turno:plan.turno,abierto:true,cerrado:false,motivo:null,locales:plan.ops.map(o=>o.local)};
   plan.ops.forEach((o,k)=>this.ops.set(o.local,{local:o.local,capa:o.capa,v:copia(o.v),ref:ref+k,estado:'planificada',idGartic:null,paquetes:[],...(comp?{composicion:comp.id,indice:comp.locales.indexOf(o.local)}:{})}));
@@ -267,6 +270,21 @@ class Libro{
  // Lo que el usuario PODRÍA volver a publicar (decisión explícita): nunca lo escrito, verificado, incierto, parcial ni distinto.
  restoPublicable(){return [...this.ops.values()].filter(o=>o.estado==='cancelada'||o.estado==='no_enviada'||o.estado==='ausente').map(o=>o.local);}
  // Para reabrir esas operaciones en un plan nuevo se retiran del libro (quedan en la capa como locales). Requiere confirmación.
+ // Recuperación EXACTA de una composición interrumpida (tras recargar o reiniciar), con la lista del turno tal como la devuelve el
+ // SERVIDOR (no el modelo local). La lista debe empezar EXACTAMENTE por el estado remoto que había al empezar (base: misma huella) y seguir
+ // con un PREFIJO del plan congelado, en orden y con el mismo contenido (salvo el id, que asigna el emisor), sin nada más y con ids únicos
+ // y coherentes con los anotados. Entonces el prefijo queda «verificada» (con su id) y el resto «ausente» (no está en el servidor: se puede
+ // volver a publicar sin duplicar). Cualquier otra cosa no toca el libro y devuelve el motivo. Nada se decide por un contador local.
+ reconciliarComposicion(id,lista){const c=this.composiciones.find(x=>x.id===id),no=motivo=>({ok:false,motivo});
+  if(!c)return no('composición inexistente');if(!c.base)return no('la publicación no registró el estado del servidor al empezar: no se puede comprobar por contenido');
+  if(!Array.isArray(lista)||lista.some(v=>!Array.isArray(v)||!Number.isInteger(v[0])||!Number.isInteger(v[1])))return no('lista del servidor ausente o inválida');
+  if(lista.length<c.base.n||huellaListaServidor(lista.slice(0,c.base.n))!==c.base.huella)return no('la lista del servidor no empieza como cuando se empezó a publicar (otro turno, otra sala o cambios remotos)');
+  const g=lista.slice(c.base.n);if(g.length>c.items.length)return no(`el servidor tiene ${g.length} operaciones nuevas y el plan solo ${c.items.length}`);
+  for(let i=0;i<g.length;i++)if(sinId(g[i])!==sinId(c.items[i]))return no(`la operación ${i+1} del servidor no coincide con la ${i+1}.ª del plan (contenido, orden o trazo incompleto)`);
+  const ids=g.map(v=>v[1]);if(new Set(ids).size!==ids.length)return no('ids repetidos en la lista del servidor');
+  for(let i=0;i<g.length;i++){const o=this.ops.get(c.locales[i]);if(o?.idGartic!=null&&o.idGartic!==ids[i])return no(`la operación ${i+1} tiene en el servidor un id distinto del anotado`);}
+  for(let i=0;i<c.locales.length;i++){const o=this.ops.get(c.locales[i]);if(!o)continue;if(i<g.length){o.estado='verificada';o.idGartic=ids[i];}else o.estado='ausente';}
+  return {ok:true,confirmadas:g.length,total:c.items.length,pendientes:c.items.length-g.length};}
  liberar(locales,{confirmado=false}={}){if(!confirmado)throw Error('Liberar operaciones exige confirmación del usuario');const ok=new Set(this.restoPublicable());
   for(const l of locales){if(!ok.has(l))throw Error('La operación '+l+' no se puede volver a publicar ('+this.ops.get(l)?.estado+')');this.ops.delete(l);}}
  estadoDe(local){const o=this.ops.get(local);if(o)return o.estado;const c=this.cubiertas.get(local);return c?this.estadoComposicion(c):null;}
@@ -291,7 +309,7 @@ class Libro{
    l.composiciones.push(copia(c));for(const x of c.cubre)l.cubiertas.set(x,c.id);}
   return l;}
 }
-return {Libro};})();
+return {huellaListaServidor,Libro};})();
 // ── planificador.mjs ──
 M.planificador=(()=>{
 // Núcleo de capas (experimental, puro) · Planificador: plan de abajo arriba, detector conservador, tramas y duración, presupuesto con
