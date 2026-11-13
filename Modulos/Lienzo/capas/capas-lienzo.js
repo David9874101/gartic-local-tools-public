@@ -234,7 +234,7 @@
   // Diagnóstico exportable (sin datos de cuenta ni de sala): instantánea, validación, plan y estado de cada operación en el libro.
   function diagnosticoComposicion(){const c=libro?.composiciones?.at(-1);return {schema:'glt-capas-composicion-diagnostico-v1',fecha:new Date().toISOString(),turno:doc?.turno??null,ajuste:!!ajustes.repintado,
    entorno:entorno(),politica:sync?{estado:sync.estado,motivo:sync.motivo,composicion:sync.composicion??null}:null,
-   calculando:calculando?{snapshot:calculando.snapshot,solicitud:calculando.solicitud}:null,envioAutomatico:!!ajustes.envio,temporal,reloj:relojVisto,relojGartic:relojGartic(),ordenExplicita:forzar?{t:forzar.t,snapshot:forzar.snapshot}:null,inicios,bloqueo:bloqueo||rechazo?.motivo||null,enCurso:envio?{total:envio.total,escritas:envio.escritas,parada:envio.parada}:null,
+   calculando:calculando?{snapshot:calculando.snapshot,solicitud:calculando.solicitud}:null,envioAutomatico:!!ajustes.envio,temporal,reloj:relojVisto,relojGartic:relojGartic(),ordenExplicita:forzar?{t:forzar.t,snapshot:forzar.snapshot}:null,inicios,bloqueo:bloqueo||rechazo?.motivo||null,enCurso:envio?{total:envio.total,escritas:envio.escritas,parada:envio.parada,detenidoPorUsuario:!!envio.detener,temporalAlEmpezar:envio.temporal0,relojArranco:envio.relojArranco}:null,
    album:'sin verificar: GLT no lee el álbum; «escrita» = salió por el socket, «verificada» = consta en la lista del servidor (no en los píxeles)',calculo:comp?{...comp,items:undefined,planCalculado:undefined,plan:comp.planCalculado??comp.items??null,planAceptado:!!comp.items}:null,
    libro:c?{...libro.resumenComposicion(c.id),operaciones:c.locales.map((l,k)=>{const o=libro.ops.get(l);return {indice:k,estado:o?.estado??'liberada',idGartic:o?.idGartic??null,ref:o?.ref??null,v:c.items[k]};})}:null,anomalias:libro?.anomalias??[]};}
   function exportarDiagnostico(){const u=URL.createObjectURL(new Blob([JSON.stringify(diagnosticoComposicion(),null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-composicion-turno${doc?.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
@@ -253,7 +253,13 @@
    // o turno desconocido (estado aún no recibido tras reconectar). Todo ello exige la lista del servidor para reanudar.
    if(!st.socketOpen||!st.roundContext||st.captured!==b.socket||st.turn==null||st.openSockets!==1)return 'socket';if(!st.enabled)return 'envío de GLT desactivado';
    if(st.turn!==b.turno)return 'cambio de turno';if(st.roundsEnded!==b.rondas)return 'ronda terminada';
-   if(pantalla()!=='draw')return 'fuera de la pantalla de dibujo';if((st.resync?.resent||0)!==b.reenviadas||st.resync?.state==='resending')return 'resincronización del emisor';if(envio.libro.anomalias.length)return 'anomalía en el libro';return null;}
+   if(pantalla()!=='draw')return 'fuera de la pantalla de dibujo';if((st.resync?.resent||0)!==b.reenviadas||st.resync?.state==='resending')return 'resincronización del emisor';if(envio.libro.anomalias.length)return 'anomalía en el libro';
+   // Pestaña oculta: Chrome limita los temporizadores (≥1 s) y el envío se alargaría sin control; se para y se reanuda con la lista.
+   if(document.hidden)return 'pestaña oculta';if(envio.detener)return PARADA_USUARIO;return null;}
+  // Paradas que exigen la lista del servidor para continuar (no se reanudan solas aunque lo no escrito conste cancelado).
+  const PARADA_USUARIO='detenido por el usuario',CON_LISTA=new Set(['socket','restaurado tras recarga',PARADA_USUARIO,'pestaña oculta']);
+  // «Detener envío»: idempotente (doble clic = una parada). No retira de Gartic lo ya escrito: eso no se puede deshacer.
+  const detenerEnvio=()=>{if(!envio||envio.parada||envio.detener)return;envio.detener=true;forzar=null;parar(PARADA_USUARIO);say('Envío detenido: lo ya escrito sigue en Gartic (no se puede retirar); para continuar, «Comprobar y reanudar» con la lista del servidor',5000);pintarPanel();};
   // Parar: no alimentar más y retirar de la cola lo que siga sin escribir (orden existente). Lo escrito no se toca ni se reenvía.
   function parar(m){if(!envio||envio.parada)return;envio.parada=m;for(const o of envio.plan.ops){if(envio.libro.estadoDe(o.local)!=='encolada')continue;const ref=envio.libro.ops.get(o.local).ref;P()?.cancelPending?.(o.v[0]>=3?{actionId:ref}:{sourceStrokeId:ref});}}
   async function enviarPlan(plan,origen){const d=N.decidir({plan,estado:instantanea(),reloj:null,libro,sinPresupuesto:true});
@@ -263,32 +269,33 @@
    inicios=[...inicios.slice(-9),{...origen,turno:doc?.turno??null,operaciones:plan.ops.length,composicion:!!plan.composicion,fecha:new Date().toISOString()}];
    const st=P().status(),D=doc,LB=libro;try{LB.abrir(plan);}catch(e){bloqueo='No se puede enviar: '+e.message;return;}
    // El libro se guarda al abrir el plan y cada ≤1 s durante el envío (marca enCurso): una recarga a mitad no lo olvida ni lo duplica.
-   const abierto=LB.planes.at(-1);if(abierto&&!abierto.cerrado)abierto.enCurso=true;let guardadoEnvio=0;const guardarEnvio=()=>{if(D===doc){guardadoEnvio=Date.now();clearTimeout(guardarT);persistir();}};envio={plan,libro:LB,doc:D,capa:plan.capas[0],total:plan.ops.length,escritas:0,parada:null,composicion:!!plan.composicion,base:{turno:st.turn,rondas:st.roundsEnded,reenviadas:st.resync?.resent||0,socket:st.captured}};guardarEnvio();pintarPanel();
+   const abierto=LB.planes.at(-1);if(abierto&&!abierto.cerrado)abierto.enCurso=true;let guardadoEnvio=0;const guardarEnvio=()=>{if(D===doc){guardadoEnvio=Date.now();clearTimeout(guardarT);persistir();}};envio={plan,libro:LB,doc:D,capa:plan.capas[0],total:plan.ops.length,escritas:0,parada:null,detener:false,temporal0:origen?.temporal??null,relojArranco:null,composicion:!!plan.composicion,base:{turno:st.turn,rondas:st.roundsEnded,reenviadas:st.resync?.resent||0,socket:st.captured}};guardarEnvio();pintarPanel();
    const ord=plan.composicion?ordenesComposicion:(o,ref)=>ordenes(o,ref);
    try{for(const o of plan.ops){
      for(;;){const m=motivoParada();if(m){parar(m);break;}const enVuelo=plan.ops.filter(x=>LB.estadoDe(x.local)==='encolada').length;if(enVuelo<VENTANA&&(P().status().queued||0)<VENTANA*2)break;await espera(30);}
      if(envio.parada)break;if(Date.now()-guardadoEnvio>1000)guardarEnvio();LB.encolada(o.local);const ref=LB.ops.get(o.local).ref;
      for(const ev of ord(plan.composicion?o.v:o,ref))if(P().event(ev)===false){parar('el emisor no admitió una operación');break;}if(envio.parada)break;}
     for(let i=0;i<800&&plan.ops.some(x=>LB.estadoDe(x.local)==='encolada');i++){const m=!envio.parada&&motivoParada();if(m)parar(m);await espera(25);}
-   }finally{const par=envio.parada,esComp=envio.composicion;LB.cerrar(par||'completo');N.marcarEnviadas(D,LB);envio=null;
-    if(par)bloqueo=esComp?`Envío parcial de la composición (${par}): no se reenvía nada; comprueba con la lista del servidor para continuar`:par==='socket'?'Conexión perdida durante el envío: no se reenvía nada automáticamente':'Envío detenido: '+par;
+   }finally{const par=envio.parada,esComp=envio.composicion,ini=inicios.at(-1);if(ini)Object.assign(ini,{parada:par||null,detenidoPorUsuario:!!envio.detener,relojArranco:envio.relojArranco,escritas:envio.escritas});LB.cerrar(par||'completo');N.marcarEnviadas(D,LB);envio=null;
+    if(par)bloqueo=esComp?`Envío parcial de la composición (${par}): no se reenvía nada; comprueba con la lista del servidor para continuar`:par==='socket'?'Conexión perdida durante el envío: no se reenvía nada automáticamente':CON_LISTA.has(par)?`Envío detenido (${par}): lo escrito sigue en Gartic; comprueba con la lista del servidor para continuar`:'Envío detenido: '+par;
     if(soltarDespacho)offDespacho?.();
     if(D===doc){if(par)reanudarSiSeguro();guardar();apilar();pintarPanel();}else{try{store.set({[BORRADOR]:empaquetarProyecto(D,LB),[REFS]:Math.max(sigRefGuardado,LB.sigRef)});}catch{}}}}
   // Reanudar solo si se prueba sin duplicados ni desorden: tras una parada sin pérdida de socket (lo no escrito consta cancelado),
   // automáticamente; tras perder el socket o recargar, solo a petición y con la lista del servidor (conciliar).
   function reanudarSiSeguro({conLista=false}={}){if(!doc||!libro)return false;
    // El motivo de la última parada viene del libro (persistente): tras perder el socket o recargar, solo con la lista del servidor.
-   const ult=libro.planes.at(-1)?.motivo||null,porSocket=ult==='socket'||ult==='restaurado tras recarga'||[...libro.ops.values()].some(o=>o.estado==='incierta');
+   const ult=libro.planes.at(-1)?.motivo||null,porSocket=CON_LISTA.has(ult)||[...libro.ops.values()].some(o=>o.estado==='incierta');
    if(!conLista&&porSocket){if(libro.planes.length&&[...libro.ops.values()].some(o=>!['verificada'].includes(o.estado)))bloqueo=bloqueo||'Conexión perdida o recarga durante el envío: comprueba con la lista del servidor antes de seguir';return false;}
    if(conLista){const tl=P()?.turnLog?.();if(!tl||tl.turn!==doc.turno||!tl.base){bloqueo='No hay lista del servidor para este turno todavía: no se reanuda';return false;}libro.conciliar(tl.items.map(x=>x.v));}
    const r=N.reanudable(doc,libro,{conLista});if(!r.ok){bloqueo='No se reanuda: '+r.motivo;return false;}
    // Solo se guarda si algo cambió (un guardado de más reescribiría el contador de referencias con el valor en memoria).
-   const cambio=r.liberadas.length>0||conLista;if(cambio)salSeq++;if(conLista){for(const p of libro.planes)if(p.motivo==='socket'||p.motivo==='restaurado tras recarga')p.motivo+=' (conciliado)';}bloqueo=null;if(cambio)guardar();return true;}
+   const cambio=r.liberadas.length>0||conLista;if(cambio)salSeq++;if(conLista){for(const p of libro.planes)if(CON_LISTA.has(p.motivo))p.motivo+=' (conciliado)';}bloqueo=null;if(cambio)guardar();return true;}
   let temporal='DESCONOCIDO',relojVisto=null,syncT=0;
   function tick(){if(sig.aborted||!doc||!libro||normal)return;syncT=Date.now();const rt=relojTurno(),{reloj,turnoMs}=rt;temporal=rt.temporal;relojVisto=reloj;
    if(rechazo&&Date.now()-rechazo.t>2000)rechazo=null;const fz=forzado();
    sync=N.estadoEnvio({doc,libro,reloj,turnoMs,enCurso:envio?{capa:envio.capa,total:envio.total,escritas:envio.escritas,composicion:envio.composicion}:null,bloqueo:bloqueo||rechazo?.motivo||null,forzar:fz,automatico:!!ajustes.envio,usarComposicion:!!ajustes.repintado,composicion:comp});
    sync.temporal=temporal;const a=sync.accion;
+   if(envio&&!envio.relojArranco&&envio.temporal0==='ILIMITADO_CONFIRMADO'&&temporal!=='ILIMITADO_CONFIRMADO'){envio.relojArranco=new Date().toISOString();say('El reloj del turno ha arrancado durante el envío: quedan ≈37 s; lo que no quepa quedará sin enviar (no se reenvía nada)',6000);}
    // Origen de cada inicio de envío (diagnóstico): orden explícita o decisión automática, con el ajuste y el estado temporal.
    const origen={manual:fz,motivo:a?.motivo||a?.tipo||null,ajusteEnvio:!!ajustes.envio,temporal};
    if(a&&!envio){if(a.tipo==='calcular-composicion'){const urgente=Number.isFinite(reloj?.ms)&&reloj.ms<((comp?.duracionMs??45000)*1.5+45000);calcularComposicion(urgente);}
@@ -296,8 +303,9 @@
     else if(a.tipo==='continuar-composicion'){let plan=null;try{plan=N.continuacionComposicion(libro,{sal:'s'+salSeq});}catch(e){bloqueo='No se continúa la composición: '+e.message;}if(plan)enviarPlan(plan,origen);}
     else{const plan=N.planDe(doc,libro,a.capa,{sal:'s'+salSeq});enviarPlan(plan,origen);}}
    if(forzar&&!sync.accion&&!envio&&!sync.pendientes)forzar=null;
-   const k=[sync.estado,sync.motivo.replace(/\d+ s$/,''),sync.pendientes,sync.escritas,bloqueo,sync.composicion?.estado,sync.composicion?.snapshot,comp?.estado,...sync.filas.map(f=>f.tipo+f.pendientes+f.enviadas)].join('|');
-   if(k!==claveSync&&!arrastre&&!renombrando){claveSync=k;pintarPanel();}else{const t=cuerpo.querySelector('.glt-capas-envio-motivo');if(t&&t.textContent!==sync.motivo)t.textContent=sync.motivo;}}
+   const k=envio?['envio',sync.estado,!!envio.parada,bloqueo,sync.composicion?.estado].join('|'):[sync.estado,sync.motivo.replace(/\d+ s$/,''),sync.pendientes,sync.escritas,bloqueo,sync.composicion?.estado,sync.composicion?.snapshot,comp?.estado,...sync.filas.map(f=>f.tipo+f.pendientes+f.enviadas)].join('|');
+   if(k!==claveSync&&!arrastre&&!renombrando){claveSync=k;pintarPanel();}else{const t=cuerpo.querySelector('.glt-capas-envio-motivo');if(t&&t.textContent!==sync.motivo)t.textContent=sync.motivo;
+    const q=cuerpo.querySelector('.glt-capas-envio-cuenta');if(q){const txt=`Pendientes enviables ${sync.pendientes} · escritas en el socket ${sync.escritas} · comprobadas con la lista del turno ${sync.verificadas||0}${sync.escritas?' · álbum sin verificar':''}`;if(envio&&q.textContent!==txt)q.textContent=txt;}}}
   const pulso=setInterval(tick,400);estadoActual=()=>doc&&sync?{...sync,enCurso:!!envio,bloqueo,turno:doc.turno}:null;sig.addEventListener('abort',()=>{estadoActual=()=>null;},{once:true});sig.addEventListener('abort',()=>clearInterval(pulso),{once:true});
   const enviarAhora=()=>{ordenar();tick();};
   const comprobarYReanudar=()=>{if(reanudarSiSeguro({conLista:true})&&(ordenar(),true))say('Comprobado con la lista del servidor: se reanuda el envío sin duplicados',3500);else say(bloqueo||'No se puede reanudar',4000);tick();pintarPanel();};
@@ -385,7 +393,7 @@
     cuerpo.append(...bs);return;}
    // Estado del envío a Gartic: motivo (cuenta atrás, progreso o pausa), contadores, avisos y acciones opcionales.
    if(sync){const caja=el('div',{class:'glt-capas-envio','data-envio':sync.estado,role:'status'},[el('div',{class:'glt-capas-envio-motivo',text:sync.motivo}),
-     el('div',{class:'glt-capas-sub',text:`Pendientes enviables ${sync.pendientes} · excluidas ${excluidas} · escritas ${sync.escritas} (en el socket${sync.verificadas?`, ${sync.verificadas} comprobadas`:''})`})]);
+     el('div',{class:'glt-capas-sub glt-capas-envio-cuenta',text:`Pendientes enviables ${sync.pendientes} · excluidas ${excluidas} · escritas en el socket ${sync.escritas} · comprobadas con la lista del turno ${sync.verificadas||0}${sync.escritas?' · álbum sin verificar':''}`})]);
     const C=sync.composicion;if(C){const txt={calculando:'Composición: preparando…',lista:`Composición: ${C.operaciones} operaciones · ≈${Math.ceil((C.duracionMs||0)/1000)} s · zona de borradores exacta en la predicción`,
       bloqueada:'Composición: bloqueada',enviando:'Composición: envío en curso',parcial:`Composición: envío parcial (${C.estados?.escrita||0}+${C.estados?.verificada||0} de ${C.total}) · álbum no verificado`,
       enviada:C.estado==='verificada'||C.estados?.verificada===C.total?`Composición enviada y comprobada con la lista del servidor (${C.total})`:`Composición enviada a nivel de transporte (${C.total} operaciones) · álbum no verificado`}[C.estado];
@@ -395,6 +403,7 @@
     // con un estado posterior a la última edición (si no, el botón respondería a la instantánea anterior).
     if(C&&ultimaEdicion>=syncT)claveSync='';// estado anterior a la edición: el próximo pulso vuelve a pintar el panel
     const bs=[];if(sync.pendientes&&!envio&&(sync.estado==='local'||sync.sinReloj)&&!(C&&(sync.sinReloj||sync.noCabe||C.estado!=='lista'||ultimaEdicion>=syncT)))bs.push(el('button',{type:'button',onclick:enviarAhora,title:'Opcional: empieza a enviar ya (lo enviado no se puede retirar)'},['Enviar ahora']));
+    if(envio&&!envio.parada)bs.push(el('button',{type:'button','data-accion':'detener',onclick:detenerEnvio,title:'Deja de enviar lo que falta. Lo ya escrito sigue en Gartic: detener no lo retira'},['Detener envío']));
     if(bloqueo&&/lista del servidor|Conexión perdida|incierto/.test(bloqueo))bs.push(el('button',{type:'button',onclick:comprobarYReanudar,title:'Concilia con la lista del servidor y reanuda solo si no hay duplicados ni desorden'},['Comprobar y reanudar']));
     if(bs.length)caja.append(el('div',{class:'glt-capas-mas'},bs));caja.setAttribute('data-extra','');cuerpo.append(caja);}
    const filaEnvio=new Map((sync?.filas||[]).map(f=>[f.id,f]));
