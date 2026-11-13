@@ -184,3 +184,50 @@ El navegador del usuario pintaba el lienzo 2D con un backend distinto del valida
 
 **Consecuencia**
 La composición solo se publica en un navegador cuyo ráster sea el validado. En el navegador del usuario quedará bloqueada con el motivo «ráster sin validar» hasta medir y validar ese ráster en un álbum real. No se fuerza el 321.
+
+## 12. Ráster de CPU en el Chrome del usuario (2026-11-13, solo local; sin cambios en el producto)
+
+Diagnóstico exp2 del usuario (`glt-capas-composicion-turno0-2026-11-130702.json`): Chrome 157 en Windows, sonda `0e22b66d` determinista en modo «cpu», estable antes y después; instantánea `294b3172a5476848`; 836 operaciones; bloqueado; 0 enviadas.
+
+**HECHOS OBSERVADOS**
+- **No es Graphite.** La hipótesis del §11 queda descartada para este caso.
+- **El código de GLT no fuerza el ráster de CPU:**
+  - los lienzos del planificador se crean con `getContext('2d')`, sin opciones;
+  - solo el lector auxiliar usa `willReadFrequently`, y por diseño;
+  - dentro de la extensión real (Gartic simulado, con Capas montado) la sonda da el ráster validado `0745481a` (integración A1);
+  - la aceleración se decide por lienzo y por navegador; ninguna opción de GLT puede desactivar la GPU de la página.
+- El Chrome personal en marcha no tiene opciones gráficas en su línea de órdenes y tiene proceso GPU. La GPU es la RTX 4080, y también hay adaptadores virtuales: «Virtual Desktop Monitor» y «Meta Virtual Monitor».
+- `gpu: null` en el diagnóstico **no prueba** que no haya WebGL: la exportación da `null` también si el navegador oculta el adaptador. Desde la página de diagnóstico se distinguen ambos casos.
+- **Tu CPU no es mi CPU.** Todas las CPU que produzco en esta máquina (lienzo sin acelerar, sin GPU, sin SwiftShader) dan `d8324fc3` y un plan de 353 coherente (fuera de la zona igual). La del usuario da `0e22b66d`, 836 y fuera de la zona distinto. La diferencia no se reproduce con opciones de Chrome.
+- **Un worker con OffscreenCanvas usa el mismo ráster que el hilo principal** en todos los modos medidos (validado, CPU y Graphite): no es una vía para obtener otro ráster.
+
+**HIPÓTESIS (sin confirmar; las decide la página de diagnóstico)**
+1. El navegador altera las lecturas de píxeles (protección contra huellas). Encajaría con las diferencias dispersas de 1–2 niveles y con «fuera de la zona distinto» aun con dibujo determinista.
+2. El Chrome del usuario tiene la aceleración del lienzo deshabilitada para esa sesión: GPU caída o lista de bloqueo, posiblemente relacionada con los adaptadores virtuales de VR. En ese caso, «Canvas: Software only» en `chrome://gpu`.
+
+**Herramienta**
+- `node tests/lab/diagnostico-raster.mjs` genera una página autocontenida (`dist/diagnostico-raster-glt.html`): sin red, sin Gartic y sin la extensión.
+- Mide la lectura exacta de un rectángulo sólido, WebGL (y si el adaptador está oculto), el determinismo, la sonda en el hilo principal y en un worker, y el planificador completo sobre `speedpaintFail`.
+- Con `--probar [flags]` se ejecuta en Chrome sin ventana. Resultados locales: por defecto, 321 aceptado; sin acelerar o sin GPU, 353 bloqueado (CPU); Graphite, 270 bloqueado.
+
+**Límites demostrados**
+- No hay API para exigir un lienzo 2D acelerado: `getContext('2d')` y `{willReadFrequently:false}` son peticiones, y el navegador decide.
+- OffscreenCanvas en un worker hereda el mismo estado.
+- Un documento fuera de pantalla de la extensión estaría en el mismo navegador y con la misma GPU (no medido).
+- Lo único fiable es **verificar** (la sonda), no pedir.
+
+**Alternativas**
+
+| Alternativa | Viable | Riesgo |
+|---|---|---|
+| A. Pedir o forzar el lienzo acelerado desde JS | No se puede garantizar | Una petición no es una aceleración verificada |
+| B. Ráster aislado (worker, OffscreenCanvas, documento fuera de pantalla) | Mismo estado del navegador | No aporta nada si el navegador pinta en CPU o altera las lecturas |
+| C. Ráster propio en JS (independiente del motor) | Reproducible en cualquier equipo | No reproduce exactamente el ráster del álbum; los bordes del pincel difieren hasta 84 niveles entre GPU y CPU; exigiría otra validación en real |
+| D. Plan calculado en un entorno con el ráster validado y adjuntado al proyecto (huella de instantánea y del ráster); el equipo del usuario solo lo verifica y lo envía | Sí, sin opciones gráficas | Solo para proyectos preparados con antelación; no sirve para dibujo en directo |
+| E. Validar en un álbum real el ráster del usuario y añadir su huella | Sí, si es determinista y sus lecturas son exactas | El plan sería exacto solo para quien vea el álbum con ese mismo ráster |
+
+**Recomendación**
+1. Que el usuario abra la página en su Chrome (ventana normal y, si la usa para Gartic, de incógnito) y revise `chrome://gpu` («Canvas» y los problemas detectados).
+2. Si las lecturas están alteradas: mantener el bloqueo (ninguna predicción por píxeles es fiable). Añadir esa prueba a la sonda del producto para dar el motivo exacto.
+3. Si es un ráster de CPU estable con lecturas exactas: decidir entre D (plan preparado) y E (validar ese ráster en real).
+4. En ningún caso aceptar huellas desconocidas ni el plan de 836.
