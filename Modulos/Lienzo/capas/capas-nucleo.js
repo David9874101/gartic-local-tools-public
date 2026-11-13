@@ -605,7 +605,7 @@ function decidirComposicion(base,{doc,libro,reloj,turnoMs,forzar,automatico,modo
  if(forzar||t.envioEnMs<=ARRANQUE_COMPOSICION_MS)return {...b,estado:'preparando',motivo:forzar?'Envío de la composición solicitado':'Hay que empezar a enviar la composición para que quepa en el turno',accion:{tipo:'enviar-composicion',snapshot:snap.huella},envioEnMs:0,necesarioMs:t.necesario};
  return {...b,estado:'local',motivo:`Composición lista (${composicion.operaciones} operaciones, ≈${Math.ceil(dur/1000)} s): envío automático en ${Math.ceil(t.envioEnMs/1000)} s`,accion:null,envioEnMs:t.envioEnMs,necesarioMs:t.necesario};}
 // Composición interrumpida: continuar SOLO el sufijo liberado (tras conciliar con la lista del servidor), si cabe.
-function decidirContinuacion(base,{libro,reloj,turnoMs,comp,automatico=true,forzar=false}){const r=libro.resumenComposicion(comp.id),faltan=comp.locales.filter(l=>!libro.ops.has(l)).length,info={estado:'parcial',...r,faltan};
+function decidirContinuacion(base,{libro,reloj,turnoMs,comp,automatico=true,forzar=false}){const r=libro.resumenComposicion(comp.id),faltan=comp.locales.filter(l=>!libro.ops.has(l)).length,info={...r,estadoLibro:r.estado,estado:'parcial',faltan};// estado del resumen aparte: no debe pisar «parcial»
  if(!faltan)return {...base,estado:'pausado',motivo:`Envío parcial de la composición (${r.estados.escrita||0}/${r.total} escritas): comprueba con la lista del servidor antes de seguir`,accion:null,composicion:info};
  // Continuar también es enviar: sin el automático, solo por una acción explícita («Comprobar y reanudar» o «Enviar ahora»).
  if(!automatico&&!forzar)return {...base,estado:'pausado',motivo:`Envío parcial de la composición: faltan ${faltan} de ${r.total}. Envío automático desactivado: no se continúa sin una acción tuya.`,accion:null,composicion:info};
@@ -629,7 +629,7 @@ function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloqueo=nul
  if(perdida)return {...base,estado:'error',motivo:`«${perdida.nombre}»: se quitó en local contenido que ya está en Gartic (no se puede retirar del álbum)`,accion:null};
  if(enCurso)return {...base,estado:'enviando',motivo:enCurso.composicion?`Enviando la composición: ${enCurso.escritas}/${enCurso.total} escritas en el socket`:`Enviando «${doc.capa(enCurso.capa).nombre}»: ${enCurso.escritas}/${enCurso.total} escritas en el socket`,accion:null,...(enCurso.composicion?{composicion:{estado:'enviando'}}:{})};
  const comp=libro?.composicionActiva?.()||null;
- if(bloqueo)return {...base,estado:'pausado',motivo:bloqueo,accion:null,...(comp?{composicion:{estado:'parcial',...libro.resumenComposicion(comp.id)}}:{})};
+ if(bloqueo)return {...base,estado:'pausado',motivo:bloqueo,accion:null,...(comp?{composicion:(r=>({...r,estadoLibro:r.estado,estado:'parcial'}))(libro.resumenComposicion(comp.id))}:{})};
  if(comp)return decidirContinuacion(base,{libro,reloj,turnoMs,comp,automatico,forzar});
  const hecha=libro?.composiciones?.at?.(-1);if(hecha)base.composicion={...libro.resumenComposicion(hecha.id),estado:'enviada'};
  if(!vis.length)return {...base,estado:escritas?(verificadas===escritas?'verificado':'verificacion'):'local',motivo:escritas?(verificadas===escritas?'Todo lo enviado está en la lista del servidor':`${escritas} operación(es) escritas en el socket; la comprobación final es el álbum`):'Nada que enviar todavía',accion:null};
