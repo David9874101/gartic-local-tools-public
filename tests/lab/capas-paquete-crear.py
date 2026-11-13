@@ -1,7 +1,7 @@
 # Capas · Genera el instalable experimental desde el commit actual del worktree (git archive: solo lo confirmado), con LEEME y huellas.
-# python -I -X utf8 tests/lab/capas-paquete-crear.py [pruebas.json]   (no sobrescribe: falla si la carpeta ya existe)
+# python -I -X utf8 tests/lab/capas-paquete-crear.py [pruebas.json] [expN]   (por defecto exp4; no sobrescribe: falla si la carpeta ya existe)
 import subprocess,os,io,zipfile,json,hashlib,datetime,sys,re
-WT=r'C:/GarticPhoneMod/glt-capas-multicapa-wt';DIST=r'C:/GarticPhoneMod/dist';N='glt-4.7.0-capas-composicion-exp4';OUT=os.path.join(DIST,N)
+WT=r'C:/GarticPhoneMod/glt-capas-multicapa-wt';DIST=r'C:/GarticPhoneMod/dist';EXP=sys.argv[2] if len(sys.argv)>2 else 'exp4';assert re.fullmatch(r'exp\d+',EXP);N='glt-4.7.0-capas-composicion-'+EXP;OUT=os.path.join(DIST,N)
 assert not os.path.exists(OUT),'ya existe'
 g=lambda *a:subprocess.run(['git','-C',WT,*a],check=True,capture_output=True).stdout
 assert g('status','--porcelain').strip()==b'','worktree con cambios'
@@ -10,11 +10,11 @@ raiz=['background.js','canvas-shortcuts.js','content.js','core-backup.js','core-
 z=zipfile.ZipFile(io.BytesIO(g('archive','--format=zip','HEAD','Core','Modulos',*raiz)))
 os.makedirs(OUT);z.extractall(OUT)
 mf=os.path.join(OUT,'manifest.json');m=json.load(open(mf,encoding='utf8'))
-m['name']='Gartic Local Tools v4.7.0 Capas composición exp4 (experimental)';m['version_name']='4.7.0 Capas composición exp4'
+m['name']=f'Gartic Local Tools v4.7.0 Capas composición {EXP} (experimental)';m['version_name']=f'4.7.0 Capas composición {EXP}'
 open(mf,'w',encoding='utf8',newline='').write(json.dumps(m,ensure_ascii=False,indent=2)+'\n')
-leeme='''# GLT 4.7.0 · Capas · composición exp4 (EXPERIMENTAL, solo local)
+leeme='''# GLT 4.7.0 · Capas · composición %s (EXPERIMENTAL, solo local)
 
-Rama `exp/glt-capas-multicapa-integracion`, commit `%s`. Sustituye a exp3. No es una versión para publicar ni sustituye a la estable.
+Rama `exp/glt-capas-multicapa-integracion`, commit `%s`. Sustituye a la versión anterior. No es una versión para publicar ni sustituye a la estable.
 
 ## Qué trae
 El plan de publicación de la composición (borrador entre capas) se calcula en un **documento oculto de la extensión** (`chrome.offscreen`), no en la página. Funciona con Brave Shields activo sin cambiar ningún ajuste de privacidad. Permiso nuevo: `offscreen`.
@@ -26,7 +26,8 @@ El plan de publicación de la composición (borrador entre capas) se calcula en 
 ## Usar
 1. En Core: «▤ CAPAS (EXPERIMENTAL)» → «Activar capas» y «Repintado multicapa (experimental)». **Los dos vienen desactivados.**
 2. Dibuja por capas. Si un borrador de una capa superior toca lo de debajo, el panel muestra «Composición: N operaciones · ≈T s» cuando el plan está listo, o el motivo exacto si no se puede publicar.
-3. El envío sale solo cuando el reloj del turno lo exige (partida individual con velocidad conocida) o con «Enviar ahora». «Listo» nunca lo pulsa GLT.
+3. Con «Enviar las capas a Gartic automáticamente» activado, el envío sale solo cuando el reloj del turno lo exige (partida individual con velocidad conocida). **Desactivado, nada sale sin «Enviar ahora»** (tampoco la capa en vivo ni la continuación de un envío parcial). «Enviar ahora» solo aparece con el plan listo. «Listo» nunca lo pulsa GLT.
+3b. OBRA MAESTRA (turno sin límite): si el reloj de Gartic está detenido y estás solo en la sala, el panel dice «Turno sin límite» y la composición se publica con «Enviar ahora», sin contador. Si el reloj arranca (decisión del anfitrión), pasa a desconocido y se bloquea; si ya estaba enviando, el envío sigue y el turno acaba ≈37 s después.
 4. «Más» → «Exportar diagnóstico de composición» guarda el plan, la sonda del ráster y el estado de cada operación.
 
 ## Se bloquea, con su motivo
@@ -34,7 +35,7 @@ Más de 400 operaciones o de 24 borradores; opacidad de capa; formas, lazo y rel
 
 ## Estado
 Validado **solo en local** (Gartic simulado): Chrome, Brave con y sin Shields. **Sin probar en Gartic real.** Informe: `docs/architecture/CAPAS_SERVICIO_OCULTO.md` y `CAPAS_ILUSTRACION_PRUEBA.md` en la rama.
-'''%commit[:7]
+'''%(EXP,commit[:7])
 open(os.path.join(OUT,'LEEME_CAPAS_COMPOSICION.md'),'w',encoding='utf8',newline='').write(leeme)
 arch={}
 for d,_,fs in os.walk(OUT):
