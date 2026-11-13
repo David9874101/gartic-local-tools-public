@@ -55,6 +55,9 @@ function decidirComposicion(base,{doc,libro,reloj,turnoMs,forzar,automatico,modo
  if(composicion.estado!=='lista')return {...base,estado:'pausado',motivo:'Composición no publicable: '+(composicion.motivo||'motivo desconocido')+'. No se envía nada.',accion:null,composicion:{estado:'bloqueada',snapshot:snap.huella,motivos:[composicion.motivo]}};
  const dur=composicion.duracionMs,info={estado:'lista',snapshot:snap.huella,operaciones:composicion.operaciones,duracionMs:dur,fidelidad:composicion.fidelidad??null};
  const b={...base,duracionMs:dur,composicion:info};
+ // Turno sin límite confirmado: no hay plazo que obligue a enviar (tampoco con el automático); solo «Enviar ahora».
+ if(reloj?.clase==='I'){if(forzar)return {...b,estado:'preparando',motivo:'Envío de la composición solicitado (turno sin límite)',accion:{tipo:'enviar-composicion',snapshot:snap.huella},envioEnMs:0,ilimitado:true};
+  return {...b,estado:'local',motivo:`Turno sin límite (reloj detenido por Gartic): composición lista (${composicion.operaciones} operaciones, ≈${Math.ceil(dur/1000)} s). Se envía solo con «Enviar ahora».`,accion:null,ilimitado:true};}
  if(!automatico&&!forzar)return {...b,estado:'local',motivo:'Envío automático desactivado (composición lista)',accion:null};
  if(!reloj||reloj.clase==='C'||!Number.isFinite(reloj.ms))return {...b,estado:'pausado',motivo:'Tiempo del turno desconocido'+(reloj?.motivo?` (${reloj.motivo})`:'')+': la composición se envía entera de una vez y necesita el reloj del turno (partida individual con velocidad conocida).',accion:null,sinReloj:true};
  const t=cabeComposicion(dur,reloj,turnoMs);
@@ -66,7 +69,8 @@ function decidirContinuacion(base,{libro,reloj,turnoMs,comp,automatico=true,forz
  if(!faltan)return {...base,estado:'pausado',motivo:`Envío parcial de la composición (${r.estados.escrita||0}/${r.total} escritas): comprueba con la lista del servidor antes de seguir`,accion:null,composicion:info};
  // Continuar también es enviar: sin el automático, solo por una acción explícita («Comprobar y reanudar» o «Enviar ahora»).
  if(!automatico&&!forzar)return {...base,estado:'pausado',motivo:`Envío parcial de la composición: faltan ${faltan} de ${r.total}. Envío automático desactivado: no se continúa sin una acción tuya.`,accion:null,composicion:info};
- const dur=duracionComposicion(faltan);if(!reloj||reloj.clase==='C'||!Number.isFinite(reloj.ms))return {...base,estado:'pausado',motivo:'Envío parcial de la composición: tiempo del turno desconocido, no se continúa',accion:null,composicion:info,sinReloj:true};
+ const dur=duracionComposicion(faltan);if(reloj?.clase==='I')return {...base,estado:'preparando',motivo:`Continuando la composición (turno sin límite): faltan ${faltan} de ${r.total}`,accion:{tipo:'continuar-composicion'},composicion:info,duracionMs:dur};
+ if(!reloj||reloj.clase==='C'||!Number.isFinite(reloj.ms))return {...base,estado:'pausado',motivo:'Envío parcial de la composición: tiempo del turno desconocido, no se continúa',accion:null,composicion:info,sinReloj:true};
  const t=cabeComposicion(dur,reloj,turnoMs);if(reloj.ms<t.minimo)return {...base,estado:'pausado',motivo:`Envío parcial de la composición: lo que falta (${faltan} operaciones) ya no cabe en el turno. Lo enviado se queda en Gartic.`,accion:null,composicion:info,noCabe:true};
  return {...base,estado:'preparando',motivo:`Continuando la composición: faltan ${faltan} de ${r.total}`,accion:{tipo:'continuar-composicion'},composicion:info,duracionMs:dur};}
 export function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloqueo=null,forzar=false,modo='estandar',automatico=true,usarComposicion=false,composicion=null}){
@@ -99,6 +103,7 @@ export function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloq
  // La capa en vivo también obedece al ajuste: sin el automático, lo nuevo espera a «Enviar ahora».
  if(!automatico)return {...base,estado:'local',motivo:enVivo?`Envío automático desactivado: lo nuevo de «${L.nombre}» (capa en vivo) espera a «Enviar ahora»`:'Envío automático desactivado',accion:null};
  if(enVivo)return {...base,estado:'preparando',motivo:'Capa en vivo: lo nuevo se envía al momento',accion:{tipo:'enviar',capa:L.id,motivo:'en-vivo'},plan};
+ if(reloj?.clase==='I')return {...base,estado:'local',motivo:'Turno sin límite (reloj detenido por Gartic): nada obliga a enviar; usa «Enviar ahora» cuando termines',accion:null,ilimitado:true};
  if(!reloj||reloj.clase==='C'||!Number.isFinite(reloj.ms))return {...base,estado:'pausado',motivo:'Tiempo del turno desconocido'+(reloj?.motivo?` (${reloj.motivo})`:'')+': el envío automático necesita el reloj del turno. Puedes usar «Enviar ahora».',accion:null,sinReloj:true};
  const margen=Math.max(5000,.1*(turnoMs||0)),necesario=base.duracionMs*1.5+3000+margen,envioEnMs=reloj.ms-necesario;
  if(envioEnMs<=0)return {...base,estado:'preparando',motivo:'Hay que empezar a enviar para que quepa en el turno',accion:{tipo:'enviar',capa:L.id,motivo:'tiempo'},plan,envioEnMs:0,necesarioMs:necesario};

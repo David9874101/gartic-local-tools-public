@@ -179,8 +179,11 @@
   const pantalla=()=>window.GLTProtocolContract?.gameRoute?.(location.pathname)?.screen??null;
   const instantanea=()=>{const st=P()?.status?.()||{};return {...st,pantalla:pantalla(),oculta:document.hidden,spacingMs:st.scheduler?.spacingMs,mergeCreate:st.scheduler?.mergeCreate};};
   // Reloj (E5) con el inicio del turno que anota el emisor; solo estimación fiable en una partida individual confirmada en el vestíbulo.
+  // Reloj de Gartic en la pantalla de dibujo: «bloqueado» = detenido (el turno no termina por tiempo hasta que arranque). Solo lectura.
+  const relojGartic=()=>{if(pantalla()!=='draw')return null;const t=[...document.querySelectorAll('.time')].find(e=>!e.closest('#glt-root,#glt-capa-ventanas,#glt-capas')&&e.getClientRects().length);return t?t.classList.contains('lock'):null;};
   function relojTurno(){const st=P()?.status?.()||{},r=st.reloj||{};const a={speed:r.speed,pantalla:'dibujo',turnNum:st.turn,turnMax:null,inicioMs:r.turno===st.turn?r.inicio:null,origen:r.turno===st.turn?r.origen:null,ahoraMs:performance.now(),multijugador:participantesSala!==1};
-   return {reloj:N.restante(a),turnoMs:N.duracionTurno(a)};}
+   const t=N.estadoTemporal({reloj:N.restante(a),speed:Number.isInteger(r.speed)?r.speed:null,bloqueado:relojGartic(),multijugador:a.multijugador});
+   return {reloj:t.reloj,turnoMs:t.estado==='LIMITADO_CONFIRMADO'?N.duracionTurno(a):null,temporal:t.estado};}
   const abs=v=>{const p=[[v[3],v[4]]];for(let i=5;i+1<v.length;i+=2){const q=p.at(-1);p.push([q[0]+v[i],q[1]+v[i+1]]);}return p;};
   // Las mismas órdenes que produce el pintor, marcadas capas:true (no entran en la resincronización: R1-a) con la referencia del libro.
   function ordenes(o,ref){const v=o.v;if(v[0]===1||v[0]===2){const p=abs(v),[color,size,a]=v[0]===1?v[2]:['#000000',v[2],10];
@@ -226,7 +229,7 @@
   // Diagnóstico exportable (sin datos de cuenta ni de sala): instantánea, validación, plan y estado de cada operación en el libro.
   function diagnosticoComposicion(){const c=libro?.composiciones?.at(-1);return {schema:'glt-capas-composicion-diagnostico-v1',fecha:new Date().toISOString(),turno:doc?.turno??null,ajuste:!!ajustes.repintado,
    entorno:entorno(),politica:sync?{estado:sync.estado,motivo:sync.motivo,composicion:sync.composicion??null}:null,
-   calculando:calculando?{snapshot:calculando.snapshot,solicitud:calculando.solicitud}:null,envioAutomatico:!!ajustes.envio,ordenExplicita:forzar?{t:forzar.t,snapshot:forzar.snapshot}:null,inicios,bloqueo:bloqueo||rechazo?.motivo||null,enCurso:envio?{total:envio.total,escritas:envio.escritas,parada:envio.parada}:null,
+   calculando:calculando?{snapshot:calculando.snapshot,solicitud:calculando.solicitud}:null,envioAutomatico:!!ajustes.envio,temporal,reloj:relojVisto,relojGartic:relojGartic(),ordenExplicita:forzar?{t:forzar.t,snapshot:forzar.snapshot}:null,inicios,bloqueo:bloqueo||rechazo?.motivo||null,enCurso:envio?{total:envio.total,escritas:envio.escritas,parada:envio.parada}:null,
    album:'sin verificar: GLT no lee el álbum; «escrita» = salió por el socket, «verificada» = consta en la lista del servidor (no en los píxeles)',calculo:comp?{...comp,items:undefined,planCalculado:undefined,plan:comp.planCalculado??comp.items??null,planAceptado:!!comp.items}:null,
    libro:c?{...libro.resumenComposicion(c.id),operaciones:c.locales.map((l,k)=>{const o=libro.ops.get(l);return {indice:k,estado:o?.estado??'liberada',idGartic:o?.idGartic??null,ref:o?.ref??null,v:c.items[k]};})}:null,anomalias:libro?.anomalias??[]};}
   function exportarDiagnostico(){const u=URL.createObjectURL(new Blob([JSON.stringify(diagnosticoComposicion(),null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-composicion-turno${doc?.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
@@ -274,12 +277,13 @@
    const r=N.reanudable(doc,libro,{conLista});if(!r.ok){bloqueo='No se reanuda: '+r.motivo;return false;}
    // Solo se guarda si algo cambió (un guardado de más reescribiría el contador de referencias con el valor en memoria).
    const cambio=r.liberadas.length>0||conLista;if(cambio)salSeq++;if(conLista){for(const p of libro.planes)if(p.motivo==='socket'||p.motivo==='restaurado tras recarga')p.motivo+=' (conciliado)';}bloqueo=null;if(cambio)guardar();return true;}
-  function tick(){if(sig.aborted||!doc||!libro||normal)return;const {reloj,turnoMs}=relojTurno();
+  let temporal='DESCONOCIDO',relojVisto=null;
+  function tick(){if(sig.aborted||!doc||!libro||normal)return;const rt=relojTurno(),{reloj,turnoMs}=rt;temporal=rt.temporal;relojVisto=reloj;
    if(rechazo&&Date.now()-rechazo.t>2000)rechazo=null;const fz=forzado();
    sync=N.estadoEnvio({doc,libro,reloj,turnoMs,enCurso:envio?{capa:envio.capa,total:envio.total,escritas:envio.escritas,composicion:envio.composicion}:null,bloqueo:bloqueo||rechazo?.motivo||null,forzar:fz,automatico:!!ajustes.envio,usarComposicion:!!ajustes.repintado,composicion:comp});
-   const a=sync.accion;
-   // Origen de cada inicio de envío (diagnóstico): orden explícita o decisión automática, con el ajuste.
-   const origen={manual:fz,motivo:a?.motivo||a?.tipo||null,ajusteEnvio:!!ajustes.envio};
+   sync.temporal=temporal;const a=sync.accion;
+   // Origen de cada inicio de envío (diagnóstico): orden explícita o decisión automática, con el ajuste y el estado temporal.
+   const origen={manual:fz,motivo:a?.motivo||a?.tipo||null,ajusteEnvio:!!ajustes.envio,temporal};
    if(a&&!envio){if(a.tipo==='calcular-composicion'){const urgente=Number.isFinite(reloj?.ms)&&reloj.ms<((comp?.duracionMs??45000)*1.5+45000);calcularComposicion(urgente);}
     else if(a.tipo==='enviar-composicion'){const snap=N.instantanea(doc);if(comp?.estado==='lista'&&comp.snapshot===snap.huella&&a.snapshot===snap.huella)enviarPlan(N.planComposicion(snap,comp.items,{sal:'s'+salSeq}),origen);}
     else if(a.tipo==='continuar-composicion'){let plan=null;try{plan=N.continuacionComposicion(libro,{sal:'s'+salSeq});}catch(e){bloqueo='No se continúa la composición: '+e.message;}if(plan)enviarPlan(plan,origen);}

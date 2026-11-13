@@ -19,3 +19,19 @@ export function restante({speed,pantalla,turnNum,turnMax,relojIniciado=true,inic
  const ms=Math.max(0,d-(ahoraMs-inicioMs)-(origen==='ruta'?1000:0));
  if(multijugador)return {clase:'C',ms,cota:true,motivo:'multijugador: el turno puede terminar antes (cota superior)'};
  return {clase:origen==='servidor'?'A':'B',ms,cota:false,motivo:origen==='servidor'?'tiempo transcurrido enviado por el servidor':'estimado desde el inicio observado del turno'};}
+// Estado temporal del turno (2026-11-13), tres valores y nada intermedio:
+//  · LIMITADO_CONFIRMADO: cuenta atrás conocida (clase A/B de restante()) con una velocidad que no es de reloj detenido.
+//  · ILIMITADO_CONFIRMADO: el propio cliente de Gartic muestra su reloj DETENIDO en este turno (bloqueado=true: el reloj de la pantalla
+//    de dibujo está «bloqueado»), en solitario, y la velocidad conocida, si la hay, es de reloj detenido. Según el bundle de referencia,
+//    el reloj solo se detiene con las velocidades 4, 6 y 7 (OBRA MAESTRA impone 7, «decisión del anfitrión») y arranca al llegar el
+//    evento 25; entonces quedan r/4 (37,5 s en dibujo). Mientras siga detenido, el turno no termina por tiempo.
+//  · DESCONOCIDO: todo lo demás (multijugador, velocidad o inicio desconocidos, reloj detenido que ya arrancó, señales contradictorias).
+// bloqueado: true (reloj detenido visible), false (reloj visible en marcha) o null (no se ve el reloj). No sustituye a restante().
+export const RELOJ_DETENIDO=Object.freeze([4,6,7]);
+export function estadoTemporal({reloj=null,speed=null,bloqueado=null,multijugador=false}={}){
+ const detenida=Number.isInteger(speed)&&RELOJ_DETENIDO.includes(speed),des=motivo=>({estado:'DESCONOCIDO',reloj:{clase:'C',ms:reloj?.ms??null,cota:!!reloj?.cota,motivo}});
+ if(multijugador)return des('multijugador: el turno puede terminar antes');
+ if(bloqueado===true)return Number.isInteger(speed)&&!detenida?des(`señales contradictorias: reloj detenido con la velocidad ${speed}`):{estado:'ILIMITADO_CONFIRMADO',reloj:{clase:'I',ms:null,cota:false,motivo:'reloj del turno detenido por Gartic (sin límite mientras no se arranque)'}};
+ if(detenida)return des(bloqueado===false?'el reloj detenido ya arrancó en un momento no observado':'velocidad de reloj detenido sin ver el reloj del turno');
+ if(reloj&&(reloj.clase==='A'||reloj.clase==='B')&&Number.isFinite(reloj.ms))return {estado:'LIMITADO_CONFIRMADO',reloj};
+ return des(reloj?.motivo||'tiempo del turno desconocido');}
