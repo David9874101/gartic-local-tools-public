@@ -14,7 +14,8 @@ for (const f of ['protocol-adapter.js', 'capas/capas-nucleo.js', 'microlab/micro
 const W = context.window, P = W.GLTStrokeProtocol, M = W.GLTMicrolabNucleo;
 const src = fs.readFileSync(path.join(L, 'microlab/microlab.js'), 'utf8');
 const trozo = k => { const m = new RegExp('\\b' + k + ':(\\(?[a-z,]*\\)?=>[^\\n]*?),\\n').exec(src); assert.ok(m, k + ' en microlab.js'); return m[1]; };
-const enviar = vm.runInContext('((P,refs)=>{let usado=false;return ' + trozo('enviar') + '})', context)(() => P, new Set()), cancelar = vm.runInContext('(P=>' + trozo('cancelar') + ')', context)(() => P);
+const ordenesSrc = /\n const (ordenesDe=\(v,ref\)=>[^\n]*);\n/.exec(src); assert.ok(ordenesSrc, 'ordenesDe en microlab.js');
+const enviar = vm.runInContext('((P,refs)=>{let usado=false;const ' + ordenesSrc[1] + ';return ' + trozo('enviar') + '})', context)(() => P, new Set()), cancelar = vm.runInContext('(P=>' + trozo('cancelar') + ')', context)(() => P);
 let ok = 0; const t = async (n, f) => { await f(); ok++; console.log('PASS ' + n); };
 (async () => {
   const ws = new W.WebSocket('wss://server01.garticphone.com/socket.io/?EIO=3&transport=websocket');
@@ -40,5 +41,17 @@ let ok = 0; const t = async (n, f) => { await f(); ok++; console.log('PASS ' + n
   await t('capas:true: no entran en la resincronización automática', () => { W.GLTProtocolChannel.query(); assert.strictEqual(P.status().resync.intended, 0); });
   await t('después del envío el turno ya no está vacío (8 operaciones en el registro)', () => { const g = M.guardas({ ...hechos(), usado: false }); assert.strictEqual(g.bloqueo, 'vacio'); assert.strictEqual(P.turnLog().items.length, 8); });
   await t('una referencia ya usada se rechaza en el emisor (no hay segundo envío con las mismas)', () => { const n = ws.sent.length; enviar(M.vector(M.PLAN[0]), 9000000); return new Promise(x => setTimeout(x, 300)).then(() => assert.strictEqual(ws.sent.length, n)); });
-  console.log(`OK microlab-emisor-regression ${ok}/7`);
+  // Plan externo (2026-11-12): un pincel sale como UN d:1 completo (inicio + puntos + fin unidos por el emisor), con capas:true.
+  await t('pincel del plan externo: una sola trama d:1 con todos los puntos, sin d:3 ni READY', async () => {
+    const antes = ws.sent.length, v = [1, 0, ['#123456', 8, 7], 100, 100, 5, 0, 5, 5, -3, 2], ref = 9100001; let escritas = 0;
+    const off = W.GLTProtocolChannel.on('dispatch', d => { if ((d.actionId ?? d.sourceStrokeId) === ref && d.stage === 'written') escritas++; });
+    assert.strictEqual(enviar(v, ref), true); await new Promise(r => setTimeout(r, 600)); off();
+    const tr = ws.sent.slice(antes).map(x => { try { return JSON.parse(String(x).slice(2)); } catch { return null; } }).filter(a => a && a[1] === 7);
+    assert.strictEqual(tr.length, 1, JSON.stringify(tr)); assert.strictEqual(tr[0][2].d, 1); assert.strictEqual(JSON.stringify([tr[0][2].v[0], ...tr[0][2].v.slice(2)]), JSON.stringify([v[0], ...v.slice(2)])); assert.strictEqual(escritas, 1);
+    assert.ok(!ws.sent.some(x => /^42\[2,15,/.test(String(x)))); });
+  await t('plan externo: validación completa (rechaza borradores, decimales, fuera del lienzo y desplazamientos nulos)', () => {
+    const ok = M.planExterno('p', [[1, 0, ['#000000', 3, 10], 10, 10, 5, 5], [6, 0, ['#FFFFFF', 1, 10], 0, 0, 1, 1]]); assert.strictEqual(ok.ok, true); assert.strictEqual(ok.plan.id, 'externo'); assert.strictEqual(ok.plan.ops.length, 2);
+    for (const mal of [[[2, 0, 8, 10, 10, 5, 5]], [[1, 0, ['#000000', 3, 10], 10.5, 10, 5, 5]], [[1, 0, ['#000000', 3, 10], 10, 10, 5000, 5]], [[1, 0, ['#000000', 3, 10], 10, 10, 0, 0]], [[6, 0, ['#ffffff', 1, 10], 0, 0, 1, 1]], [[6, 0, ['#FFFFFF', 1, 11], 0, 0, 1, 1]], [[6, 5, ['#FFFFFF', 1, 10], 0, 0, 1, 1]], [[8, 0, ['#FFFFFF', 1, 10], 0, 0, 1, 1]], []])
+      assert.strictEqual(M.planExterno('p', mal).ok, false, JSON.stringify(mal)); });
+  console.log(`OK microlab-emisor-regression ${ok}/9`);
 })().catch(e => { console.error('FAIL', e.message); process.exit(1); });

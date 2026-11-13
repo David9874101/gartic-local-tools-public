@@ -36,6 +36,19 @@
  const plan=(id,nombre,ops)=>{const presupuestoMs=Math.max(12000,ops.length*350);return Object.freeze({id,nombre,ops:congelar(ops),presupuestoMs,minimoMs:Math.max(20000,presupuestoMs+10000)});};
  const PLANES=Object.freeze({micro8:plan('micro8','8 microparches opacos',PLAN),escala128:plan('escala128','Escalabilidad: 128 rectángulos opacos',ESCALA),alfa20:plan('alfa20','Transparencia: 20 rectángulos con alfa',ALFA)});
  const planDe=id=>PLANES[id]||PLANES.micro8;
+ // Plan externo (2026-11-12): un plan de repintado ya calculado (operaciones originales de pincel + rectángulos), en vectores de
+ // protocolo [1|6,0,[color,grosor,alfa],…]. Se valida entero antes de aceptarlo; cualquier operación inválida lo rechaza completo.
+ const vectorDe=p=>Array.isArray(p[2])?p:vector(p);
+ const MAX_EXTERNO=Object.freeze({ops:400,numeros:80000});
+ function planExterno(nombre,vs){const mal=m=>({ok:false,motivo:m});if(!Array.isArray(vs)||!vs.length)return mal('Plan vacío');if(vs.length>MAX_EXTERNO.ops)return mal('Más de '+MAX_EXTERNO.ops+' operaciones');let numeros=0;
+  const ent=n=>Number.isInteger(n),dentro=(x,y)=>ent(x)&&ent(y)&&x>=0&&y>=0&&x<=LIMITES.espacio.w&&y<=LIMITES.espacio.h;
+  for(let i=0;i<vs.length;i++){const v=vs[i],c=v?.[2],e='Operación '+(i+1)+': ';if(!Array.isArray(v)||![1,6].includes(v[0])||v[1]!==0||!Array.isArray(c)||c.length!==3)return mal(e+'forma no admitida (solo pincel 1 y rectángulo 6)');
+   if(!/^#[0-9A-F]{6}$/.test(c[0])||!ent(c[1])||c[1]<1||c[1]>200||!ent(c[2])||c[2]<1||c[2]>10)return mal(e+'color, grosor u opacidad no válidos');numeros+=v.length;
+   if(v[0]===6){if(v.length!==7||c[1]!==1||!dentro(v[3],v[4])||!dentro(v[5],v[6])||v[5]<=v[3]||v[6]<=v[4])return mal(e+'rectángulo no válido');continue;}
+   if(v.length<5||v.length%2!==1||!dentro(v[3],v[4]))return mal(e+'pincel no válido');let x=v[3],y=v[4];
+   for(let k=5;k<v.length;k+=2){if(!ent(v[k])||!ent(v[k+1])||(!v[k]&&!v[k+1]))return mal(e+'desplazamiento no entero o nulo');x+=v[k];y+=v[k+1];if(!dentro(x,y))return mal(e+'punto fuera del lienzo');}}
+  if(numeros>MAX_EXTERNO.numeros)return mal('Plan demasiado grande');
+  return {ok:true,plan:plan('externo',String(nombre||'Plan externo').slice(0,60)+' ('+vs.length+' operaciones)',JSON.parse(JSON.stringify(vs)))};}
 
  // Reloj. hechos: {reloj (status().reloj del emisor), turn, ronda (roundsEnded), ahora (performance.now), duracion (ms o null)}.
  // Distingue inicio monotónico, duración configurada, transcurrido y restante; ningún caso desconocido se trata como ilimitado.
@@ -88,10 +101,10 @@
  // Transmisión: las 8 formas, una a una, por el emisor existente; cada una espera su escritura antes de la siguiente. Se detiene ante
  // cualquier cambio de los hechos iniciales, al agotar 12 s o si el turno queda con menos de 5 s. Nunca reintenta ni pulsa Listo.
  // dep: {hechos(conPixeles), enviar(v,ref)→bool, cancelar(ref), suscribir(fn)→off, referencia()→int, ahora(), esperar(ms), signal}
- async function transmitir(dep){const PL=planDe(dep.plan),h0=dep.hechos(true),pre=guardas(h0),ops=[];const res=x=>({...x,preflight:pre,ops,msTotal:ops.length?Math.round(dep.ahora()-t0):0});
+ async function transmitir(dep){const PL=dep.planObj||planDe(dep.plan),h0=dep.hechos(true),pre=guardas(h0),ops=[];const res=x=>({...x,preflight:pre,ops,msTotal:ops.length?Math.round(dep.ahora()-t0):0});
   let t0=dep.ahora();if(!pre.ok)return res({ok:false,estado:'bloqueado',motivo:pre.motivo});
   let actual=null,parada=null;
-  const off=dep.suscribir(d=>{const o=actual;if(!o||d.actionId!==o.ref)return;o.etapas.push({etapa:d.stage,id:d.packetId??null,ms:Math.round(dep.ahora()-t0)});
+  const off=dep.suscribir(d=>{const o=actual;if(!o||(d.actionId??d.sourceStrokeId)!==o.ref)return;o.etapas.push({etapa:d.stage,id:d.packetId??null,ms:Math.round(dep.ahora()-t0)});
    if(d.stage==='scheduled')o.id=d.packetId??o.id;else if(d.stage==='written'){if(o.estado==='escrita')parada='Escritura duplicada';o.estado='escrita';o.id=d.packetId??o.id;}
    else if(d.stage==='cancelled'||d.stage==='error'){o.estado=d.stage==='error'?'error':'cancelada';parada='El emisor '+(d.stage==='error'?'falló':'canceló')+' una operación';}});
   const vigilar=()=>{if(dep.signal?.aborted)return 'Lienzo o el laboratorio se desactivaron';if(dep.ahora()-t0>=PL.presupuestoMs)return 'Presupuesto de '+Math.round(PL.presupuestoMs/1000)+' s agotado';
@@ -101,7 +114,7 @@
    if(h.resync==='resending')return 'Resincronización del emisor';
    const r=reloj({...h.relojHechos},LIMITES.margenFinMs);if(!r.ok)return 'Tiempo: '+r.motivo;return null;};
   try{for(const p of PL.ops){parada ||= vigilar();if(parada)break;
-    const o={orden:ops.length+1,ref:dep.referencia(),v:vector(p),estado:'pendiente',id:null,etapas:[]};ops.push(o);actual=o;
+    const o={orden:ops.length+1,ref:dep.referencia(),v:vectorDe(p),estado:'pendiente',id:null,etapas:[]};ops.push(o);actual=o;
     if(dep.enviar(o.v,o.ref)!==true){o.estado='rechazada';parada='El emisor no admitió la operación';break;}
     while(o.estado==='pendiente'&&!parada){parada=vigilar();if(!parada)await dep.esperar(LIMITES.esperaMs);}
     if(parada)break;actual=null;}
@@ -110,5 +123,5 @@
   const n=PL.ops.length,ok=!parada&&ops.length===n&&ops.every(o=>o.estado==='escrita');
   return res({ok,plan:PL.id,estado:ok?'enviado':'interrumpido',motivo:parada||n+'/'+n+' escritas en el socket; la aceptación se comprueba en el álbum'});}
 
- window.GLTMicrolabNucleo=Object.freeze({PLAN,PLANES,planDe,LIMITES,PREVIA,vector,reloj,guardas,listoParaConfirmar,transmitir});
+ window.GLTMicrolabNucleo=Object.freeze({PLAN,PLANES,planDe,planExterno,vectorDe,LIMITES,PREVIA,vector,reloj,guardas,listoParaConfirmar,transmitir});
 })();
