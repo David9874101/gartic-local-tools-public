@@ -193,3 +193,42 @@ Herramientas (laboratorio, página local sin red): `laboratorio/multicapa/diagno
 4. Aparte, y solo como propuesta: evaluar que la vista local de GLT use el mismo ráster que el álbum.
 
 El plan de 353 **no es exacto** (191 px medidos). El de 321 no se declara exacto hasta verlo en el álbum.
+
+## 10. Plan de 321 en Gartic real (2026-11-13, autorizado: 1 partida, 1 envío)
+
+Evidencia: `research-tools/results/fidelity/real/multicapa-plan321-20261112-234455/`. Commit probado: `777c529`. Sala privada propia, 1/14 verificado por captura antes de START, NORMAL, SLOW, SOLO DRAWING. Chrome 157 del laboratorio en el monitor 2.
+
+**HECHOS OBSERVADOS**
+
+| | Resultado |
+|---|---|
+| A. Plan preparado | El archivo guardado `planes/speedpaintFail-raster-album-321.json`, cargado **sin recalcular** (SHA-256 `00926161…`, idéntico byte a byte en el navegador). 321 operaciones: 126 pinceles y 195 rectángulos |
+| Guardas antes del envío | 10/10 en verde (origen, sesión, turno, socket, modo, vacío, cola, espacio, visible, tiempo); la declaración, marcada a mano en el panel. Restaban 297,4 s, frente a 122 s exigidos |
+| B. Operaciones escritas (CDP) | 321 × `d:1`, iguales al plan y en orden; ids 167643–167963 consecutivos e iguales a los registrados por GLT; 0 borradores, 0 deshacer, 0 READY (15), 1 socket, 1 inicio de partida |
+| Tiempo | **45,1 s**; 140,9 ms por operación (intervalo 135–156 ms, mediana 139); turno de 299 997 ms; quedaban 248 s al acabar |
+| C. Recibidas por Gartic | El turno acabó por tiempo, sin Listo. El evento 9 del álbum trae una lista de 321 operaciones |
+| D. Reconstruidas en el álbum | **Iguales byte a byte** al plan; 0 faltan, 0 sobran |
+
+Ráster nativo del álbum (1516×848, compuesto sobre blanco), RGBA exacto (`analisis-regiones.json`):
+
+| Región | Píxeles | Álbum frente a la predicción | Álbum frente al objetivo por capas |
+|---|---:|---|---|
+| Todo el lienzo | 1 285 568 | **0 distintos**, máx. 0 en R, G, B y A | 253 distintos, máx. 1 (R, G, B; A 0) |
+| Zona de cambios de los borradores | 1101 | **0** | **0** |
+| Fuera de la zona | 1 284 467 | **0** | 253, máx. 1 (redondeo de la composición por capas, igual que publicar sin borradores) |
+| Bajo rectángulos | 404 | **0** | **0** |
+| Zona sin rectángulo (depende del pincel) | 747 | **0** | **0** |
+
+- Las cuatro predicciones calculadas en el navegador del laboratorio son idénticas byte a byte a las del ensayo local sin ventana.
+- Controles del análisis (local): si el «álbum» es la propia predicción, 0 px; con el álbum real del plan de 353 detecta 178 px (máx. 57).
+
+**VEREDICTO**
+- **PASS PROTOCOLO** y **PASS FIDELIDAD** en esta máquina: el álbum coincide con la predicción en todo el lienzo (0 px) y con el objetivo en toda la zona de los borradores (0 px). Los 253 px a 1 nivel están fuera de la zona y son la desviación ya aceptada de toda publicación por capas.
+
+**LÍMITES**
+- Un solo equipo que mira el álbum (Chrome 157, D3D11, NVIDIA). Las 747 posiciones dependen del pincel de quien mire: en otra GPU, controlador o navegador no está medido.
+- Un solo proyecto (`speedpaintFail`). Planes de más de 400 operaciones, turnos más cortos y otros modos, sin probar.
+
+**CAMBIOS PROPUESTOS (sin autorizar)**
+1. Integrar el planificador en Capas con el ráster por defecto, detrás del bloqueo actual: reserva de tiempo con la regla vigente, seguimiento del libro y reanudación. El pintor estable y el publicador normal no se tocan.
+2. Mantener la variante sin predictores (540) como opción para no depender del equipo que mira, y medir el ráster en un segundo equipo antes de elegir una por defecto.
