@@ -261,7 +261,12 @@
   // «Detener envío»: idempotente (doble clic = una parada). No retira de Gartic lo ya escrito: eso no se puede deshacer.
   const detenerEnvio=()=>{if(!envio||envio.parada||envio.detener)return;envio.detener=true;forzar=null;parar(PARADA_USUARIO);say('Envío detenido: lo ya escrito sigue en Gartic (no se puede retirar); para continuar, «Comprobar y reanudar» con la lista del servidor',5000);pintarPanel();};
   // Parar: no alimentar más y retirar de la cola lo que siga sin escribir (orden existente). Lo escrito no se toca ni se reenvía.
-  function parar(m){if(!envio||envio.parada)return;envio.parada=m;for(const o of envio.plan.ops){if(envio.libro.estadoDe(o.local)!=='encolada')continue;const ref=envio.libro.ops.get(o.local).ref;P()?.cancelPending?.(o.v[0]>=3?{actionId:ref}:{sourceStrokeId:ref});}}
+  // En una parada VOLUNTARIA (detener o pestaña oculta) la operación que ya empezó a escribirse (su d:1 salió y quedan sus d:3) se deja
+  // terminar: cancelarla dejaría en Gartic un trazo truncado (estado «parcial»; capas-detener-limites L2). Con el socket perdido o el turno
+  // cambiado no se puede completar nada y se cancela todo lo no escrito, como antes.
+  const VOLUNTARIAS=new Set([PARADA_USUARIO,'pestaña oculta']);
+  function parar(m){if(!envio||envio.parada)return;envio.parada=m;for(const o of envio.plan.ops){if(envio.libro.estadoDe(o.local)!=='encolada')continue;const lo=envio.libro.ops.get(o.local),ref=lo.ref;
+   if(VOLUNTARIAS.has(m)&&lo.paquetes?.some(p=>p.stage==='written'))continue;P()?.cancelPending?.(o.v[0]>=3?{actionId:ref}:{sourceStrokeId:ref});}}
   async function enviarPlan(plan,origen){const d=N.decidir({plan,estado:instantanea(),reloj:null,libro,sinPresupuesto:true});
    // Preflight no superado: aviso transitorio (se vuelve a evaluar en 2 s); no envía nada ni toca el libro. Una orden explícita
    // rechazada se anula: no queda pendiente para dispararse más tarde.
