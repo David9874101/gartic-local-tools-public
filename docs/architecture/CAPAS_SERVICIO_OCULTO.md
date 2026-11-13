@@ -188,3 +188,30 @@ Estado final idéntico antes y después con la misma entrada: huella de la insta
 **Coste restante (medido):** pointerup ≈ 55–100 ms. Se reconstruye la capa entera desde su historial (`GLTTurnRender.draw` + `getImageData`/`putImageData` y `commitChange` del pintor), para que lo visto sea idéntico a lo reconstruido. Hacerlo incremental cambiaría píxeles de antialias (medido antes: ~1000 px), así que no se toca sin una validación aparte.
 
 **Reloj «00:02» frente a ILIMITADO_CONFIRMADO (HECHO, bundle):** con las velocidades 4/6/7 Gartic muestra en un `<p>` el tiempo **transcurrido** desde el inicio del turno en **horas:minutos** (`floor(ms/60000)`), actualizado cada 10 s y también con el reloj detenido. «00:02» = 2 minutos transcurridos, compatible con un reloj detenido; no es una cuenta atrás. Al llegar el evento 25 desaparece la clase `lock` en el mismo repintado y el siguiente pulso de Capas (≤400 ms) pasa a DESCONOCIDO. El diagnóstico (`relojGartic:true`) es de su propio instante y no demuestra nada sobre la captura.
+
+## 11. Seguridad del envío: «Detener envío» y paradas (fase A, 2026-11-13; `d183443`…`ff794fd`; instalable exp7)
+
+**Causas (HECHOS, reproducidas en Gartic simulado):**
+1. No había forma explícita de detener una publicación en curso.
+2. Una parada que no fuera de socket o de recarga se reanudaba **sin la lista** (`reanudarSiSeguro()` sin conciliar). Con el automático activado podía volver a enviar sola.
+3. La pestaña oculta no detenía el envío: Chrome limita los temporizadores a 1 s o más.
+4. **El libro no se guardaba durante el envío.** Tras recargar a mitad, el proyecto restaurado no sabía nada de lo escrito y un envío posterior lo duplicaría (`capas-detener` D7).
+5. Tras recargar, Lienzo podía volver a montarse y el borrador dejaba de ofrecerse, porque el proyecto vacío se anotaba como vivo. Esta es la causa del K1 intermitente desde `e265acc`.
+6. Revisión de Codex: detener justo tras el `d:1` de un trazo lo dejaba truncado (L2), y una ocultación breve no detenía el envío (L5).
+
+**Comportamiento ahora:**
+- «Detener envío» es idempotente. Deja de alimentar el emisor, retira lo encolado sin escribir y deja terminar la única operación ya empezada. Nunca reenvía nada.
+- Lo ya escrito sigue en Gartic: **detener no lo retira**.
+- Tras detener, ocultar la pestaña, perder el socket o recargar, solo se continúa con «Comprobar y reanudar» (conciliación con la lista del turno), también con el automático activado.
+- Los tres niveles se muestran por separado: **escritas en el socket**; **comprobadas con la lista del turno** (el modelo del emisor: la última lista del servidor más lo escrito; con el socket intacto, TCP entrega en orden); **álbum sin verificar**, que GLT no lee nunca.
+- El libro se guarda al abrir el plan y cada segundo como máximo (marca `enCurso`). Al importar un plan guardado a mitad, lo planificado queda «incierto»: nunca se reenvía sin conciliar.
+- Si el reloj detenido arranca durante el envío, se avisa y queda en el diagnóstico. El envío sigue, porque pararlo no evitaría el parcial.
+
+**Pruebas:**
+- `capas-detener` 10/10, nueva: doble clic, capa sin composición con el plazo encima y el automático activado, pestaña oculta de verdad, cambio de turno, recarga a mitad sin duplicados, arranque del reloj y 0 «listo».
+- Batería adversaria de Codex (`exp/glt-capas-detener-revision`, `735f606`): L1, L3, L4, L5, L8, L9 y L10 OK; L2 correcta en el producto (fallo de supuesto de la prueba); L6 y L7 descritos abajo.
+- `capas-envio-interrupciones` 8/8 en 4 de 4 ejecuciones.
+- Resto: composición 17/17, envío 21/21, ajuste 7/7, ilimitado 11/11, locales 22/22, validación 22/22, borrador entre turnos 5/5, servicio 34/34, núcleo 197/197, Node 45/45.
+- Lápiz: sin cambios frente a exp6 (mismo estado final; diferencias dentro del ruido).
+
+**Limitación (decisión pendiente):** tras recargar **a mitad** de un envío, ese envío no puede continuarse en el mismo turno. Lo escrito en el último segundo antes de recargar no tiene id en el libro y queda incierto. Ninguna prueba ha producido duplicados. Continuar exigiría conciliar por contenido con la lista del servidor (casos L6 y L7 de Codex).
