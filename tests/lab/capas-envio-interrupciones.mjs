@@ -41,7 +41,9 @@ try{
  await until(()=>I("new Promise(r=>chrome.storage.local.get('gltCapas:borrador',d=>{const l=d['gltCapas:borrador']?.libro;r(!!l&&l.ops.filter(o=>o.estado==='escrita').length===10);}))"),8000);
  await page.cdp.send('Page.reload',{});await sleep(2000);
  await page.main(`window.__draw('/es/draw?${rK}')`).catch(()=>{});await sleep(400);estado({screen:5,turnNum:rK,draw:enviadasK,configs:{speed:3},elapsedTime:74000});
- await until(()=>I("window.GLTNativeCanvas?.state==='ACTIVE'"),10000);await sleep(1500);const nK=tramas().length;
+ await until(()=>I("window.GLTNativeCanvas?.state==='ACTIVE'"),10000);const nK=tramas().length;
+ // Espera a que se ofrezca el borrador (antes: 1,5 s fijos; K1 fallaba de forma intermitente al pulsar antes de que apareciera).
+ await until(()=>I("[...document.querySelectorAll('#glt-capas button')].some(b=>/Restaurar borrador/.test(b.textContent))"),10000);
  await boton('Restaurar borrador');await sleep(150);await boton('Sustituir');await sleep(1500);s=await sync();
  check('K1 recarga con todo enviado: el proyecto se recupera (solo a petición), nada vuelve a salir y lo enviado sigue bloqueado',tramas().length===nK&&s?.escritas===10&&s?.pendientes===0,{estado:s?.estado,motivo:s?.motivo,escritas:s?.escritas,nuevas:tramas().length-nK});
  check('K2 en toda la batería: ningún «listo» (código 15)',listos().length===0,{listos:listos().length});
