@@ -360,7 +360,12 @@ const COMPOSICION=Object.freeze({maxOps:400,maxBorradores:24,maxPredictoresPorBo
 // por Ganesh (D3D11, NVIDIA) del laboratorio. Medido 2026-11-13: sin acelerar → d8324fc3 (plan de 353); Skia Graphite → ea432544 y no
 // siempre determinista. Solo se acepta un plan calculado con este ráster, estable antes y después del cálculo.
 const RASTER_VALIDADO=Object.freeze(['0745481a']);
+// Primero, la integridad de las lecturas: si el navegador altera getImageData (p. ej. Brave Shields en cualquier web), la huella, el modo y
+// el determinismo medidos no describen el ráster real, y ninguna predicción por píxeles es fiable.
 function validarRaster(r){const m=[];if(!r?.antes||!r?.despues)return ['sin sonda del ráster del navegador'];
+ const L=[r.antes.lecturas,r.despues.lecturas];
+ if(L.some(x=>!x))m.push('sin comprobación de las lecturas de píxeles');
+ else if(L.some(x=>!x.exactas))m.push(`el navegador altera las lecturas de píxeles en esta página (protección contra huellas, p. ej. Brave Shields: ${L[0].alteradas} px de un color sólido alterados, ${L[0].dependeDelContenido} px que cambian con el contenido); la predicción no es fiable`);
  if(!r.antes.determinista||!r.despues.determinista)m.push('el ráster de este navegador no es determinista (el mismo dibujo pintado dos veces da píxeles distintos; p. ej. Skia Graphite)');
  if(r.antes.huella!==r.despues.huella||r.antes.dibujo?.huella!==r.despues.dibujo?.huella)m.push('el ráster cambió durante el cálculo');
  if(!RASTER_VALIDADO.includes(r.antes.huella))m.push(`ráster sin validar en el álbum real (huella ${r.antes.huella}, ${r.antes.modo}; validado: ${RASTER_VALIDADO.join(', ')})`);
@@ -420,7 +425,7 @@ function validarComposicion(snap,res,{raster=null}={}){const m=[],plan=res?.plan
  if(res.tol!==0||res.soloZona!=='cambios')m.push('el plan no es el exacto por zona de cambios (tolerancia 0)');
  if(!res.dentroDeZona||res.dentroDeZona.px!==0)m.push(`la predicción no es exacta en la zona de los borradores (${res.dentroDeZona?.px??'?'} px)`);
  if(res.fueraIgualAPublicacionNormal!==true)m.push('fuera de la zona, la predicción no coincide con publicar sin borradores');
- return {ok:!m.length,motivos:m,raster:raster?{huella:raster.antes?.huella??null,modo:raster.antes?.modo??null,determinista:!!(raster.antes?.determinista&&raster.despues?.determinista)}:null,operaciones:plan.length,pinceles,rectangulos:rect,originales:orig.length,predictores,duracionMs:duracionComposicion(plan.length),
+ return {ok:!m.length,motivos:m,raster:raster?{huella:raster.antes?.huella??null,modo:raster.antes?.modo??null,determinista:!!(raster.antes?.determinista&&raster.despues?.determinista),lecturasExactas:!!(raster.antes?.lecturas?.exactas&&raster.despues?.lecturas?.exactas)}:null,operaciones:plan.length,pinceles,rectangulos:rect,originales:orig.length,predictores,duracionMs:duracionComposicion(plan.length),
   fidelidad:{zonaPx:res.enZona??null,dentroDeZona:res.dentroDeZona??null,fueraIgualAPublicacionNormal:res.fueraIgualAPublicacionNormal??null,frenteALaVistaPorCapas:res.metricas?{px:res.metricas.px,max:res.metricas.max}:null}};}
 const duracionComposicion=n=>n?(n-1)*RITMO_MS:0;
 // Plan de envío de una composición ya validada (para Libro.abrir y el integrador). Locales sintéticos «m<huella>:<índice>»: no son entradas

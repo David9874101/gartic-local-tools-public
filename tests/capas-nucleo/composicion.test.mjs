@@ -93,7 +93,7 @@ console.log('— integridad del libro');
  const otro={...planDe(d,new Libro({turno:T}),d.capas[0].id),huella:'z'};ok('B5 un plan normal con entradas cubiertas: rechazado',lanza(()=>l.abrir(otro)));}
 
 console.log('— ráster del navegador (diagnóstico 2026-11-13: 836 operaciones con otro ráster)');
-{const S=(huella,det=true,dib='b1ed152a',modo='acelerado')=>({huella,determinista:det,modo,dibujo:{igual:det,huella:dib}}),V=RASTER_VALIDADO[0];
+{const EX={alteradas:0,dependeDelContenido:0,exactas:true},S=(huella,det=true,dib='b1ed152a',modo='acelerado',lecturas=EX)=>({huella,determinista:det,modo,dibujo:{igual:det,huella:dib},lecturas}),V=RASTER_VALIDADO[0];
  ok('V1 ráster validado, estable antes y después: aceptado',!validarRaster({antes:S(V),despues:S(V)}).length);
  ok('V2 sin sonda: rechazado',validarRaster(null).some(m=>/sonda/.test(m)));
  ok('V3 lienzo sin acelerar (d8324fc3): rechazado aunque sea determinista',validarRaster({antes:S('d8324fc3',true,'38ddb236','cpu'),despues:S('d8324fc3',true,'38ddb236','cpu')}).some(m=>/sin validar/.test(m)));
@@ -101,4 +101,10 @@ console.log('— ráster del navegador (diagnóstico 2026-11-13: 836 operaciones
  ok('V5 el ráster cambia durante el cálculo: rechazado',validarRaster({antes:S(V),despues:S(V,true,'otro')}).some(m=>/cambió/.test(m)));
  const {d}=base(),snap=instantanea(d),plan=snap.capas.flatMap(c=>c.ops.filter(v=>v[0]!==2)),res={plan,tol:0,soloZona:'cambios',dentroDeZona:{px:0,max:0},fueraIgualAPublicacionNormal:true,enZona:10,metricas:{px:0,max:0}};
  const okV=validarComposicion(snap,res,{raster:{antes:S(V),despues:S(V)}}),noV=validarComposicion(snap,res,{raster:{antes:S('d8324fc3'),despues:S('d8324fc3')}});
- ok('V6 el mismo plan exacto: válido con el ráster validado y bloqueado con otro',okV.ok&&!noV.ok&&noV.raster.huella==='d8324fc3',{ok:okV.motivos,no:noV.motivos});}
+ ok('V6 el mismo plan exacto: válido con el ráster validado y bloqueado con otro',okV.ok&&!noV.ok&&noV.raster.huella==='d8324fc3',{ok:okV.motivos,no:noV.motivos});
+ // Brave Shields (medido): lecturas alteradas, deterministas y dependientes del contenido; la huella cambia por sitio y por sesión.
+ const brave={alteradas:238,dependeDelContenido:470,exactas:false},mB=validarRaster({antes:S('9881579e',true,'x','acelerado',brave),despues:S('9881579e',true,'x','acelerado',brave)});
+ ok('V7 lecturas alteradas (Brave Shields): bloqueado y el primer motivo lo dice',mB.length&&/altera las lecturas/.test(mB[0]),mB);
+ const mV=validarRaster({antes:S(V,true,'b1ed152a','acelerado',brave),despues:S(V,true,'b1ed152a','acelerado',brave)});
+ ok('V8 aunque la huella coincidiera con la validada, con lecturas alteradas se bloquea',mV.some(m=>/altera las lecturas/.test(m)),mV);
+ ok('V9 sonda sin comprobación de lecturas (versión anterior): bloqueado',validarRaster({antes:{...S(V),lecturas:undefined},despues:{...S(V),lecturas:undefined}}).some(m=>/lecturas/.test(m)));}

@@ -133,6 +133,15 @@ export function crearRepintado({cpu=false,render=null}={}){
  function sonda(ops=null){const a=huellaPix(pix(flat(SONDA))),b=huellaPix(pix(flat(SONDA)));
   const c=cv(),k=c.getContext('2d',{willReadFrequently:true});k.fillStyle='#fff';k.fillRect(0,0,W,H);RENDER.draw(k,SONDA,false);const enCpu=huellaPix(k.getImageData(0,0,W,H).data);
   let dibujo=null;if(ops){const x=huellaPix(pix(flat(ops))),y=huellaPix(pix(flat(ops)));dibujo={igual:x===y,huella:x};}
-  return {huella:a,determinista:a===b&&(!dibujo||dibujo.igual),modo:a===enCpu?'cpu':'acelerado',dibujo};}
+  return {huella:a,determinista:a===b&&(!dibujo||dibujo.igual),modo:a===enCpu?'cpu':'acelerado',dibujo,lecturas:lecturas()};}
+ // Integridad de las LECTURAS (2026-11-13, medido en Brave: en cualquier web, Shields altera getImageData con ruido determinista que
+ // depende del sitio, de la sesión y del contenido; en archivos locales y páginas de la extensión, no). Un rectángulo sólido debe leerse
+ // exacto con cualquier ráster, y dos dibujos que solo difieren en una esquina deben leerse iguales fuera de ella. Si no, ninguna
+ // predicción por píxeles es fiable (y el «modo» de arriba tampoco).
+ function lecturas(){let alteradas=0;for(const o of [undefined,{willReadFrequently:true}]){const c=document.createElement('canvas');c.width=64;c.height=64;const x=c.getContext('2d',o);x.fillStyle='#7F6F6E';x.fillRect(0,0,64,64);
+   const d=x.getImageData(0,0,64,64).data;for(let i=0;i<d.length;i+=4)if(d[i]!==127||d[i+1]!==111||d[i+2]!==110||d[i+3]!==255)alteradas++;}
+  const pinta=extra=>{const c=document.createElement('canvas');c.width=200;c.height=150;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,200,150);RENDER.draw(x,SONDA.slice(0,3),false);if(extra){x.fillStyle='#000';x.fillRect(180,130,20,20);}return x.getImageData(0,0,200,150).data;};
+  const A=pinta(false),B=pinta(true);let dependeDelContenido=0;for(let y=0;y<150;y++)for(let x=0;x<200;x++){if(x>=180&&y>=130)continue;const i=(y*200+x)*4;if(A[i]!==B[i]||A[i+1]!==B[i+1]||A[i+2]!==B[i+2]||A[i+3]!==B[i+3])dependeDelContenido++;}
+  return {alteradas,dependeDelContenido,exactas:!alteradas&&!dependeDelContenido};}
  return Object.freeze({planificar,referencias,empaquetar,diff,flat,local,modelos,pix,cpu,sonda});
 }

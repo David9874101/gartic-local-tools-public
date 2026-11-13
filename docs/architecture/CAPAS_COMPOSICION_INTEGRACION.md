@@ -231,3 +231,54 @@ Diagnóstico exp2 del usuario (`glt-capas-composicion-turno0-2026-11-130702.json
 2. Si las lecturas están alteradas: mantener el bloqueo (ninguna predicción por píxeles es fiable). Añadir esa prueba a la sonda del producto para dar el motivo exacto.
 3. Si es un ráster de CPU estable con lecturas exactas: decidir entre D (plan preparado) y E (validar ese ráster en real).
 4. En ningún caso aceptar huellas desconocidas ni el plan de 836.
+
+## 13. Causa raíz confirmada: Brave Shields altera las lecturas del lienzo en las webs (2026-11-13, solo local)
+
+Informe del usuario, en el mismo Brave y con el mismo proyecto (instantánea `294b3172a5476848`):
+- página local: ráster `0745481a`, plan 321, PASS;
+- dentro de Gartic: `b010c5d0`, «acelerado y determinista», 786 operaciones con 0 predictores, FAIL.
+
+El «Chrome 157» de los diagnósticos anteriores era Brave: Brave usa el mismo agente de usuario.
+
+**HECHOS OBSERVADOS** (`tests/lab/capas-raster-ab.mjs`: Brave y Chrome con perfil temporal, sin ventana y sin red; el navegador solo resuelve `glt-prueba.test` y `127.0.0.1`). Misma instantánea, mismo planificador y misma sonda; cambia una sola variable, el contexto:
+
+| Brave | Rectángulo sólido (px alterados) | Fuera de una diferencia de 20×20 (px distintos) | Sonda | Plan |
+|---|---:|---:|---|---|
+| Archivo local | 0 | 0 | `0745481a` | **321** aceptado |
+| `http://127.0.0.1` (página) | 224–232 | 508–533 | `bf4e03d2` / `51ba1336` | 796–798 |
+| `http://glt-prueba.test` (página) | 238–250 | 470–541 | `9881579e` / `9cc7090c` | 811–812 |
+| Mismo sitio, content script (como GLT en Gartic) | igual que la página del sitio | igual | igual | igual |
+| Página de la extensión | 0 | 0 | `0745481a` | **321** aceptado |
+| Documento oculto de la extensión (`chrome.offscreen`) | 0 | 0 | `0745481a` | **321** aceptado |
+
+En Chrome, todos los orígenes leen exacto y dan 321 (control).
+
+- **Causa:** en cualquier web, Brave altera `getImageData` con su protección contra huellas digitales (*farbling* de Shields).
+  - El ruido es determinista, distinto por sitio y por sesión (las huellas cambiaron entre dos ejecuciones) y **dependiente del contenido**: un cambio en una esquina altera lecturas en todo el lienzo.
+  - El ráster real es el validado. Lo que falla es la **lectura**: la zona crece, ningún predictor «mejora» y «fuera de la zona» no coincide (786–836 operaciones).
+  - Coincide con los tres diagnósticos del usuario: `b010c5d0`, `0e22b66d` y el primero.
+- **La sonda anterior no lo distinguía:** el ruido es determinista, así que pasaba por «determinista», y el «modo» se calcula con lecturas. Bloqueaba solo por la huella desconocida, con un motivo engañoso.
+- Respuestas a las preguntas 1–8:
+  - documento, dimensiones, opciones y orden de inicialización: no influyen (misma instantánea y mismo código; el content script se comporta como la propia página del sitio);
+  - proceso y backend: el mismo (la página local y la de la extensión dan el ráster validado en el mismo navegador);
+  - otros lienzos, WebGL o características gráficas de Gartic: no hacen falta para reproducirlo (sitio vacío);
+  - la sonda sí caracterizaba el contexto del planificador: el mismo, con las mismas lecturas alteradas.
+
+**Corrección mínima**
+- La sonda comprueba la **integridad de las lecturas**: un color sólido debe leerse exacto en un lienzo por defecto y en uno de CPU, y dos dibujos que solo difieren en una esquina deben leerse iguales fuera de ella.
+- `validarRaster` bloquea con el motivo verdadero, en primer lugar: «el navegador altera las lecturas de píxeles en esta página (protección contra huellas, p. ej. Brave Shields)». Bloquea aunque la huella coincidiera con la validada.
+- Sin cambios en el algoritmo, el límite de 400, la validación de fidelidad, la lista de huellas ni el bloqueo.
+
+**Pruebas**
+- Núcleo 154/154: V7–V9 (lecturas alteradas, alteradas con huella validada y sonda sin comprobación de lecturas).
+- `capas-raster-ab`: Brave 12/12 y Chrome 7/7.
+- Modelo 25/25; integración con la extensión real 17/17; regresiones de Capas en PASS.
+
+**Recomendación (no implementada: añade un permiso y mensajería con el service worker)**
+- Calcular el plan en un **documento oculto de la extensión** (`chrome.offscreen`). Medido en Brave: lecturas exactas, ráster validado y 321 aceptado. Funciona con Shields activados y sin pedir cambios al usuario.
+- Requiere:
+  - el permiso `offscreen`;
+  - un mensaje validado (remitente = esta extensión y una pestaña de garticphone.com; operación «planificar»; instantánea con límites de tamaño y forma);
+  - devolver plan y sonda;
+  - que la sonda siga ejecutándose en ese documento (la composición solo se acepta con lecturas exactas y la huella validada).
+- Mientras tanto, la alternativa para el usuario es desactivar en Shields la protección contra huellas solo para garticphone.com. Es un ajuste normal del sitio y reversible, pero rebaja esa protección.
