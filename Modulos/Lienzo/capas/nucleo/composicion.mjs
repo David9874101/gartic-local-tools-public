@@ -25,7 +25,8 @@ export function validarRaster(r){const m=[];if(!r?.antes||!r?.despues)return ['s
  if(!RASTER_VALIDADO.includes(r.antes.huella))m.push(`ráster sin validar en el álbum real (huella ${r.antes.huella}, ${r.antes.modo}; validado: ${RASTER_VALIDADO.join(', ')})`);
  return m;}
 const copia=x=>JSON.parse(JSON.stringify(x));
-const fnv=s=>{let h=0xcbf29ce484222325n;for(let i=0;i<s.length;i++){h^=BigInt(s.charCodeAt(i));h=h*0x100000001b3n&0xffffffffffffffffn;}return h.toString(16).padStart(16,'0');};
+// FNV-1a de 64 bits en dos mitades de 32 (mismo resultado que con BigInt, 10-20 veces más rápida; 2026-11-13).
+const fnv=s=>{let hi=0xcbf29ce4,lo=0x84222325;for(let i=0;i<s.length;i++){lo=(lo^s.charCodeAt(i))>>>0;const pl=lo*0x1b3,ph=hi*0x1b3+Math.floor(pl/4294967296)+((lo<<8)>>>0);lo=pl>>>0;hi=ph>>>0;}return hi.toString(16).padStart(8,'0')+lo.toString(16).padStart(8,'0');};
 const sinId=v=>{const w=copia(v);w[1]=0;return w;};
 const conContenido=(doc,c)=>doc.efectivas(c).some(e=>e.v||e.sinConversion);
 // Instantánea INMUTABLE de lo que se publicaría: capas visibles (de abajo arriba) con su opacidad y sus operaciones efectivas (id 0), las
