@@ -1,11 +1,11 @@
 # Capas · Genera el instalable experimental desde el commit actual del worktree (git archive: solo lo confirmado), con LEEME y huellas.
 # python -I -X utf8 tests/lab/capas-paquete-crear.py [pruebas.json] [expN]   (por defecto exp4; no sobrescribe: falla si la carpeta ya existe)
 import subprocess,os,io,zipfile,json,hashlib,datetime,sys,re
-WT=r'C:/GarticPhoneMod/glt-capas-multicapa-wt';DIST=r'C:/GarticPhoneMod/dist';EXP=sys.argv[2] if len(sys.argv)>2 else 'exp4';assert re.fullmatch(r'exp\d+',EXP);N='glt-4.7.0-capas-composicion-'+EXP;OUT=os.path.join(DIST,N)
+WT=(sys.argv[3] if len(sys.argv)>3 else r'C:/GarticPhoneMod/glt-capas-multicapa-wt');DIST=r'C:/GarticPhoneMod/dist';EXP=sys.argv[2] if len(sys.argv)>2 else 'exp4';assert re.fullmatch(r'exp\d+',EXP);N='glt-4.7.0-capas-composicion-'+EXP;OUT=os.path.join(DIST,N)
 assert not os.path.exists(OUT),'ya existe'
 g=lambda *a:subprocess.run(['git','-C',WT,*a],check=True,capture_output=True).stdout
 assert g('status','--porcelain').strip()==b'','worktree con cambios'
-commit=g('rev-parse','HEAD').decode().strip()
+commit=g('rev-parse','HEAD').decode().strip();rama=g('rev-parse','--abbrev-ref','HEAD').decode().strip()
 raiz=['background.js','canvas-shortcuts.js','content.js','core-backup.js','core-context.js','core-lifecycle.js','core-windows.js','core.js','manifest.json','oauth.html','oauth.js','pen-input-global.js','pinterest-bridge.js','pixiv-bridge.js','pixiv-rules.json','rednote-bridge.js','style.css']
 z=zipfile.ZipFile(io.BytesIO(g('archive','--format=zip','HEAD','Core','Modulos',*raiz)))
 os.makedirs(OUT);z.extractall(OUT)
@@ -14,7 +14,7 @@ m['name']=f'Gartic Local Tools v4.7.0 Capas composición {EXP} (experimental)';m
 open(mf,'w',encoding='utf8',newline='').write(json.dumps(m,ensure_ascii=False,indent=2)+'\n')
 leeme='''# GLT 4.7.0 · Capas · composición %s (EXPERIMENTAL, solo local)
 
-Rama `exp/glt-capas-multicapa-integracion`, commit `%s`. Sustituye a la versión anterior. No es una versión para publicar ni sustituye a la estable.
+Rama `%s`, commit `%s`. Sustituye a la versión anterior. No es una versión para publicar ni sustituye a la estable.
 
 ## Qué trae
 El plan de publicación de la composición (borrador entre capas) se calcula en un **documento oculto de la extensión** (`chrome.offscreen`), no en la página. Funciona con Brave Shields activo sin cambiar ningún ajuste de privacidad. Permiso nuevo: `offscreen`.
@@ -31,11 +31,11 @@ El plan de publicación de la composición (borrador entre capas) se calcula en 
 4. «Más» → «Exportar diagnóstico de composición» guarda el plan, la sonda del ráster y el estado de cada operación.
 
 ## Se bloquea, con su motivo
-Más de 400 operaciones o de 24 borradores; opacidad de capa; formas, lazo y relleno; turno con heredado o fondo; algo ya enviado en el turno; sin reloj o sin tiempo; ráster sin validar (lienzo sin acelerar, Skia Graphite); navegador sin `chrome.offscreen`.
+Más de 400 operaciones (tras la optimización exacta, que solo se aplica si el plan base supera 400) o de 24 borradores; opacidad de capa; formas, lazo y relleno; turno con heredado o fondo; algo ya enviado en el turno; sin reloj o sin tiempo; ráster sin validar (lienzo sin acelerar, Skia Graphite); navegador sin `chrome.offscreen`.
 
 ## Estado
 Validado **solo en local** (Gartic simulado): Chrome, Brave con y sin Shields. **Sin probar en Gartic real.** Informe: `docs/architecture/CAPAS_SERVICIO_OCULTO.md` y `CAPAS_ILUSTRACION_PRUEBA.md` en la rama.
-'''%(EXP,commit[:7])
+'''%(EXP,rama,commit[:7])
 open(os.path.join(OUT,'LEEME_CAPAS_COMPOSICION.md'),'w',encoding='utf8',newline='').write(leeme)
 arch={}
 for d,_,fs in os.walk(OUT):
@@ -43,7 +43,7 @@ for d,_,fs in os.walk(OUT):
         p=os.path.join(d,f);r=os.path.relpath(p,OUT).replace('\\','/')
         if r in('VERSION_EXPERIMENTAL.json',):continue
         arch[r]=hashlib.sha256(open(p,'rb').read()).hexdigest()
-v={'rama':'exp/glt-capas-multicapa-integracion','commit':commit,'base':'e265acc','fecha':datetime.datetime.now(datetime.timezone.utc).isoformat(),'experimental':True,
+v={'rama':rama,'commit':commit,'base':'e265acc','fecha':datetime.datetime.now(datetime.timezone.utc).isoformat(),'experimental':True,
  'ajustes':{'capas':'desactivado por defecto','repintado':'desactivado por defecto'},'permisoNuevo':'offscreen',
  'pruebas':json.load(open(sys.argv[1],encoding='utf8')) if len(sys.argv)>1 else {},
  'pendiente':['validación en Gartic real de la integración','ventana normal y perfil del usuario','run-fixtures completo','run-plan','ráster en otro equipo'],

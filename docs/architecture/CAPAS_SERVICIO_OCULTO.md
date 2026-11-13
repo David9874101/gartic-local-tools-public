@@ -215,3 +215,24 @@ Estado final idéntico antes y después con la misma entrada: huella de la insta
 - Lápiz: sin cambios frente a exp6 (mismo estado final; diferencias dentro del ruido).
 
 **Limitación (decisión pendiente):** tras recargar **a mitad** de un envío, ese envío no puede continuarse en el mismo turno. Lo escrito en el último segundo antes de recargar no tiene id en el libro y queda incierto. Ninguna prueba ha producido duplicados. Continuar exigiría conciliar por contenido con la lista del servidor (casos L6 y L7 de Codex).
+
+## 12. Optimización exacta del plan (fase B, 2026-11-13; `c38aed2`, `caac467`; rama `exp/glt-capas-optim-exacta`; instalable exp8)
+
+Implementación propia, `optimizar.mjs` → `capas-optimizador.js`. El laboratorio de Codex (PUBOPT, `c3d840d`) solo sirvió de referencia de resultados. Se ejecuta en el documento oculto, después del planificador y con su mismo ráster, **solo si el plan base supera 400**:
+1. **Omite** pinceles que no cambian la imagen. Cada prueba se limita a la caja conservadora del pincel y redibuja solo las operaciones que la tocan.
+2. **Reempaqueta** los parches contra la imagen del plan base.
+3. **Verifica** la imagen RGBA completa; si cambia un solo canal, se conserva el plan base.
+
+La validación de Capas admite originales omitidos **solo** con esa prueba (plan base > 400, imagen idéntica y subsecuencia ordenada del plan base). El límite de 400 no cambia.
+
+| Caso (HECHOS, local) | Plan base | Optimizado | Tiempo | Imagen frente a base |
+|---|---|---|---|---|
+| Proyecto real del usuario | 1283 | 1190 (24 pinceles omitidos; 874 → 805 parches) | 3,5 s | 0 canales distintos; sigue bloqueado |
+| speedpaintFail | 321 | sin cambios en el producto (ya cabe; aislado: 291) | — | — |
+| speedpaintFail + 97 trazos tapados | 418 | **298, publicable** (90 omitidos, parches reempaquetados) | 1,5 s | 0 canales; enviado y álbum reconstruido idéntico |
+
+Lápiz (`glt-perfil`, tres mediciones): sin impacto demostrable frente a la fase A. El optimizador no aparece en la CPU de la página. Memoria: **estimada, no medida**, en unos 20 MB transitorios en el documento oculto (imágenes de 1516×848×4 y máscaras); `performance.memory` no daba una cifra útil.
+
+**Pruebas:** núcleo 204/204, `capas-optimizacion` 5/5 (nueva), modelo 25/25 (el plan de 321 sigue byte a byte), servicio 34/34, composición 17/17, detención 10/10 y Node 45/45.
+
+**Pendiente:** el plan optimizado (≠ plan base) no se ha publicado en Gartic real; solo el de 321 sin optimizar lo está. Sin la búsqueda global de Codex (1180), que costaría unos 15 s por cálculo.
