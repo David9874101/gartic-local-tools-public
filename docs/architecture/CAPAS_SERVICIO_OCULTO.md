@@ -151,3 +151,13 @@ Objetivo único: comprobar que la **integración** (no el algoritmo) produce en 
 9. Cerrar el navegador con `Browser.close` y verificar el cierre. Sin segundo intento automático: un fallo se analiza con la evidencia antes de pedir otra partida.
 
 Variante B (después, autorización aparte): el mismo protocolo en Brave con Shields activo.
+
+## 9. Envío automático y turno sin límite (2026-11-13, `79a0968`, `7238cc2`; instalable exp5)
+
+**HECHOS (reproducidos en Gartic simulado):** con «Enviar automáticamente» desactivado, (1) «Enviar ahora» se ofrecía mientras se preparaba la composición y la orden quedaba pendiente: disparaba el envío al terminar el cálculo, también tras editar; (2) la capa en vivo enviaba lo nuevo al momento. `capas-envio-ajuste` 4/7 → 7/7. El diagnóstico del usuario (turno 0, «enviando», 2 encoladas y 0 escritas) no incluía el ajuste: no permite saber qué ruta inició aquel envío. Ahora se registran el ajuste, la orden explícita y el origen de cada inicio.
+
+**HECHOS (bundle de referencia, lectura estática):** OBRA MAESTRA (`mode` 20) impone `speed:7`. Con las velocidades 4, 6 y 7 el turno empieza con `timeStarted:false` (reloj detenido, clase `lock` en `.time`) y arranca con la acción 25; entonces dura r/4 (37,5 s en dibujo). En una reconexión, `timeStarted` llega en el estado del servidor.
+
+**Implementación:** `estadoTemporal()` da LIMITADO_CONFIRMADO, ILIMITADO_CONFIRMADO o DESCONOCIDO. ILIMITADO exige ver el reloj nativo detenido en la pantalla de dibujo, estar en solitario y que la velocidad, si se conoce, sea de reloj detenido. En ILIMITADO la composición se envía con «Enviar ahora» (nada automático, porque no hay plazo). Si el reloj arranca, pasa a DESCONOCIDO. `capas-ilimitado` 11/11 (Chrome y Brave sobre exp5).
+
+**HIPÓTESIS / pendiente:** que el reloj real de OBRA MAESTRA muestre `.time.lock` durante todo el turno en solitario y que solo el anfitrión lo arranque. Hay que medirlo en una partida individual (solo observación, autorización para partidas individuales ya concedida) antes de dar ILIMITADO por validado en real. Si Gartic cambia la clase o el elemento, el resultado es DESCONOCIDO (bloqueado).
