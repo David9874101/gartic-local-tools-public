@@ -220,7 +220,9 @@
    return {navegador:String(navigator.userAgent).slice(0,200),gpu,rasterValidado:[...N.RASTER_VALIDADO]};}
   // Diagnóstico exportable (sin datos de cuenta ni de sala): instantánea, validación, plan y estado de cada operación en el libro.
   function diagnosticoComposicion(){const c=libro?.composiciones?.at(-1);return {schema:'glt-capas-composicion-diagnostico-v1',fecha:new Date().toISOString(),turno:doc?.turno??null,ajuste:!!ajustes.repintado,
-   entorno:entorno(),politica:sync?{estado:sync.estado,motivo:sync.motivo,composicion:sync.composicion??null}:null,calculo:comp?{...comp,items:undefined,planCalculado:undefined,plan:comp.planCalculado??comp.items??null,planAceptado:!!comp.items}:null,
+   entorno:entorno(),politica:sync?{estado:sync.estado,motivo:sync.motivo,composicion:sync.composicion??null}:null,
+   calculando:calculando?{snapshot:calculando.snapshot,solicitud:calculando.solicitud}:null,bloqueo:bloqueo||rechazo?.motivo||null,enCurso:envio?{total:envio.total,escritas:envio.escritas,parada:envio.parada}:null,
+   album:'sin verificar: GLT no lee el álbum; «escrita» = salió por el socket, «verificada» = consta en la lista del servidor (no en los píxeles)',calculo:comp?{...comp,items:undefined,planCalculado:undefined,plan:comp.planCalculado??comp.items??null,planAceptado:!!comp.items}:null,
    libro:c?{...libro.resumenComposicion(c.id),operaciones:c.locales.map((l,k)=>{const o=libro.ops.get(l);return {indice:k,estado:o?.estado??'liberada',idGartic:o?.idGartic??null,ref:o?.ref??null,v:c.items[k]};})}:null,anomalias:libro?.anomalias??[]};}
   function exportarDiagnostico(){const u=URL.createObjectURL(new Blob([JSON.stringify(diagnosticoComposicion(),null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-composicion-turno${doc?.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('Diagnóstico de la composición exportado (JSON)');}
@@ -395,7 +397,7 @@
     fila.addEventListener('pointerdown',e=>arrastrarFila(e,fila,c.id));lista.append(fila);}
    const mas=el('details',{class:'glt-capas-mas-d'},[el('summary',{class:'glt-capas-estado',text:'Más'}),el('div',{class:'glt-capas-mas'},[
     el('button',{type:'button',onclick:exportar},['Exportar JSON']),el('button',{type:'button',onclick:()=>archivo.click()},['Importar JSON…']),archivo,
-    ...(comp||libro?.composiciones?.length?[el('button',{type:'button',onclick:exportarDiagnostico,title:'Plan, validación y estado de cada operación de la composición'},['Exportar diagnóstico de composición'])]:[])])]);
+    ...(comp||calculando||libro?.composiciones?.length?[el('button',{type:'button',onclick:exportarDiagnostico,title:'Plan, validación y estado de cada operación de la composición'},['Exportar diagnóstico de composición'])]:[])])]);
    const masB=mas.lastChild;if(abiertoMas)mas.open=true;mas.addEventListener('toggle',()=>{abiertoMas=mas.open;});
    if(importado){masB.append(el('button',{type:'button',onclick:()=>dosPasos('imp',()=>{const r=importado;importado=null;sustituir(r,'proyecto importado');})},[confirmar?.k==='imp'?'¿Sustituir el actual?':'Usar importado']));mas.open=true;}
    if(borradorGuardado&&borradorGuardado.clave!==clave){masB.append(el('button',{type:'button',title:`Turno ${borradorGuardado.turno}, ${new Date(borradorGuardado.guardado).toLocaleTimeString()}`,onclick:()=>dosPasos('bor',()=>{const r=borradorGuardado.r;borradorGuardado=null;sustituir(r,'borrador');})},[confirmar?.k==='bor'?'¿Sustituir el actual?':'Restaurar borrador guardado']));mas.open=true;}
