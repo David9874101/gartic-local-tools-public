@@ -101,3 +101,32 @@ Herramienta de análisis del laboratorio: `research-tools/fidelity/multicapa-ana
 1. Autorización para **una** partida individual SLOW con el plan de 353 operaciones (≈50 s, 250 s de margen) y comparación del álbum con el objetivo por zonas.
 2. Si pasa: integrar el planificador en la preparación de Capas (sustituye al de 930), con snapshot inmutable y el emisor existente.
 3. Decisión del usuario sobre la tolerancia 1 (242 operaciones): no se habilita por defecto.
+
+## 8. Plan completo en Gartic real (2026-11-12, autorizado después: 1 partida, 1 envío)
+
+Evidencia: `research-tools/results/fidelity/real/multicapa-plan353-20261112-194044/`. Misma sala y configuración (1/14 verificado, SLOW, SOLO DRAWING). Commit probado: `de4a6db` (plan externo en el laboratorio: pinceles con las mismas órdenes que Capas, un `d:1` completo por trazo).
+
+**HECHOS OBSERVADOS**
+
+| | Resultado |
+|---|---|
+| Plan | Calculado en el navegador del laboratorio antes de START: 353 operaciones (125 pinceles, 228 rectángulos), **idéntico byte a byte** al ensayado en local |
+| Tramas (CDP) | 353 × `d:1`, iguales al plan y en orden; ids 183702–184054 consecutivos; 0 borradores, 0 deshacer, 0 READY, 1 socket |
+| Tiempo | **50,0 s**; 142 ms por operación; intervalo 134–153 ms; turno de 299 992 ms |
+| Álbum (evento 9) | 353 operaciones, **iguales byte a byte**; 0 faltan, 0 sobran |
+| Zona de cambios (1153 px), sin corregir | 1153 px distintos del objetivo, 1146 a más de 2 niveles, máx. 255 |
+| Zona de cambios, álbum real | **191 px distintos** (175 a más de 2 niveles, máx. 47) |
+| Píxeles de la zona cubiertos por parche | 378; **0 distintos** del objetivo |
+| Píxeles de la zona sin parche | 775; 191 distintos |
+| Resto del lienzo, álbum frente al modelo de GLT | 44 891 px distintos, máx. 84 (34 965 a 1–2 niveles; 9926 a más de 2) |
+
+- **PASS PROTOCOLO** y **PASS ESCALABILIDAD** hasta 353 operaciones mixtas (el pincel más largo, 5688 puntos en un solo `d:1`).
+- **Fidelidad: parcial.** El daño del borrador en la zona baja un 83 % en píxeles y de 255 a 47 de máximo; los rectángulos son exactos. El resto del error no es del repintado: el pincel nativo del álbum no coincide con `GLTTurnRender`, y eso afecta igual a todo el dibujo, con o sin borradores (hipótesis de §2, ahora refutada para pinceles).
+
+**HIPÓTESIS**
+- La diferencia de pincel procede de cómo el álbum rasteriza los trazos (suavizado o trazos translúcidos); no está diagnosticada.
+
+**CAMBIOS PROPUESTOS**
+1. Variante sin predictores, ya calculada en local: **584 operaciones** (≈82 s), con los 1153 px de la zona cubiertos por rectángulos opacos. No depende del pincel nativo dentro de la zona. Sin probar en real.
+2. Diagnosticar la diferencia entre el pincel del álbum y `GLTTurnRender` con la evidencia ya guardada (`album-blanco.png` frente a `modelo-plan.png`), sin partidas nuevas. Mejoraría toda publicación, no solo el borrador.
+3. No declarar resuelto el borrador multicapa ni retirar el bloqueo hasta decidir entre 1 y 2.
