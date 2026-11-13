@@ -11,7 +11,31 @@
   ['#304060',200,100,216,116],['#FFD3C9',207,107,208,108],['#FFE7D6',220,100,221,116],['#FFE7D5',220,107,221,108]].map(p=>Object.freeze(p)));
  const LIMITES=Object.freeze({ops:8,presupuestoMs:12000,minimoMs:20000,margenFinMs:5000,llegadaMaxMs:10000,esperaMs:30,espacio:Object.freeze({w:1516,h:848,scale:1})});
  const PREVIA=Object.freeze({x:132,y:32,w:96,h:96});
- const vector=p=>[6,0,[p[0],1,10],p[1],p[2],p[3],p[4]];
+ // p[5] (opcional): opacidad de protocolo 1–10 (décimas; el protocolo no representa 0,75 ni 0,25). Sin él, 10 (opaco).
+ const vector=p=>[6,0,[p[0],1,p[5]??10],p[1],p[2],p[3],p[4]];
+
+ // Planes de validación (2026-11-12). Deterministas, solo formas tipo 6 de grosor 1 y coordenadas enteras; un plan por carga de página.
+ // escala128: 128 rectángulos opacos, cada uno con un color único (el canal R identifica el orden): 4 en las esquinas y bordes del
+ //  lienzo, 92 en rejilla con 12 tamaños (1×1 … 64×48), 8 pares solapados (el orden se ve en el ráster) y 16 tramos contiguos de 1 px
+ //  de alto en dos filas desfasadas (como las filas de un repintado).
+ // alfa20: 20 rectángulos con opacidades 10, 8, 7, 5, 3, 2 y 1 sobre blanco y sobre una base opaca, dos solapados con alfa 5
+ //  (acumulación), dos de 1×1 y un tramo de 1 px a caballo del borde de la base.
+ const unico=i=>'#'+[(i*37+11)&255,(i*91+53)&255,(i*151+7)&255].map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
+ const ESCALA=(()=>{const T=[[1,1],[2,2],[1,8],[8,1],[3,5],[5,3],[16,16],[40,24],[1,40],[40,1],[2,30],[64,48]],p=[],add=(x,y,w,h)=>p.push([unico(p.length),x,y,x+w,y+h]);
+  add(0,0,1,1);add(1515,847,1,1);add(0,847,8,1);add(1515,0,1,8);
+  for(let i=4;i<96;i++){const [w,h]=T[i%12];add(40+(i%16)*90,30+(i>>4)*100,w,h);}
+  for(let k=0;k<8;k++){add(60+k*170,650,40,30);add(90+k*170,670,20,20);}
+  for(let f=0;f<2;f++){let x=300+f*3;for(let w=1;w<=8;w++){add(x,740+f,w,1);x+=w;}}
+  return p;})();
+ const AL=[10,8,7,5,3,2,1],ALFA=[...AL.map((a,k)=>['#D03010',200+k*40,100,224+k*40,124,a]),['#2060C0',190,150,490,194,10],
+  ...AL.map((a,k)=>['#D03010',200+k*40,160,224+k*40,184,a]),['#108040',200,220,240,250,5],['#108040',220,235,260,265,5],
+  ['#000000',300,230,301,231,5],['#FFFFFF',195,152,196,153,1],['#F0C020',486,170,494,171,3]];
+ const congelar=l=>Object.freeze(l.map(p=>Object.freeze(p)));
+ // presupuestoMs: tope del envío (el emisor separa los paquetes 135 ms; medido en real: 141 ms por forma). minimoMs: tiempo de turno
+ // que debe quedar para empezar = presupuesto + 10 s (nunca menos de 20 s).
+ const plan=(id,nombre,ops)=>{const presupuestoMs=Math.max(12000,ops.length*350);return Object.freeze({id,nombre,ops:congelar(ops),presupuestoMs,minimoMs:Math.max(20000,presupuestoMs+10000)});};
+ const PLANES=Object.freeze({micro8:plan('micro8','8 microparches opacos',PLAN),escala128:plan('escala128','Escalabilidad: 128 rectángulos opacos',ESCALA),alfa20:plan('alfa20','Transparencia: 20 rectángulos con alfa',ALFA)});
+ const planDe=id=>PLANES[id]||PLANES.micro8;
 
  // Reloj. hechos: {reloj (status().reloj del emisor), turn, ronda (roundsEnded), ahora (performance.now), duracion (ms o null)}.
  // Distingue inicio monotónico, duración configurada, transcurrido y restante; ningún caso desconocido se trata como ilimitado.
@@ -64,27 +88,27 @@
  // Transmisión: las 8 formas, una a una, por el emisor existente; cada una espera su escritura antes de la siguiente. Se detiene ante
  // cualquier cambio de los hechos iniciales, al agotar 12 s o si el turno queda con menos de 5 s. Nunca reintenta ni pulsa Listo.
  // dep: {hechos(conPixeles), enviar(v,ref)→bool, cancelar(ref), suscribir(fn)→off, referencia()→int, ahora(), esperar(ms), signal}
- async function transmitir(dep){const h0=dep.hechos(true),pre=guardas(h0),ops=[];const res=x=>({...x,preflight:pre,ops,msTotal:ops.length?Math.round(dep.ahora()-t0):0});
+ async function transmitir(dep){const PL=planDe(dep.plan),h0=dep.hechos(true),pre=guardas(h0),ops=[];const res=x=>({...x,preflight:pre,ops,msTotal:ops.length?Math.round(dep.ahora()-t0):0});
   let t0=dep.ahora();if(!pre.ok)return res({ok:false,estado:'bloqueado',motivo:pre.motivo});
   let actual=null,parada=null;
   const off=dep.suscribir(d=>{const o=actual;if(!o||d.actionId!==o.ref)return;o.etapas.push({etapa:d.stage,id:d.packetId??null,ms:Math.round(dep.ahora()-t0)});
    if(d.stage==='scheduled')o.id=d.packetId??o.id;else if(d.stage==='written'){if(o.estado==='escrita')parada='Escritura duplicada';o.estado='escrita';o.id=d.packetId??o.id;}
    else if(d.stage==='cancelled'||d.stage==='error'){o.estado=d.stage==='error'?'error':'cancelada';parada='El emisor '+(d.stage==='error'?'falló':'canceló')+' una operación';}});
-  const vigilar=()=>{if(dep.signal?.aborted)return 'Lienzo o el laboratorio se desactivaron';if(dep.ahora()-t0>=LIMITES.presupuestoMs)return 'Presupuesto de 12 s agotado';
+  const vigilar=()=>{if(dep.signal?.aborted)return 'Lienzo o el laboratorio se desactivaron';if(dep.ahora()-t0>=PL.presupuestoMs)return 'Presupuesto de '+Math.round(PL.presupuestoMs/1000)+' s agotado';
    const h=dep.hechos(false);if(h.pantalla!=='draw'||h.turn!==h0.turn||h.ronda!==h0.ronda)return 'Cambio de turno o de ronda';
    if(!h.enabled||!h.socketOpen||h.openSockets!==1||!h.roundContext)return 'WebSocket perdido o cambiado';if(h.oculta)return 'Pestaña oculta';
    if(h.space?.w!==h0.space?.w||h.space?.h!==h0.space?.h||h.space?.scale!==h0.space?.scale)return 'Resolución o escala cambiadas';
    if(h.resync==='resending')return 'Resincronización del emisor';
    const r=reloj({...h.relojHechos},LIMITES.margenFinMs);if(!r.ok)return 'Tiempo: '+r.motivo;return null;};
-  try{for(const p of PLAN.slice(0,LIMITES.ops)){parada ||= vigilar();if(parada)break;
+  try{for(const p of PL.ops){parada ||= vigilar();if(parada)break;
     const o={orden:ops.length+1,ref:dep.referencia(),v:vector(p),estado:'pendiente',id:null,etapas:[]};ops.push(o);actual=o;
     if(dep.enviar(o.v,o.ref)!==true){o.estado='rechazada';parada='El emisor no admitió la operación';break;}
     while(o.estado==='pendiente'&&!parada){parada=vigilar();if(!parada)await dep.esperar(LIMITES.esperaMs);}
     if(parada)break;actual=null;}
   }catch(e){parada='Excepción local: '+String(e?.message||e).slice(0,120);}
   finally{if(actual?.estado==='pendiente'){dep.cancelar(actual.ref);actual.estado='cancelada';}off?.();}
-  const ok=!parada&&ops.length===LIMITES.ops&&ops.every(o=>o.estado==='escrita');
-  return res({ok,estado:ok?'enviado':'interrumpido',motivo:parada||'8/8 escritas en el socket; la aceptación se comprueba en el álbum'});}
+  const n=PL.ops.length,ok=!parada&&ops.length===n&&ops.every(o=>o.estado==='escrita');
+  return res({ok,plan:PL.id,estado:ok?'enviado':'interrumpido',motivo:parada||n+'/'+n+' escritas en el socket; la aceptación se comprueba en el álbum'});}
 
- window.GLTMicrolabNucleo=Object.freeze({PLAN,LIMITES,PREVIA,vector,reloj,guardas,listoParaConfirmar,transmitir});
+ window.GLTMicrolabNucleo=Object.freeze({PLAN,PLANES,planDe,LIMITES,PREVIA,vector,reloj,guardas,listoParaConfirmar,transmitir});
 })();
