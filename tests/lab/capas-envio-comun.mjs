@@ -9,6 +9,8 @@ export async function arnes(nombre,{presupuestoMs=280000}={}){
  let helper=fs.readFileSync(path.join(lab,'lib/ext-lab.mjs'),'utf8').replace('  reapOrphanLabChromes();','  // Solo este navegador.');
  // Variantes de navegador (solo laboratorio, perfil temporal): GLT_LAB_BROWSER elige el ejecutable (lo lee ext-lab), GLT_LAB_FLAGS añade
  // opciones de arranque (p. ej. --disable-gpu o --enable-features=SkiaGraphite) y GLT_LAB_PREFS siembra las preferencias del perfil.
+ // Solo perfilado local (GLT_LAB_PERFIL=1): añade a la lista de métodos CDP de la página el perfilador de CPU y las métricas de rendimiento.
+ if(process.env.GLT_LAB_PERFIL==='1')helper=helper.replace("'Network.enable',","'Network.enable', 'Profiler.enable', 'Profiler.setSamplingInterval', 'Profiler.start', 'Profiler.stop', 'Performance.enable', 'Performance.getMetrics',");
  if(process.env.GLT_LAB_FLAGS)helper=helper.replace("'--window-size=1280,900',","'--window-size=1280,900',"+process.env.GLT_LAB_FLAGS.split(' ').filter(Boolean).map(x=>JSON.stringify(x)).join(',')+",");
  let perfil=null;if(process.env.GLT_LAB_PREFS){perfil=fs.mkdtempSync(path.join(os.tmpdir(),'glt-lab-chrome-'));fs.mkdirSync(path.join(perfil,'Default'),{recursive:true});fs.copyFileSync(process.env.GLT_LAB_PREFS,path.join(perfil,'Default','Preferences'));}
  for(const n of ['recorder','chrome'])helper=helper.replace(`'./${n}.mjs'`,JSON.stringify(pathToFileURL(path.join(lab,`lib/${n}.mjs`)).href));fs.writeFileSync(path.join(T,'ext-lab.mjs'),helper);
