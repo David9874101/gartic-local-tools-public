@@ -137,7 +137,9 @@
   if(Array.isArray(st.draw)){const draw=st.draw;let cut=-1;for(let i=draw.length-1;i>=0;i--)if(Array.isArray(draw[i])&&draw[i][0]===11){cut=i;break;}
    const floor=baseOps(draw.slice(0,Math.max(0,cut))).length,list=baseOps(draw);turnBase.marks=draw.filter(v=>Array.isArray(v)&&v[0]===11).length;
    if(list.length>TURNLOG_MAX){turnLogOverflow=true;turnBase.overflow=true;}
-   else{const own=new Map(turnLog.filter(x=>x.o!=='s').map(x=>[JSON.stringify(x.v),x.o]));turnLog=list.map(v=>({o:own.get(JSON.stringify(v))||'s',v}));turnFloor=floor;turnLogOverflow=false;}}
+   else{const own=new Map(turnLog.filter(x=>x.o!=='s').map(x=>[JSON.stringify(x.v),x.o]));turnLog=list.map(v=>({o:own.get(JSON.stringify(v))||'s',v}));turnFloor=floor;turnLogOverflow=false;}
+   // Ids: los nuevos van por encima del mayor que ya tiene el servidor en el turno (tras recargar, nextId es aleatorio y podía repetir uno).
+   let maxId=0;for(const v of list)if(v[1]>maxId)maxId=v[1];if(maxId)nextId=Math.max(nextId,maxId+1);}
   turnLogRev++;}
  const intended=new Map(),droppedGroups=new Set();let intendedTurn=null,pendingResync=null;const resync={state:'idle',checks:0,missing:0,resent:0,undoResent:0,lastReason:'',serverItems:null};
  // Las publicaciones experimentales de capas (meta.capas) no se anotan: tras reconectar no se reenvían solas (R1-a); su
