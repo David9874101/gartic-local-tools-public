@@ -547,8 +547,10 @@ function decidirComposicion(base,{doc,libro,reloj,turnoMs,forzar,automatico,modo
  if(forzar||t.envioEnMs<=ARRANQUE_COMPOSICION_MS)return {...b,estado:'preparando',motivo:forzar?'Envío de la composición solicitado':'Hay que empezar a enviar la composición para que quepa en el turno',accion:{tipo:'enviar-composicion',snapshot:snap.huella},envioEnMs:0,necesarioMs:t.necesario};
  return {...b,estado:'local',motivo:`Composición lista (${composicion.operaciones} operaciones, ≈${Math.ceil(dur/1000)} s): envío automático en ${Math.ceil(t.envioEnMs/1000)} s`,accion:null,envioEnMs:t.envioEnMs,necesarioMs:t.necesario};}
 // Composición interrumpida: continuar SOLO el sufijo liberado (tras conciliar con la lista del servidor), si cabe.
-function decidirContinuacion(base,{libro,reloj,turnoMs,comp}){const r=libro.resumenComposicion(comp.id),faltan=comp.locales.filter(l=>!libro.ops.has(l)).length,info={estado:'parcial',...r,faltan};
+function decidirContinuacion(base,{libro,reloj,turnoMs,comp,automatico=true,forzar=false}){const r=libro.resumenComposicion(comp.id),faltan=comp.locales.filter(l=>!libro.ops.has(l)).length,info={estado:'parcial',...r,faltan};
  if(!faltan)return {...base,estado:'pausado',motivo:`Envío parcial de la composición (${r.estados.escrita||0}/${r.total} escritas): comprueba con la lista del servidor antes de seguir`,accion:null,composicion:info};
+ // Continuar también es enviar: sin el automático, solo por una acción explícita («Comprobar y reanudar» o «Enviar ahora»).
+ if(!automatico&&!forzar)return {...base,estado:'pausado',motivo:`Envío parcial de la composición: faltan ${faltan} de ${r.total}. Envío automático desactivado: no se continúa sin una acción tuya.`,accion:null,composicion:info};
  const dur=duracionComposicion(faltan);if(!reloj||reloj.clase==='C'||!Number.isFinite(reloj.ms))return {...base,estado:'pausado',motivo:'Envío parcial de la composición: tiempo del turno desconocido, no se continúa',accion:null,composicion:info,sinReloj:true};
  const t=cabeComposicion(dur,reloj,turnoMs);if(reloj.ms<t.minimo)return {...base,estado:'pausado',motivo:`Envío parcial de la composición: lo que falta (${faltan} operaciones) ya no cabe en el turno. Lo enviado se queda en Gartic.`,accion:null,composicion:info,noCabe:true};
  return {...base,estado:'preparando',motivo:`Continuando la composición: faltan ${faltan} de ${r.total}`,accion:{tipo:'continuar-composicion'},composicion:info,duracionMs:dur};}
@@ -569,7 +571,7 @@ function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloqueo=nul
  if(enCurso)return {...base,estado:'enviando',motivo:enCurso.composicion?`Enviando la composición: ${enCurso.escritas}/${enCurso.total} escritas en el socket`:`Enviando «${doc.capa(enCurso.capa).nombre}»: ${enCurso.escritas}/${enCurso.total} escritas en el socket`,accion:null,...(enCurso.composicion?{composicion:{estado:'enviando'}}:{})};
  const comp=libro?.composicionActiva?.()||null;
  if(bloqueo)return {...base,estado:'pausado',motivo:bloqueo,accion:null,...(comp?{composicion:{estado:'parcial',...libro.resumenComposicion(comp.id)}}:{})};
- if(comp)return decidirContinuacion(base,{libro,reloj,turnoMs,comp});
+ if(comp)return decidirContinuacion(base,{libro,reloj,turnoMs,comp,automatico,forzar});
  const hecha=libro?.composiciones?.at?.(-1);if(hecha)base.composicion={...libro.resumenComposicion(hecha.id),estado:'enviada'};
  if(!vis.length)return {...base,estado:escritas?(verificadas===escritas?'verificado':'verificacion'):'local',motivo:escritas?(verificadas===escritas?'Todo lo enviado está en la lista del servidor':`${escritas} operación(es) escritas en el socket; la comprobación final es el álbum`):'Nada que enviar todavía',accion:null};
  const L=vis[0],hiddenDebajo=cand.filter(r=>!r.visible&&doc.capas.findIndex(c=>c.id===r.id)<doc.capas.findIndex(c=>c.id===L.id));
@@ -578,9 +580,10 @@ function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloqueo=nul
  const plan=planDe(doc,libro,L.id,{modo});
  if(!plan.compatible)return {...base,estado:'pausado',motivo:`«${L.nombre}» no se puede enviar fielmente: `+[...new Set(plan.incidencias.map(x=>x.detalle))].join(' · '),accion:null,plan,incompatible:L.id};
  const enVivo=doc.capas.findIndex(c=>c.id===L.id)===f;
- if(enVivo)return {...base,estado:'preparando',motivo:'Capa en vivo: lo nuevo se envía al momento',accion:{tipo:'enviar',capa:L.id,motivo:'en-vivo'},plan};
  if(forzar)return {...base,estado:'preparando',motivo:'Envío solicitado',accion:{tipo:'enviar',capa:L.id,motivo:'manual'},plan};
- if(!automatico)return {...base,estado:'local',motivo:'Envío automático desactivado',accion:null};
+ // La capa en vivo también obedece al ajuste: sin el automático, lo nuevo espera a «Enviar ahora».
+ if(!automatico)return {...base,estado:'local',motivo:enVivo?`Envío automático desactivado: lo nuevo de «${L.nombre}» (capa en vivo) espera a «Enviar ahora»`:'Envío automático desactivado',accion:null};
+ if(enVivo)return {...base,estado:'preparando',motivo:'Capa en vivo: lo nuevo se envía al momento',accion:{tipo:'enviar',capa:L.id,motivo:'en-vivo'},plan};
  if(!reloj||reloj.clase==='C'||!Number.isFinite(reloj.ms))return {...base,estado:'pausado',motivo:'Tiempo del turno desconocido'+(reloj?.motivo?` (${reloj.motivo})`:'')+': el envío automático necesita el reloj del turno. Puedes usar «Enviar ahora».',accion:null,sinReloj:true};
  const margen=Math.max(5000,.1*(turnoMs||0)),necesario=base.duracionMs*1.5+3000+margen,envioEnMs=reloj.ms-necesario;
  if(envioEnMs<=0)return {...base,estado:'preparando',motivo:'Hay que empezar a enviar para que quepa en el turno',accion:{tipo:'enviar',capa:L.id,motivo:'tiempo'},plan,envioEnMs:0,necesarioMs:necesario};
