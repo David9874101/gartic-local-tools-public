@@ -492,7 +492,7 @@ function elegible(doc,libro,{modo='estandar'}={}){const m=[],avisos=[];
 function validarComposicion(snap,res,{raster=null}={}){const m=[],plan=res?.plan,{W,H}=COMPOSICION;
  m.push(...validarRaster(raster));
  if(!Array.isArray(plan)||!plan.length)return {ok:false,motivos:['plan vacío o ausente']};
- if(plan.length>COMPOSICION.maxOps)m.push(`${plan.length} operaciones (máximo ${COMPOSICION.maxOps})`);
+ if(plan.length>COMPOSICION.maxOps)m.push(`${plan.length} operaciones (máximo ${COMPOSICION.maxOps}${res.optimizacion&&res.optimizacion.ops<res.optimizacion.base?`; ya optimizado sin pérdida desde ${res.optimizacion.base}`:''})`);
  let pinceles=0,rect=0;
  for(const [k,v] of plan.entries()){const e=validarOp(v),pre=`operación ${k+1}: `;if(e){m.push(pre+e);break;}if(v[1]!==0){m.push(pre+'id distinto de 0');break;}
   if(v[0]===6){rect++;if(v[2][1]!==1||v[2][2]!==10||!(v[3]>=0&&v[4]>=0&&v[5]<=W&&v[6]<=H&&v[5]>v[3]&&v[6]>v[4])){m.push(pre+'rectángulo fuera de lo validado');break;}continue;}
@@ -501,14 +501,23 @@ function validarComposicion(snap,res,{raster=null}={}){const m=[],plan=res?.plan
   let fuera=false;for(let i=5;i+1<v.length;i+=2){x+=v[i];y+=v[i+1];if(!(x>=0&&y>=0&&x<=W&&y<=H)){fuera=true;break;}}if(fuera){m.push(pre+'pincel fuera del lienzo');break;}}
  // Los originales (todo lo de la instantánea salvo los borradores) deben estar en el plan, en orden y antes de los rectángulos.
  const orig=snap.capas.flatMap(c=>c.ops.filter(v=>v[0]!==2)).map(v=>JSON.stringify(v)),txt=plan.map(v=>JSON.stringify(v));let j=0,primerRect=plan.findIndex(v=>v[0]===6);if(primerRect<0)primerRect=plan.length;
- for(let k=0;k<primerRect&&j<orig.length;k++)if(txt[k]===orig[j])j++;
- if(j!==orig.length)m.push(`faltan operaciones originales o cambió su orden (${j}/${orig.length})`);
+ // Emparejamiento en orden: cada pincel del plan es el siguiente original que coincide (saltando los omitidos) o un predictor; j cuenta
+ // los originales emparejados. Sin optimización, los saltos no se admiten (j tiene que llegar a todos).
+ let desde=0;for(let k=0;k<primerRect;k++){const x=orig.indexOf(txt[k],desde);if(x>=0){j++;desde=x+1;}}
+ // Optimización exacta (2026-11-13): solo si el plan base superaba el límite, el documento oculto verificó la MISMA imagen RGBA completa y
+ // el plan es una subsecuencia ordenada del plan base (no inventa pinceles). Entonces pueden faltar originales (redundantes: no cambian ni
+ // un píxel). Sin esa prueba, faltar un original sigue bloqueando.
+ const opt=res.optimizacion&&res.optimizacion.ops<res.optimizacion.base?res.optimizacion:null;
+ let optOk=false;if(opt){const pb=Array.isArray(res.planBase)?res.planBase.filter(v=>v[0]===1).map(v=>JSON.stringify(v)):[],pp=txt.slice(0,primerRect);let q=0;for(const x of pb)if(q<pp.length&&x===pp[q])q++;
+  optOk=opt.imagenIgual===true&&opt.base>COMPOSICION.maxOps&&opt.ops===plan.length&&Array.isArray(res.planBase)&&res.planBase.length===opt.base&&q===pp.length;
+  if(!optOk)m.push('optimización sin prueba válida (imagen idéntica, plan base por encima del límite y subsecuencia del plan base)');}
+ if(j!==orig.length&&!optOk)m.push(`faltan operaciones originales o cambió su orden (${j}/${orig.length})`);
  if(plan.slice(primerRect).some(v=>v[0]!==6))m.push('hay pinceles después de los rectángulos');
- const predictores=pinceles-orig.length;if(predictores<0||predictores>snap.borradores*COMPOSICION.maxPredictoresPorBorrador)m.push(`predictores fuera de rango (${predictores})`);
+ const predictores=pinceles-j;if(predictores<0||predictores>snap.borradores*COMPOSICION.maxPredictoresPorBorrador)m.push(`predictores fuera de rango (${predictores})`);
  if(res.tol!==0||res.soloZona!=='cambios')m.push('el plan no es el exacto por zona de cambios (tolerancia 0)');
  if(!res.dentroDeZona||res.dentroDeZona.px!==0)m.push(`la predicción no es exacta en la zona de los borradores (${res.dentroDeZona?.px??'?'} px)`);
  if(res.fueraIgualAPublicacionNormal!==true)m.push('fuera de la zona, la predicción no coincide con publicar sin borradores');
- return {ok:!m.length,motivos:m,raster:raster?{huella:raster.antes?.huella??null,modo:raster.antes?.modo??null,determinista:!!(raster.antes?.determinista&&raster.despues?.determinista),lecturasExactas:!!(raster.antes?.lecturas?.exactas&&raster.despues?.lecturas?.exactas)}:null,operaciones:plan.length,pinceles,rectangulos:rect,originales:orig.length,predictores,duracionMs:duracionComposicion(plan.length),
+ return {ok:!m.length,motivos:m,raster:raster?{huella:raster.antes?.huella??null,modo:raster.antes?.modo??null,determinista:!!(raster.antes?.determinista&&raster.despues?.determinista),lecturasExactas:!!(raster.antes?.lecturas?.exactas&&raster.despues?.lecturas?.exactas)}:null,operaciones:plan.length,pinceles,rectangulos:rect,originales:orig.length,predictores,optimizacion:opt?{base:opt.base,ops:opt.ops,estrategia:opt.estrategia,pincelesOmitidos:opt.pincelesOmitidos,originalesOmitidos:orig.length-j,valida:optOk,ms:opt.ms}:null,duracionMs:duracionComposicion(plan.length),
   fidelidad:{zonaPx:res.enZona??null,dentroDeZona:res.dentroDeZona??null,fueraIgualAPublicacionNormal:res.fueraIgualAPublicacionNormal??null,frenteALaVistaPorCapas:res.metricas?{px:res.metricas.px,max:res.metricas.max}:null}};}
 const duracionComposicion=n=>n?(n-1)*RITMO_MS:0;
 // Plan de envío de una composición ya validada (para Libro.abrir y el integrador). Locales sintéticos «m<huella>:<índice>»: no son entradas
