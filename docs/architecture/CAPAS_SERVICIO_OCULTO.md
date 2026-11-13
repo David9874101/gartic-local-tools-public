@@ -268,6 +268,18 @@ Tras recargar, el `nextId` del emisor es aleatorio (100000–199999). **Riesgo r
 - `capas-recuperacion` R1–R6 en verde, por separado. R1/R2: 60 escritas, 53 conocidas por el libro → 321 exactas sin duplicados.
 - Regresiones: detener 10/10, composición 17/17, envío 21/21, interrupciones 8/8, optimización 5/5, ilimitado 11/11, locales 22/22, validación 22/22, borrador entre turnos 5/5, servicio 34/34, modelo 25/25, ajuste 7/7 y Node 45/45. Lápiz sin cambios frente a EXP8.
 
+### Revisión adversaria (Codex escribe; el coordinador ejecuta) — `exp/glt-capas-recuperacion-revision` `9e1cf56`
+**19 de 20 casos en verde**, todos con el automático activado y exigiendo cero duplicados, ninguna omisión confirmada, ninguna continuación automática y 0 «listo»:
+- recargas tras 0, 1, 100 y 305 operaciones; `written` antes de guardar;
+- borrador perdido o corrupto, sin publicar encima;
+- doble clic y clics separados; otro turno y otra ronda;
+- huecos, extras, orden, contenido e ids duplicados en la lista remota;
+- doble recarga; detener y recargar.
+
+**X19 halló un defecto real:** si el servidor no guardó la última operación escrita, el proyecto no se restauraba («solo 39 de 41 entregadas constan»). Corregido en `768ea94`: la identidad de una composición activa se prueba con la conciliación por contenido. R7: 39 en el servidor + 282 reenviadas = 321 exactas.
+
+X16 (reconexión sin recargar) no es válido tal como está escrito; esa situación la cubren `capas-composicion` D, `capas-ilimitado` U7 y `capas-detener`. `capas-recuperacion` R1–R8 en verde.
+
 ### Experimentos controlados para validar una publicación larga en OBRA MAESTRA (pendientes de autorización)
 1. **Recarga en solitario (sin enviar nada):** comprobar si la sala persiste tras recargar con y sin cuenta iniciada, y si el estado de reconexión trae `draw` con lo ya dibujado. Es la condición previa de toda la recuperación.
 2. **Lista tras reconectar:** dibujar 5 trazos nativos, recargar y comparar la lista recibida con lo enviado (ids y contenido).
