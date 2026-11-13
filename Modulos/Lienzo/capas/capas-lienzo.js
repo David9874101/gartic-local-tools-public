@@ -186,7 +186,9 @@
   // Reloj (E5) con el inicio del turno que anota el emisor; solo estimación fiable en una partida individual confirmada en el vestíbulo.
   // Reloj de Gartic en la pantalla de dibujo: «bloqueado» = detenido (el turno no termina por tiempo hasta que arranque). Solo lectura.
   const relojGartic=()=>{if(pantalla()!=='draw')return null;const t=[...document.querySelectorAll('.time')].find(e=>!e.closest('#glt-root,#glt-capa-ventanas,#glt-capas')&&e.getClientRects().length);return t?t.classList.contains('lock'):null;};
-  function relojTurno(){const st=P()?.status?.()||{},r=st.reloj||{};const a={speed:r.speed,pantalla:'dibujo',turnNum:st.turn,turnMax:null,inicioMs:r.turno===st.turn?r.inicio:null,origen:r.turno===st.turn?r.origen:null,ahoraMs:performance.now(),multijugador:participantesSala!==1};
+  // Participantes: lo observado en el vestíbulo; tras recargar (sin vestíbulo), lo que la composición en curso anotó al empezar (solo se
+  // pudo empezar en solitario). Sin ninguno de los dos, multijugador (DESCONOCIDO).
+  function relojTurno(){const st=P()?.status?.()||{},r=st.reloj||{},ca=libro?.composicionActiva?.();const multi=participantesSala!=null?participantesSala!==1:!(ca?.solitario===true);const a={speed:r.speed,pantalla:'dibujo',turnNum:st.turn,turnMax:null,inicioMs:r.turno===st.turn?r.inicio:null,origen:r.turno===st.turn?r.origen:null,ahoraMs:performance.now(),multijugador:multi};
    const t=N.estadoTemporal({reloj:N.restante(a),speed:Number.isInteger(r.speed)?r.speed:null,bloqueado:relojGartic(),multijugador:a.multijugador});
    return {reloj:t.reloj,turnoMs:t.estado==='LIMITADO_CONFIRMADO'?N.duracionTurno(a):null,temporal:t.estado};}
   const abs=v=>{const p=[[v[3],v[4]]];for(let i=5;i+1<v.length;i+=2){const q=p.at(-1);p.push([q[0]+v[i],q[1]+v[i+1]]);}return p;};
@@ -273,6 +275,10 @@
    // Preflight no superado: aviso transitorio (se vuelve a evaluar en 2 s); no envía nada ni toca el libro. Una orden explícita
    // rechazada se anula: no queda pendiente para dispararse más tarde.
    if(!d.permitido){rechazo={motivo:'No se puede enviar ahora: '+d.motivos.join(' · '),t:Date.now()};if(origen.manual)forzar=null;return;}rechazo=null;
+   if(plan.composicion&&!plan.composicion.continuacion){const tl=P()?.turnLog?.(),turnoAhora=P()?.status?.()?.turn;
+    if(!tl||tl.turn!==turnoAhora||!tl.base||tl.overflow){rechazo={motivo:'No se puede publicar la composición todavía: falta la lista del servidor de este turno',t:Date.now()};if(origen.manual)forzar=null;return;}
+    if(tl.items.length){bloqueo=`No se publica la composición: el turno ya tiene ${tl.items.length} operación(es) en Gartic que este proyecto no registra (¿una publicación anterior sin su libro?). No se envía nada encima.`;forzar=null;return;}
+    plan.composicion.base={n:tl.items.length,huella:N.huellaListaServidor(tl.items.map(x=>x.v))};plan.composicion.solitario=participantesSala===1;}
    inicios=[...inicios.slice(-9),{...origen,turno:doc?.turno??null,operaciones:plan.ops.length,composicion:!!plan.composicion,fecha:new Date().toISOString()}];
    const st=P().status(),D=doc,LB=libro;try{LB.abrir(plan);}catch(e){bloqueo='No se puede enviar: '+e.message;return;}
    // El libro se guarda al abrir el plan y cada ≤1 s durante el envío (marca enCurso): una recarga a mitad no lo olvida ni lo duplica.
@@ -293,7 +299,14 @@
    // El motivo de la última parada viene del libro (persistente): tras perder el socket o recargar, solo con la lista del servidor.
    const ult=libro.planes.at(-1)?.motivo||null,porSocket=CON_LISTA.has(ult)||[...libro.ops.values()].some(o=>o.estado==='incierta');
    if(!conLista&&porSocket){if(libro.planes.length&&[...libro.ops.values()].some(o=>!['verificada'].includes(o.estado)))bloqueo=bloqueo||'Conexión perdida o recarga durante el envío: comprueba con la lista del servidor antes de seguir';return false;}
-   if(conLista){const tl=P()?.turnLog?.();if(!tl||tl.turn!==doc.turno||!tl.base){bloqueo='No hay lista del servidor para este turno todavía: no se reanuda';return false;}libro.conciliar(tl.items.map(x=>x.v));}
+   const ca=libro.composicionActiva?.(),trasRecarga=[...libro.ops.values()].some(o=>o.estado==='incierta')||libro.planes.some(p=>/^restaurado tras recarga/.test(p.motivo||''));
+   if(conLista&&ca&&N.instantanea(doc).huella!==ca.id){bloqueo='Publicación interrumpida: el proyecto cambió desde que empezó la publicación; el plan anterior no se continúa (deshaz los cambios o publica en otro turno)';return false;}
+   if(conLista){const tl=P()?.turnLog?.();if(!tl||tl.turn!==doc.turno||!tl.base){bloqueo='No hay lista del servidor para este turno todavía: no se reanuda';return false;}
+    if(ca&&trasRecarga){// Tras recargar: solo vale la lista que devolvió el SERVIDOR (ningún elemento propio posterior), comprobada por contenido.
+     if(tl.overflow){bloqueo='Publicación interrumpida: la lista del servidor es demasiado larga para comprobarla';return false;}
+     if(tl.items.some(x=>x.o!=='s')){bloqueo='Publicación interrumpida: la lista del turno incluye escrituras posteriores a la recarga; no es solo la del servidor';return false;}
+     const rc=libro.reconciliarComposicion(ca.id,tl.items.map(x=>x.v));if(!rc.ok){bloqueo='Publicación interrumpida: '+rc.motivo;return false;}}
+    else libro.conciliar(tl.items.map(x=>x.v));}
    const r=N.reanudable(doc,libro,{conLista});if(!r.ok){bloqueo='No se reanuda: '+r.motivo;return false;}
    // Solo se guarda si algo cambió (un guardado de más reescribiría el contador de referencias con el valor en memoria).
    const cambio=r.liberadas.length>0||conLista;if(cambio)salSeq++;if(conLista){for(const p of libro.planes)if(CON_LISTA.has(p.motivo))p.motivo+=' (conciliado)';}bloqueo=null;if(cambio)guardar();return true;}
@@ -315,7 +328,7 @@
     const q=cuerpo.querySelector('.glt-capas-envio-cuenta');if(q){const txt=`Pendientes enviables ${sync.pendientes} · escritas en el socket ${sync.escritas} · comprobadas con la lista del turno ${sync.verificadas||0}${sync.escritas?' · álbum sin verificar':''}`;if(envio&&q.textContent!==txt)q.textContent=txt;}}}
   const pulso=setInterval(tick,400);estadoActual=()=>doc&&sync?{...sync,enCurso:!!envio,bloqueo,turno:doc.turno}:null;sig.addEventListener('abort',()=>{estadoActual=()=>null;},{once:true});sig.addEventListener('abort',()=>clearInterval(pulso),{once:true});
   const enviarAhora=()=>{ordenar();tick();};
-  const comprobarYReanudar=()=>{if(reanudarSiSeguro({conLista:true})&&(ordenar(),true))say('Comprobado con la lista del servidor: se reanuda el envío sin duplicados',3500);else say(bloqueo||'No se puede reanudar',4000);tick();pintarPanel();};
+  const comprobarYReanudar=()=>{if(envio){say('Ya hay un envío en curso: no se inicia otra reanudación',3000);return;}if(reanudarSiSeguro({conLista:true})&&(ordenar(),true))say('Comprobado con la lista del servidor: se reanuda el envío sin duplicados',3500);else say(bloqueo||'No se puede reanudar',4000);tick();pintarPanel();};
   // ── Acciones del panel (solo editan el documento local) ──
   const accion=fn=>()=>{forzar=null;try{fn();}catch(e){say(e.message,3000);}apilar();guardar();pintarPanel();};
   const enLibroCapa=id=>{const c=doc.capa(id);return c.historial.some(e=>e.publicada||libro?.estadoDe(e.local)!=null);};
@@ -402,7 +415,7 @@
    if(sync){const caja=el('div',{class:'glt-capas-envio','data-envio':sync.estado,role:'status'},[el('div',{class:'glt-capas-envio-motivo',text:sync.motivo}),
      el('div',{class:'glt-capas-sub glt-capas-envio-cuenta',text:`Pendientes enviables ${sync.pendientes} · excluidas ${excluidas} · escritas en el socket ${sync.escritas} · comprobadas con la lista del turno ${sync.verificadas||0}${sync.escritas?' · álbum sin verificar':''}`})]);
     const C=sync.composicion;if(C){const txt={calculando:'Composición: preparando…',lista:`Composición: ${C.operaciones} operaciones · ≈${Math.ceil((C.duracionMs||0)/1000)} s · zona de borradores exacta en la predicción${comp?.optimizacion?.valida?` · optimizada sin pérdida desde ${comp.optimizacion.base} (imagen idéntica)`:''}`,
-      bloqueada:'Composición: bloqueada',enviando:'Composición: envío en curso',parcial:`Composición: envío parcial (${C.estados?.escrita||0}+${C.estados?.verificada||0} de ${C.total}) · álbum no verificado`,
+      bloqueada:'Composición: bloqueada',enviando:'Composición: envío en curso',parcial:(()=>{const ver=C.estados?.verificada||0,esc=(C.estados?.escrita||0)+ver,pct=C.total?Math.floor(100*ver/C.total):0;return `Publicación interrumpida · plan ${C.total} · escritas ${esc} · comprobadas ${ver} · confirmado ${ver}/${C.total} (${pct} %) · pendientes ${C.total-ver} · álbum sin verificar`;})(),
       enviada:C.estado==='verificada'||C.estados?.verificada===C.total?`Composición enviada y comprobada con la lista del servidor (${C.total})`:`Composición enviada a nivel de transporte (${C.total} operaciones) · álbum no verificado`}[C.estado];
      if(txt)caja.append(el('div',{class:'glt-capas-sub glt-capas-composicion','data-composicion':C.estado,text:txt}));}
     for(const a of sync.avisos)caja.append(el('div',{class:'glt-capas-sub glt-capas-aviso-envio',text:'⚠ '+a}));
@@ -411,7 +424,7 @@
     if(C&&ultimaEdicion>=syncT)claveSync='';// estado anterior a la edición: el próximo pulso vuelve a pintar el panel
     const bs=[];if(sync.pendientes&&!envio&&(sync.estado==='local'||sync.sinReloj)&&!(C&&(sync.sinReloj||sync.noCabe||C.estado!=='lista'||ultimaEdicion>=syncT)))bs.push(el('button',{type:'button',onclick:enviarAhora,title:'Opcional: empieza a enviar ya (lo enviado no se puede retirar)'},['Enviar ahora']));
     if(envio&&!envio.parada)bs.push(el('button',{type:'button','data-accion':'detener',onclick:detenerEnvio,title:'Deja de enviar lo que falta. Lo ya escrito sigue en Gartic: detener no lo retira'},['Detener envío']));
-    if(bloqueo&&/lista del servidor|Conexión perdida|incierto/.test(bloqueo))bs.push(el('button',{type:'button',onclick:comprobarYReanudar,title:'Concilia con la lista del servidor y reanuda solo si no hay duplicados ni desorden'},['Comprobar y reanudar']));
+    if((bloqueo&&/lista del servidor|Conexión perdida|incierto|Publicación interrumpida/.test(bloqueo))||(!envio&&C?.estado==='parcial'))bs.push(el('button',{type:'button',onclick:comprobarYReanudar,title:'Concilia con la lista del servidor y reanuda solo si no hay duplicados ni desorden'},['Comprobar y reanudar']));
     if(bs.length)caja.append(el('div',{class:'glt-capas-mas'},bs));caja.setAttribute('data-extra','');cuerpo.append(caja);}
    const filaEnvio=new Map((sync?.filas||[]).map(f=>[f.id,f]));
    const cA=doc.capa(activa),m=montadas.get(activa),iA=doc.capas.indexOf(cA),borrar=confirmar?.k==='del:'+activa;

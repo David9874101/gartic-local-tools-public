@@ -60,7 +60,7 @@ console.log('— interrupciones');
 {const {d}=base(),l=new Libro({turno:T}),snap=instantanea(d),items=itemsDe(snap,30),plan=planComposicion(snap,items),cola=conCola(l);
  enviar(plan,l,cola,10);marcarEnviadas(d,l);const r=l.resumenComposicion(plan.composicion.id);
  ok('I1 corte a mitad: prefijo escrito, resto cancelado; nada se marca publicado',r.estado==='parcial'&&(r.estados.escrita||0)>=10&&(r.estados.cancelada||0)>0&&d.capas.every(c=>c.historial.every(e=>!e.publicada)),r);
- const sv=cola.servidor.length;const e=est(d,l);ok('I2 tras la parada: pausa «envío parcial», nunca se reinicia ni se reenvía solo',e.estado==='pausado'&&!e.accion&&/parcial/.test(e.motivo)&&cola.servidor.length===sv,e.motivo);
+ const sv=cola.servidor.length;const e=est(d,l);ok('I2 tras la parada: pausa «publicación interrumpida», nunca se reinicia ni se reenvía solo',e.estado==='pausado'&&!e.accion&&/interrumpida/.test(e.motivo)&&e.composicion?.estado==='parcial'&&cola.servidor.length===sv,e.motivo);
  const sinLista=reanudable(d,l,{conLista:false});ok('I3 sin la lista del servidor no se reanuda',!sinLista.ok&&/lista del servidor/.test(sinLista.motivo),sinLista);
  ok('I4 todas las entradas cubiertas constan en el libro (el integrador bloquea deshacer y vaciar con estadoDe)',d.capas.every(c=>c.historial.every(e=>l.estadoDe(e.local)==='parcial')));
  l.conciliar(cola.servidor);const conLista=reanudable(d,l,{conLista:true});ok('I5 con la lista: se libera solo el sufijo no escrito',conLista.ok&&conLista.liberadas.length===items.length-sv,conLista);
