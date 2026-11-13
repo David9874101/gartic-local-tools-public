@@ -255,7 +255,9 @@
    if(st.turn!==b.turno)return 'cambio de turno';if(st.roundsEnded!==b.rondas)return 'ronda terminada';
    if(pantalla()!=='draw')return 'fuera de la pantalla de dibujo';if((st.resync?.resent||0)!==b.reenviadas||st.resync?.state==='resending')return 'resincronización del emisor';if(envio.libro.anomalias.length)return 'anomalía en el libro';
    // Pestaña oculta: Chrome limita los temporizadores (≥1 s) y el envío se alargaría sin control; se para y se reanuda con la lista.
-   if(document.hidden)return 'pestaña oculta';if(envio.detener)return PARADA_USUARIO;return null;}
+   if(document.hidden||envio.oculta)return 'pestaña oculta';if(envio.detener)return PARADA_USUARIO;return null;}
+  // Ocultación breve (menos que un paso del bucle de envío): el evento la deja anotada y la parada es determinista (capas-detener-limites L5).
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&envio&&!envio.parada)envio.oculta=true;},{signal:sig});
   // Paradas que exigen la lista del servidor para continuar (no se reanudan solas aunque lo no escrito conste cancelado).
   const PARADA_USUARIO='detenido por el usuario',CON_LISTA=new Set(['socket','restaurado tras recarga',PARADA_USUARIO,'pestaña oculta']);
   // «Detener envío»: idempotente (doble clic = una parada). No retira de Gartic lo ya escrito: eso no se puede deshacer.
