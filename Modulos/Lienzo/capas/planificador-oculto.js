@@ -14,7 +14,14 @@
   if(!N||!R||!window.GLTTurnRender)return {ok:false,error:'interno',detalle:'planificador no cargado'};
   const v=N.validarSolicitudPlan(entrada);if(!v.ok)return {ok:false,error:'entrada',detalle:v.motivo};
   const snap=v.snap,t=performance.now(),RP=R.crearRepintado(),sinB=snap.capas.flatMap(c=>c.ops.filter(o=>o[0]!==2));
-  const antes=RP.sonda(sinB),res=RP.planificar(N.documentoDe(snap),{tol:0,modo:'elegido',soloZona:'cambios'}),despues=RP.sonda(sinB);
+  const antes=RP.sonda(sinB),res=RP.planificar(N.documentoDe(snap),{tol:0,modo:'elegido',soloZona:'cambios'});
+  // Optimización EXACTA (2026-11-13) solo si el plan base supera el límite de operaciones: misma imagen RGBA, verificada entera aquí; si no
+  // fuera idéntica se conserva el plan base. Los planes que ya caben (p. ej. el de 321 validado en real) no cambian.
+  const O=window.GLTCapasOptimizador,max=N.COMPOSICION.maxOps;
+  if(O&&Array.isArray(res.plan)&&res.plan.length>max){const o=O.crearOptimizador(RP).optimizar(res.plan,{maxOps:max});
+   if(o.ops<res.plan.length){res.optimizacion={base:res.plan.length,ops:o.ops,estrategia:o.estrategia,pincelesOmitidos:o.pincelesOmitidos,rectangulos:o.rectangulos,imagenIgual:true,ms:o.ms,pruebasRegion:o.pruebasRegion};res.planBase=res.plan;res.plan=o.plan;res.ops=o.ops;}
+   else res.optimizacion={base:res.plan.length,ops:res.plan.length,estrategia:'base',imagenIgual:true,ms:o.ms};}
+  const despues=RP.sonda(sinB);
   return {ok:true,huella:snap.huella,res,raster:{antes,despues},ms:Math.round(performance.now()-t),oculto:document.visibilityState};}
  chrome.runtime.onMessage.addListener((m,remitente,responder)=>{
   if(m?.type!=='gltCapasOculto')return;

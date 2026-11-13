@@ -11,7 +11,7 @@ ok(`los ${refs.length} archivos que cita el manifest existen`,!faltan.length,fal
 const bg=fs.readFileSync(path.join(PK,'background.js'),'utf8'),imp=[...bg.matchAll(/importScripts\('([^']+)'\)/g)].map(x=>x[1]);
 ok('todo lo que importa el service worker existe (incluido el planificador)',imp.includes('Modulos/Lienzo/capas/planificador-sw.js')&&imp.every(ex),imp);
 const html=fs.readFileSync(path.join(PK,'Modulos/Lienzo/capas/planificador-oculto.html'),'utf8'),src=[...html.matchAll(/src="([^"]+)"/g)].map(x=>path.posix.normalize('Modulos/Lienzo/capas/'+x[1]));
-ok('el documento oculto y sus cuatro scripts existen',src.length===4&&src.every(ex),src);
+ok('el documento oculto y sus cinco scripts existen (con el optimizador exacto)',src.length===5&&src.every(ex)&&src.includes('Modulos/Lienzo/capas/capas-optimizador.js'),src);
 ok('el planificador ya no se inyecta en la página de Gartic',!refs.includes('Modulos/Lienzo/capas/capas-repintado.js')&&ex('Modulos/Lienzo/capas/capas-repintado.js'));
 ok('ajustes experimentales desactivados por defecto en el código del paquete',/let ajustes=\{activo:false,envio:true,repintado:false\}/.test(fs.readFileSync(path.join(PK,'Modulos/Lienzo/capas/capas-lienzo.js'),'utf8')));
 // Cada archivo = el del commit (salvo manifest, LEEME y VERSION).
@@ -23,7 +23,7 @@ const empaquetado=['Core','Modulos',...Object.keys(V.archivos).filter(f=>!f.incl
 const cambiado=execFileSync('git',['-C',WT,'diff','--name-only',V.commit,'HEAD','--',...empaquetado]).toString().trim();
 ok(`${n} archivos idénticos byte a byte al commit ${V.commit.slice(0,7)}, huellas correctas y sin cambios en lo empaquetado hasta HEAD`,!dif.length&&!cambiado,{dif:dif.slice(0,5),cambiado:cambiado.split('\n').slice(0,5)});
 const gen=execFileSync('node',[path.join(PK,'Modulos/Lienzo/capas/empaquetar.mjs'),'--comprobar']).toString();
-ok('scripts generados del paquete al día con sus fuentes (capas-nucleo.js y capas-repintado.js)',/capas-nucleo\.js al día/.test(gen)&&/capas-repintado\.js al día/.test(gen),gen.trim());
+ok('scripts generados del paquete al día con sus fuentes (capas-nucleo.js, capas-repintado.js y capas-optimizador.js)',/capas-nucleo\.js al día/.test(gen)&&/capas-repintado\.js al día/.test(gen)&&/capas-optimizador\.js al día/.test(gen),gen.trim());
 // _metadata/generated_indexed_rulesets lo escribe el propio navegador al cargar la carpeta (índice de declarative_net_request): se tolera solo eso.
 const meta=ex('_metadata')?fs.readdirSync(path.join(PK,'_metadata'),{recursive:true}).map(f=>String(f).replace(/\\/g,'/')).filter(f=>fs.statSync(path.join(PK,'_metadata',f)).isFile()):[];
 ok('sin restos de pruebas ni metadatos ajenos en el paquete',!ex('tests')&&!ex('laboratorio')&&!ex('docs')&&meta.every(f=>/^generated_indexed_rulesets\/_ruleset\d+$/.test(f)),meta);

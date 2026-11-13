@@ -24,8 +24,20 @@ export function empaquetarRepintado(){let s=fs.readFileSync(path.join(AQUI,'repi
  if(exp.join()!=='crearRepintado'||/\bexport\b/.test(s.replace(/\/\/.*$/gm,'')))throw Error('repintado.mjs: solo se admite «export function crearRepintado»');
  return `// GENERADO por Modulos/Lienzo/capas/empaquetar.mjs desde repintado.mjs. NO EDITAR A MANO: se edita el módulo y se regenera.\n`+
   `(()=>{'use strict';if(window.GLTCapasRepintado)return;\n${s.trim()}\nwindow.GLTCapasRepintado=Object.freeze({crearRepintado});\n})();\n`;}
+// capas-optimizador.js desde optimizar.mjs (optimizador exacto del plan, 2026-11-13): mismo método, window.GLTCapasOptimizador.
+export function empaquetarOptimizador(){let s=fs.readFileSync(path.join(AQUI,'optimizar.mjs'),'utf8');
+ if(/^\s*import\s/m.test(s))throw Error('optimizar.mjs: importación no admitida');
+ const exp=[];s=s.replace(/^export\s+function\s+([A-Za-z_$][\w$]*)/gm,(_,n)=>{exp.push(n);return `function ${n}`;});
+ if(exp.join()!=='crearOptimizador'||/export/.test(s.replace(/\/\/.*$/gm,'')))throw Error('optimizar.mjs: solo se admite «export function crearOptimizador»');
+ return `// GENERADO por Modulos/Lienzo/capas/empaquetar.mjs desde optimizar.mjs. NO EDITAR A MANO: se edita el módulo y se regenera.
+`+
+  `(()=>{'use strict';if(window.GLTCapasOptimizador)return;
+${s.trim()}
+window.GLTCapasOptimizador=Object.freeze({crearOptimizador});
+})();
+`;}
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- const salidas=[['capas-nucleo.js',empaquetar()],['capas-repintado.js',empaquetarRepintado()]];let mal=0;
+ const salidas=[['capas-nucleo.js',empaquetar()],['capas-repintado.js',empaquetarRepintado()],['capas-optimizador.js',empaquetarOptimizador()]];let mal=0;
  for(const [n,txt] of salidas){const out=path.join(AQUI,n);
   if(process.argv.includes('--comprobar')){const ok=fs.existsSync(out)&&fs.readFileSync(out,'utf8')===txt;if(!ok)mal++;console.log(ok?`${n} al día`:`${n} DESACTUALIZADO: node Modulos/Lienzo/capas/empaquetar.mjs`);}
   else{fs.writeFileSync(out,txt);console.log('escrito',out,txt.length,'bytes');}}
