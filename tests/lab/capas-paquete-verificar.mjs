@@ -18,10 +18,15 @@ ok('ajustes experimentales desactivados por defecto en el código del paquete',/
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');let dif=[],n=0;
 for(const [f,h] of Object.entries(V.archivos)){const b=fs.readFileSync(path.join(PK,f));if(sha(b)!==h){dif.push('huella:'+f);continue;}if(['manifest.json','LEEME_CAPAS_COMPOSICION.md'].includes(f))continue;n++;
  const g=execFileSync('git',['-C',WT,'show',`${V.commit}:${f}`],{maxBuffer:1<<26});if(!g.equals(b))dif.push('commit:'+f);}
-ok(`${n} archivos idénticos byte a byte al commit ${V.commit.slice(0,7)} y huellas del paquete correctas`,!dif.length&&V.commit===execFileSync('git',['-C',WT,'rev-parse','HEAD']).toString().trim(),dif.slice(0,5));
+// HEAD puede avanzar con commits que no tocan lo empaquetado (pruebas, docs): se exige que el código empaquetado no haya cambiado desde V.commit.
+const empaquetado=['Core','Modulos',...Object.keys(V.archivos).filter(f=>!f.includes('/')&&!['LEEME_CAPAS_COMPOSICION.md'].includes(f))];
+const cambiado=execFileSync('git',['-C',WT,'diff','--name-only',V.commit,'HEAD','--',...empaquetado]).toString().trim();
+ok(`${n} archivos idénticos byte a byte al commit ${V.commit.slice(0,7)}, huellas correctas y sin cambios en lo empaquetado hasta HEAD`,!dif.length&&!cambiado,{dif:dif.slice(0,5),cambiado:cambiado.split('\n').slice(0,5)});
 const gen=execFileSync('node',[path.join(PK,'Modulos/Lienzo/capas/empaquetar.mjs'),'--comprobar']).toString();
 ok('scripts generados del paquete al día con sus fuentes (capas-nucleo.js y capas-repintado.js)',/capas-nucleo\.js al día/.test(gen)&&/capas-repintado\.js al día/.test(gen),gen.trim());
-ok('sin restos de pruebas ni metadatos en el paquete',!ex('tests')&&!ex('laboratorio')&&!ex('_metadata')&&!ex('docs'));
+// _metadata/generated_indexed_rulesets lo escribe el propio navegador al cargar la carpeta (índice de declarative_net_request): se tolera solo eso.
+const meta=ex('_metadata')?fs.readdirSync(path.join(PK,'_metadata'),{recursive:true}).map(f=>String(f).replace(/\\/g,'/')).filter(f=>fs.statSync(path.join(PK,'_metadata',f)).isFile()):[];
+ok('sin restos de pruebas ni metadatos ajenos en el paquete',!ex('tests')&&!ex('laboratorio')&&!ex('docs')&&meta.every(f=>/^generated_indexed_rulesets\/_ruleset\d+$/.test(f)),meta);
 // Carga como extensión descomprimida: copia idéntica (Chrome escribe _metadata en la carpeta que carga).
 const T=fs.mkdtempSync(path.join(os.tmpdir(),'glt-paquete-')),copia=path.join(T,'ext');fs.cpSync(PK,copia,{recursive:true});
 let helper=fs.readFileSync('C:/GarticPhoneMod/research-tools/lib/ext-lab.mjs','utf8').replace('  reapOrphanLabChromes();','  // Solo este navegador.');
