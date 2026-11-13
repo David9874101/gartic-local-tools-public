@@ -19,7 +19,7 @@ try{const page=await browser.newPage();await page.setContent('<html><body></body
   const delta=p=>[p[0][0],p[0][1],...p.slice(1).flatMap((q,i)=>[q[0]-p[i][0],q[1]-p[i][1]])];
   window.__P=(c,g,a,pts)=>[1,0,[c,g,a],...delta(pts)];window.__B=(g,pts)=>[2,0,g,...delta(pts)];
   window.__recta=(x0,y0,x1,y1,n=8)=>Array.from({length:n+1},(_,i)=>[Math.round(x0+(x1-x0)*i/n),Math.round(y0+(y1-y0)*i/n)]);
-  window.__calcular=doc=>{const snap=N.instantanea(doc),res=RP.planificar(N.documentoDe(snap),{tol:0,modo:'elegido',soloZona:'cambios'}),val=N.validarComposicion(snap,res);
+  window.__calcular=doc=>{const snap=N.instantanea(doc),sinB=snap.capas.flatMap(c=>c.ops.filter(v=>v[0]!==2)),antes=RP.sonda(sinB),res=RP.planificar(N.documentoDe(snap),{tol:0,modo:'elegido',soloZona:'cambios'}),despues=RP.sonda(sinB),val=N.validarComposicion(snap,res,{raster:{antes,despues}});
    return {snap:{huella:snap.huella,operaciones:snap.operaciones,borradores:snap.borradores,cubre:snap.cubre.length,tope:snap.tope},plan:res.plan,val,ms:res.ms,elegidos:res.elegidos,predictores:res.predictores,parches:res.parches};};
   window.__compararPNG=async(ops,url)=>{const img=new Image();img.src=url;await img.decode();const A=RP.pix(img),M=RP.pix(RP.flat(ops));let px=0,max=0;for(let i=0;i<A.length;i+=4){const m=Math.max(Math.abs(A[i]-M[i]),Math.abs(A[i+1]-M[i+1]),Math.abs(A[i+2]-M[i+2]),Math.abs(A[i+3]-M[i+3]));if(m){px++;if(m>max)max=m;}}return {px,max};};});
 
@@ -27,7 +27,8 @@ try{const page=await browser.newPage();await page.setContent('<html><body></body
  const proy=JSON.parse(fs.readFileSync(PROY,'utf8')),p321=fs.readFileSync(PLAN321,'utf8');
  const r321=await page.evaluate(async({proy})=>{const N=window.GLTCapasNucleo,doc=N.Documento.importar(proy.documento);
   const directo=window.__RP.planificar(proy.documento,{tol:0,modo:'elegido',soloZona:'cambios'});const c=window.__calcular(doc);
-  return {directo:JSON.stringify(directo.plan),porInstantanea:JSON.stringify(c.plan),val:c.val,snap:c.snap,ms:c.ms,necesita:!!N.necesitaComposicion(doc),eleg:N.elegible(doc,new N.Libro({turno:doc.turno}))};},{proy});
+  const sinR=N.validarComposicion(N.instantanea(doc),directo);
+  return {sinR:sinR.motivos,directo:JSON.stringify(directo.plan),porInstantanea:JSON.stringify(c.plan),val:c.val,snap:c.snap,ms:c.ms,necesita:!!N.necesitaComposicion(doc),eleg:N.elegible(doc,new N.Libro({turno:doc.turno}))};},{proy});
  check('R1 el planificador del producto reproduce byte a byte el plan validado (desde el documento)',r321.directo===p321,{bytes:r321.directo.length,esperado:p321.length});
  check('R2 y desde la instantánea inmutable (la vía del integrador)',r321.porInstantanea===p321,{snap:r321.snap});
  check('R3 speedpaintFail necesita composición y es elegible',r321.necesita&&r321.eleg.ok,r321.eleg);
@@ -38,6 +39,8 @@ try{const page=await browser.newPage();await page.setContent('<html><body></body
  else check('R5 evidencia del álbum real disponible',false,{falta:album});
  const r2=await page.evaluate(({proy})=>JSON.stringify(window.__calcular(window.GLTCapasNucleo.Documento.importar(proy.documento)).plan),{proy});
  check('R6 determinista: dos cálculos, el mismo plan',r2===p321,{});
+ check('R7 sonda: ráster determinista y con la huella validada en el álbum real',r321.val.raster?.determinista===true&&r321.val.raster?.huella==='0745481a',r321.val.raster);
+ check('R8 sin sonda del ráster el plan no se acepta',r321.sinR.some(m=>/sonda/.test(m)),r321.sinR);
 
  // ── 2. Casos sintéticos ──
  const casos=await page.evaluate(()=>{const N=window.GLTCapasNucleo,{__P:P,__B:B,__recta:recta}=window,out={};
@@ -97,5 +100,13 @@ try{const page=await browser.newPage();await page.setContent('<html><body></body
   return {ops:plan.ops.length,locales:new Set(plan.ops.map(o=>o.local)).size,items:JSON.stringify(plan.items)===JSON.stringify(c.plan),cubre:plan.composicion.cubre.length,cubiertas:cub.every(x=>l.estadoDe(x)==='encolada'),dup,tope:plan.capas[0],ultima:doc.capas.at(-1).id};},{proy});
  check('L1 plan de envío: 321 locales únicos, items = plan validado, cubre todas las entradas y bloquea un segundo plan',lib.ops===321&&lib.locales===321&&lib.items&&lib.cubiertas&&lib.dup,lib);
 }finally{await browser.close();}
+// ── 4. Ráster distinto del validado (misma entrada): el plan se bloquea por el ráster, nunca se acepta en silencio ──
+for(const [nombre,flags,espera] of [['lienzo sin acelerar',['--disable-accelerated-2d-canvas'],/sin validar/],['Skia Graphite',['--enable-features=SkiaGraphite'],/sin validar|no es determinista|cambió/]]){
+ const b=await chromium.launch({headless:true,args:['--no-sandbox',...flags],...(chrome?{executablePath:chrome}:{})});
+ try{const page=await b.newPage();await page.setContent('<html><body></body></html>');for(const f of ['Modulos/Lienzo/turn-render.js','Modulos/Lienzo/capas/capas-nucleo.js','Modulos/Lienzo/capas/capas-repintado.js'])await page.addScriptTag({path:path.join(repo,f)});
+  const r=await page.evaluate(({proy})=>{const N=window.GLTCapasNucleo,RP=window.GLTCapasRepintado.crearRepintado(),snap=N.instantanea(N.Documento.importar(proy.documento)),sinB=snap.capas.flatMap(c=>c.ops.filter(v=>v[0]!==2)),antes=RP.sonda(sinB),res=RP.planificar(N.documentoDe(snap),{tol:0,modo:'elegido',soloZona:'cambios'}),despues=RP.sonda(sinB),v=N.validarComposicion(snap,res,{raster:{antes,despues}});
+   return {huella:snap.huella,ops:res.ops,ok:v.ok,motivos:v.motivos,raster:v.raster};},{proy:JSON.parse(fs.readFileSync(PROY,'utf8'))});
+  check(`X ${nombre}: misma instantánea, plan bloqueado por el ráster`,r.huella==='294b3172a5476848'&&r.ok===false&&r.motivos.some(m=>espera.test(m)),r);}
+ finally{await b.close();}}
 const ok=rows.filter(r=>r.ok).length;fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify({ok,total:rows.length,rows,ms:Date.now()-t0},null,1));
 console.log(`${ok===rows.length?'OK':'FALLOS'} capas-composicion-modelo ${ok}/${rows.length} en ${Math.round((Date.now()-t0)/1000)} s`);process.exitCode=ok===rows.length?0:1;

@@ -356,6 +356,15 @@ M.composicion=(()=>{
 const {validarOp}=M.documento;
 const {planificar,RITMO_MS}=M.planificador;
 const COMPOSICION=Object.freeze({maxOps:400,maxBorradores:24,maxPredictoresPorBorrador:12,W:1516,H:848});
+// Ráster validado en el álbum real (plan de 321, 0 px): huella de la sonda de repintado.mjs en Chrome 157 con el lienzo 2D acelerado
+// por Ganesh (D3D11, NVIDIA) del laboratorio. Medido 2026-11-13: sin acelerar → d8324fc3 (plan de 353); Skia Graphite → ea432544 y no
+// siempre determinista. Solo se acepta un plan calculado con este ráster, estable antes y después del cálculo.
+const RASTER_VALIDADO=Object.freeze(['0745481a']);
+function validarRaster(r){const m=[];if(!r?.antes||!r?.despues)return ['sin sonda del ráster del navegador'];
+ if(!r.antes.determinista||!r.despues.determinista)m.push('el ráster de este navegador no es determinista (el mismo dibujo pintado dos veces da píxeles distintos; p. ej. Skia Graphite)');
+ if(r.antes.huella!==r.despues.huella||r.antes.dibujo?.huella!==r.despues.dibujo?.huella)m.push('el ráster cambió durante el cálculo');
+ if(!RASTER_VALIDADO.includes(r.antes.huella))m.push(`ráster sin validar en el álbum real (huella ${r.antes.huella}, ${r.antes.modo}; validado: ${RASTER_VALIDADO.join(', ')})`);
+ return m;}
 const copia=x=>JSON.parse(JSON.stringify(x));
 const fnv=s=>{let h=0xcbf29ce484222325n;for(let i=0;i<s.length;i++){h^=BigInt(s.charCodeAt(i));h=h*0x100000001b3n&0xffffffffffffffffn;}return h.toString(16).padStart(16,'0');};
 const sinId=v=>{const w=copia(v);w[1]=0;return w;};
@@ -392,7 +401,8 @@ function elegible(doc,libro,{modo='estandar'}={}){const m=[],avisos=[];
 // Validación del resultado de repintado.mjs contra la instantánea. Exige: solo pinceles (1) y rectángulos (6) válidos del protocolo,
 // dentro de 1516×848, id 0, rectángulos de grosor 1 y opacidad 10; las operaciones originales (sin borradores) en su orden; predictores
 // acotados; tolerancia 0 y fidelidad prevista exacta (0 px en la zona que cambian los borradores; fuera, idéntico a publicar sin borradores).
-function validarComposicion(snap,res){const m=[],plan=res?.plan,{W,H}=COMPOSICION;
+function validarComposicion(snap,res,{raster=null}={}){const m=[],plan=res?.plan,{W,H}=COMPOSICION;
+ m.push(...validarRaster(raster));
  if(!Array.isArray(plan)||!plan.length)return {ok:false,motivos:['plan vacío o ausente']};
  if(plan.length>COMPOSICION.maxOps)m.push(`${plan.length} operaciones (máximo ${COMPOSICION.maxOps})`);
  let pinceles=0,rect=0;
@@ -410,7 +420,7 @@ function validarComposicion(snap,res){const m=[],plan=res?.plan,{W,H}=COMPOSICIO
  if(res.tol!==0||res.soloZona!=='cambios')m.push('el plan no es el exacto por zona de cambios (tolerancia 0)');
  if(!res.dentroDeZona||res.dentroDeZona.px!==0)m.push(`la predicción no es exacta en la zona de los borradores (${res.dentroDeZona?.px??'?'} px)`);
  if(res.fueraIgualAPublicacionNormal!==true)m.push('fuera de la zona, la predicción no coincide con publicar sin borradores');
- return {ok:!m.length,motivos:m,operaciones:plan.length,pinceles,rectangulos:rect,originales:orig.length,predictores,duracionMs:duracionComposicion(plan.length),
+ return {ok:!m.length,motivos:m,raster:raster?{huella:raster.antes?.huella??null,modo:raster.antes?.modo??null,determinista:!!(raster.antes?.determinista&&raster.despues?.determinista)}:null,operaciones:plan.length,pinceles,rectangulos:rect,originales:orig.length,predictores,duracionMs:duracionComposicion(plan.length),
   fidelidad:{zonaPx:res.enZona??null,dentroDeZona:res.dentroDeZona??null,fueraIgualAPublicacionNormal:res.fueraIgualAPublicacionNormal??null,frenteALaVistaPorCapas:res.metricas?{px:res.metricas.px,max:res.metricas.max}:null}};}
 const duracionComposicion=n=>n?(n-1)*RITMO_MS:0;
 // Plan de envío de una composición ya validada (para Libro.abrir y el integrador). Locales sintéticos «m<huella>:<índice>»: no son entradas
@@ -427,7 +437,7 @@ function continuacionComposicion(libro,{sal=''}={}){const c=libro.composicionAct
  const ops=faltan.map(x=>({v:copia(c.items[x.k]),capa:c.capa,local:x.l,indice:x.k}));
  return {turno:c.turno,capas:[c.capa],ops,items:ops.map(o=>o.v),incidencias:[],compatible:true,huella:fnv(JSON.stringify(ops.map(o=>o.v))+'|'+c.id+'|continuación '+k0+'|'+sal),
   composicion:{id:c.id,turno:c.turno,total:c.locales.length,continuacion:true,desde:k0}};}
-return {COMPOSICION,instantanea,documentoDe,necesitaComposicion,elegible,validarComposicion,duracionComposicion,planComposicion,continuacionComposicion};})();
+return {COMPOSICION,RASTER_VALIDADO,validarRaster,instantanea,documentoDe,necesitaComposicion,elegible,validarComposicion,duracionComposicion,planComposicion,continuacionComposicion};})();
 // ── envio.mjs ──
 M.envio=(()=>{
 // Núcleo de capas (experimental, puro) · Envío automático a Gartic SIN botón obligatorio (2026-11-07).

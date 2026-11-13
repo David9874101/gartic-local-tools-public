@@ -186,18 +186,22 @@
   const trazoEnCurso=()=>[...montadas.values()].some(m=>m.painter.active!=null);
   function calcularComposicion(urgente){if(calculando||!doc||envio||!window.GLTCapasRepintado||trazoEnCurso())return;if(!urgente&&Date.now()-ultimaEdicion<900)return;
    const snap=N.instantanea(doc);if(comp?.snapshot===snap.huella)return;calculando=true;
-   try{const t=performance.now(),res=window.GLTCapasRepintado.crearRepintado().planificar(N.documentoDe(snap),{tol:0,modo:'elegido',soloZona:'cambios'}),v=N.validarComposicion(snap,res);
-    comp={snapshot:snap.huella,estado:v.ok?'lista':'bloqueada',motivo:v.ok?null:v.motivos.join(' · '),operaciones:v.operaciones,duracionMs:v.duracionMs,fidelidad:v.fidelidad,validacion:v,items:v.ok?res.plan:null,elegidos:res.elegidos,ms:Math.round(performance.now()-t),calculada:Date.now(),capas:snap.capas.length,cubre:snap.cubre.length};}
+   // Sonda del ráster antes y después (determinismo y huella del ráster validado en el álbum real): sin ella, el plan no se acepta.
+   try{const t=performance.now(),RP=window.GLTCapasRepintado.crearRepintado(),sinB=snap.capas.flatMap(c=>c.ops.filter(v=>v[0]!==2)),antes=RP.sonda(sinB),res=RP.planificar(N.documentoDe(snap),{tol:0,modo:'elegido',soloZona:'cambios'}),despues=RP.sonda(sinB),v=N.validarComposicion(snap,res,{raster:{antes,despues}});
+    comp={snapshot:snap.huella,estado:v.ok?'lista':'bloqueada',motivo:v.ok?null:v.motivos.join(' · '),operaciones:v.operaciones,duracionMs:v.duracionMs,fidelidad:v.fidelidad,raster:{antes,despues},validacion:v,items:v.ok?res.plan:null,planCalculado:res.plan,elegidos:res.elegidos,ms:Math.round(performance.now()-t),calculada:Date.now(),capas:snap.capas.length,cubre:snap.cubre.length};}
    catch(e){comp={snapshot:snap.huella,estado:'bloqueada',motivo:'error al calcular: '+String(e?.message||e).slice(0,140),calculada:Date.now()};}
    finally{calculando=false;}}
+  // Entorno de ráster para el diagnóstico (navegador y GPU; nada de cuenta, sala ni perfil).
+  function entorno(){let gpu=null;try{const g=document.createElement('canvas').getContext('webgl'),e=g?.getExtension('WEBGL_debug_renderer_info');gpu=e?String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)).slice(0,160):null;g?.getExtension('WEBGL_lose_context')?.loseContext();}catch{}
+   return {navegador:String(navigator.userAgent).slice(0,200),gpu,rasterValidado:[...N.RASTER_VALIDADO]};}
   // Diagnóstico exportable (sin datos de cuenta ni de sala): instantánea, validación, plan y estado de cada operación en el libro.
   function diagnosticoComposicion(){const c=libro?.composiciones?.at(-1);return {schema:'glt-capas-composicion-diagnostico-v1',fecha:new Date().toISOString(),turno:doc?.turno??null,ajuste:!!ajustes.repintado,
-   politica:sync?{estado:sync.estado,motivo:sync.motivo,composicion:sync.composicion??null}:null,calculo:comp?{...comp,items:undefined,plan:comp.items}:null,
+   entorno:entorno(),politica:sync?{estado:sync.estado,motivo:sync.motivo,composicion:sync.composicion??null}:null,calculo:comp?{...comp,items:undefined,planCalculado:undefined,plan:comp.planCalculado??comp.items??null,planAceptado:!!comp.items}:null,
    libro:c?{...libro.resumenComposicion(c.id),operaciones:c.locales.map((l,k)=>{const o=libro.ops.get(l);return {indice:k,estado:o?.estado??'liberada',idGartic:o?.idGartic??null,ref:o?.ref??null,v:c.items[k]};})}:null,anomalias:libro?.anomalias??[]};}
   function exportarDiagnostico(){const u=URL.createObjectURL(new Blob([JSON.stringify(diagnosticoComposicion(),null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-composicion-turno${doc?.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('Diagnóstico de la composición exportado (JSON)');}
   composicionActual=()=>doc?{ajuste:!!ajustes.repintado,calculo:comp?{snapshot:comp.snapshot,estado:comp.estado,motivo:comp.motivo,operaciones:comp.operaciones??null,duracionMs:comp.duracionMs??null,fidelidad:comp.fidelidad??null,ms:comp.ms??null}:null,
-   politica:sync?.composicion??null,libro:libro?.composiciones?.length?libro.resumenComposicion(libro.composiciones.at(-1).id):null,instantanea:N.instantanea(doc).huella}:null;
+   raster:comp?.validacion?.raster??null,politica:sync?.composicion??null,libro:libro?.composiciones?.length?libro.resumenComposicion(libro.composiciones.at(-1).id):null,instantanea:N.instantanea(doc).huella}:null;
   sig.addEventListener('abort',()=>{composicionActual=()=>null;},{once:true});
   // Despacho del emisor (programada, escrita, cancelada…): al libro, que detecta escrituras no solicitadas (R1).
   const offDespacho=window.GLTProtocolChannel?.on?.('dispatch',d=>{const lb=envio?.libro||libro,ref=d?.sourceStrokeId??d?.actionId;if(!lb||!Number.isInteger(ref)||!lb.porRef(ref))return;

@@ -125,7 +125,18 @@ function crearRepintado({cpu=false,render=null}={}){
    planoSinBorradores_vs_localSinBorradores:diff(pix(local(d,true)),F),planoSinBorradores_vs_objetivo:diff(pix(local(d)),F,zona),pixelesZona:zona.reduce((a,b)=>a+b,0)};}
  // Comprobación del modelo plano: capa transparente compuesta sobre blanco frente a dibujo directo sobre blanco.
  function modelos(ops){const a=pix(flat(ops)),c=paper();ctx(c).drawImage(capa(ops),0,0);return diff(a,pix(c));}
- return Object.freeze({planificar,referencias,empaquetar,diff,flat,local,modelos,pix,cpu});
+ // ── Añadido al envoltorio (2026-11-13), NO cambia el algoritmo: sonda del ráster del navegador. El plan solo vale si el lienzo 2D por
+ // defecto pinta igual que el validado en el álbum real y de forma determinista. Medido: con Skia Graphite el mismo dibujo pintado dos
+ // veces difiere (no determinista) y con el lienzo sin acelerar el ráster es otro (plan de 353 en vez de 321). huella: FNV-1a de 32 bits de
+ // los píxeles de una figura fija (pinceles de varios grosores y opacidades y un rectángulo). modo: 'cpu' si el lienzo por defecto pinta
+ // igual que uno de CPU (willReadFrequently), si no 'acelerado'. ops: además, el propio dibujo pintado dos veces debe dar lo mismo.
+ const SONDA=[[1,0,['#E02020',28,3],40,40,60,10,60,-10,40,25],[1,0,['#2040E0',18,5],60,100,80,-30,40,20],[1,0,['#20A040',3,10],20,20,150,60,-40,50],[1,0,['#FFD3C9',8,10],100,30,-50,70,30,20],[1,0,['#202020',24,1],200,60,90,40],[6,0,['#7F6F6E',1,10],10,130,30,150]];
+ const huellaPix=P=>{let h=0x811c9dc5;for(let i=0;i<P.length;i++){h^=P[i];h=Math.imul(h,16777619)>>>0;}return h.toString(16).padStart(8,'0');};
+ function sonda(ops=null){const a=huellaPix(pix(flat(SONDA))),b=huellaPix(pix(flat(SONDA)));
+  const c=cv(),k=c.getContext('2d',{willReadFrequently:true});k.fillStyle='#fff';k.fillRect(0,0,W,H);RENDER.draw(k,SONDA,false);const enCpu=huellaPix(k.getImageData(0,0,W,H).data);
+  let dibujo=null;if(ops){const x=huellaPix(pix(flat(ops))),y=huellaPix(pix(flat(ops)));dibujo={igual:x===y,huella:x};}
+  return {huella:a,determinista:a===b&&(!dibujo||dibujo.igual),modo:a===enCpu?'cpu':'acelerado',dibujo};}
+ return Object.freeze({planificar,referencias,empaquetar,diff,flat,local,modelos,pix,cpu,sonda});
 }
 window.GLTCapasRepintado=Object.freeze({crearRepintado});
 })();

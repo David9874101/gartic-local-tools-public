@@ -4,7 +4,7 @@
 import {Documento} from '../../Modulos/Lienzo/capas/nucleo/documento.mjs';import {Libro} from '../../Modulos/Lienzo/capas/nucleo/libro.mjs';
 import {efectosDeParada} from '../../Modulos/Lienzo/capas/nucleo/planificador.mjs';
 import {estadoEnvio,marcarEnviadas,reanudable,frontera,planDe} from '../../Modulos/Lienzo/capas/nucleo/envio.mjs';
-import {instantanea,planComposicion,continuacionComposicion,necesitaComposicion,elegible} from '../../Modulos/Lienzo/capas/nucleo/composicion.mjs';
+import {instantanea,planComposicion,continuacionComposicion,necesitaComposicion,elegible,validarRaster,validarComposicion,RASTER_VALIDADO} from '../../Modulos/Lienzo/capas/nucleo/composicion.mjs';
 import {ok,lanza,P,B,recta,ColaSimulada,publicar} from './comun.mjs';
 const T=5;
 // Documento tipo: capa A con dos trazos, capa B con un trazo y un borrador que cruza A (borrador entre capas).
@@ -91,3 +91,14 @@ console.log('— integridad del libro');
  ok('B3b continuación de una composición inexistente: rechazada',lanza(()=>new Libro({turno:T}).abrir({...plan,huella:'y',composicion:{...plan.composicion,continuacion:true}})));
  ok('B4 libro importado con una composición dañada: rechazado',lanza(()=>Libro.importar({...l.exportar(),composiciones:[{id:'x',locales:[1],items:[],cubre:[]}]})));
  const otro={...planDe(d,new Libro({turno:T}),d.capas[0].id),huella:'z'};ok('B5 un plan normal con entradas cubiertas: rechazado',lanza(()=>l.abrir(otro)));}
+
+console.log('— ráster del navegador (diagnóstico 2026-11-13: 836 operaciones con otro ráster)');
+{const S=(huella,det=true,dib='b1ed152a',modo='acelerado')=>({huella,determinista:det,modo,dibujo:{igual:det,huella:dib}}),V=RASTER_VALIDADO[0];
+ ok('V1 ráster validado, estable antes y después: aceptado',!validarRaster({antes:S(V),despues:S(V)}).length);
+ ok('V2 sin sonda: rechazado',validarRaster(null).some(m=>/sonda/.test(m)));
+ ok('V3 lienzo sin acelerar (d8324fc3): rechazado aunque sea determinista',validarRaster({antes:S('d8324fc3',true,'38ddb236','cpu'),despues:S('d8324fc3',true,'38ddb236','cpu')}).some(m=>/sin validar/.test(m)));
+ ok('V4 no determinista (Graphite): rechazado',validarRaster({antes:S('ea432544',false),despues:S('ea432544',false)}).some(m=>/no es determinista/.test(m)));
+ ok('V5 el ráster cambia durante el cálculo: rechazado',validarRaster({antes:S(V),despues:S(V,true,'otro')}).some(m=>/cambió/.test(m)));
+ const {d}=base(),snap=instantanea(d),plan=snap.capas.flatMap(c=>c.ops.filter(v=>v[0]!==2)),res={plan,tol:0,soloZona:'cambios',dentroDeZona:{px:0,max:0},fueraIgualAPublicacionNormal:true,enZona:10,metricas:{px:0,max:0}};
+ const okV=validarComposicion(snap,res,{raster:{antes:S(V),despues:S(V)}}),noV=validarComposicion(snap,res,{raster:{antes:S('d8324fc3'),despues:S('d8324fc3')}});
+ ok('V6 el mismo plan exacto: válido con el ráster validado y bloqueado con otro',okV.ok&&!noV.ok&&noV.raster.huella==='d8324fc3',{ok:okV.motivos,no:noV.motivos});}
