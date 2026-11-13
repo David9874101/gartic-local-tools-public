@@ -13,13 +13,18 @@
 // (el usuario eligió dibujar normal en ESTE turno: se envía como siempre).
 // Interfaz: sección en Core (details.glt-core-addon) para activarlo y una ventana del gestor central de Core (GLTCore.windows) para el
 // panel, que decide posición, compactación, minimización y colisiones; aquí solo se pinta su contenido. Solo tokens --glt-*.
+// Repintado multicapa (EXPERIMENTAL, 2026-11-13, ajuste «repintado», desactivado por defecto): si en un turno vacío el proyecto solo choca
+// por borrador entre capas, la política (nucleo/envio.mjs) pide publicar la COMPOSICIÓN entera. Aquí se calcula el plan con
+// GLTCapasRepintado (el optimizador validado en Gartic real, en el ráster del álbum) sobre una instantánea inmutable, solo cuando no hay un
+// trazo en curso; el núcleo lo valida; y se envía con las mismas órdenes que el laboratorio validado. El proyecto sigue editable: cualquier
+// cambio invalida el plan y se recalcula. Una parada deja la composición parcial y solo se continúa con la lista del servidor.
 (()=>{'use strict';
  const NC=window.GLTNativeCanvas,N=window.GLTCapasNucleo;if(!NC?.registerFeature||!N)return;
  const AJUSTES='gltCapas',BORRADOR='gltCapas:borrador',REFS='gltCapas:refs',FORMATO=1,MAX_CAPAS=8,REF0=7000000,MAX_IMPORT=5*1024*1024;
  const store={get:k=>new Promise(r=>{try{chrome.storage.local.get(k,d=>r(d||{}));}catch{r({});}}),
   set:(o,cb)=>{try{chrome.storage.local.set(o,()=>{const e=chrome.runtime?.lastError;cb?.(e?String(e.message||e):null);});}catch(e){cb?.(String(e?.message||e));}}};
  const MAX_GUARDADO=4000000,normalTurnos=new Set();
- let ajustes={activo:false,envio:true},ventanaCapas=null,estadoActual=()=>null;
+ let ajustes={activo:false,envio:true,repintado:false},ventanaCapas=null,estadoActual=()=>null,composicionActual=()=>null;
  // Participantes vistos en el vestíbulo (solo el número): el reloj solo vale como estimación en una partida individual; con más
  // jugadores (o sin saberlo) el turno puede terminar antes y no hay envío automático (clase C).
  let participantesSala=null;setInterval(()=>{if(!ajustes.activo||!/\/lobby\/?$/.test(location.pathname))return;const u=[...document.querySelectorAll('.user-container .user')].filter(e=>e.getClientRects().length&&!e.classList.contains('empty'));if(u.length)participantesSala=u.length;},1000);
@@ -99,7 +104,7 @@
   const persistir=()=>{if(!doc)return;vivo={clave,doc,libro};sigRefGuardado=Math.max(sigRefGuardado,libro.sigRef);const p=empaquetarProyecto(doc,libro),n=JSON.stringify(p).length;
    if(n>MAX_GUARDADO){errorGuardado=`El proyecto (${Math.round(n/1e6)} MB) supera el límite de guardado: sigue en memoria; exporta el JSON`;store.set({[REFS]:sigRefGuardado});pintarPanel();return;}
    store.set({[BORRADOR]:p,[REFS]:sigRefGuardado},e=>{const antes=errorGuardado;errorGuardado=e?'No se pudo guardar el borrador: '+e:null;if(antes!==errorGuardado)pintarPanel();});};
-  const guardar=()=>{clearTimeout(guardarT);guardarT=setTimeout(persistir,300);};
+  let ultimaEdicion=0;const guardar=()=>{ultimaEdicion=Date.now();clearTimeout(guardarT);guardarT=setTimeout(persistir,300);};
   // ── Capas en el lienzo ──
   const zBase=2;
   const lienzo=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;c.className='glt-capas-lienzo';c.style.cssText=`position:absolute;width:${W}px;height:${H}px;pointer-events:none;touch-action:none;`;return c;};
@@ -150,7 +155,7 @@
   function intentar(){if(sig.aborted||doc||normal)return;modo=modoTurno();if(modo.ok===true){clearInterval(comprobar);reanudar();adjuntar();}else pintarPanel();}
   // Quita las capas del lienzo (el proyecto queda guardado). La ventana y la pausa no se tocan aquí.
   function desmontarCapas(){cancelAnimationFrame(raf);if(envio)parar('Lienzo o las capas se desactivaron');if(doc){for(const m of montadas.values())try{m.painter.finishActive(false);}catch{}clearTimeout(guardarT);persistir();}
-   api.setInputTarget(null);api.setActivePainter(null);for(const m of montadas.values()){try{m.painter.dispose();}catch{}m.canvas.remove();}montadas.clear();preview?.remove();preview=null;doc=null;libro=null;activa=null;}
+   api.setInputTarget(null);api.setActivePainter(null);for(const m of montadas.values()){try{m.painter.dispose();}catch{}m.canvas.remove();}montadas.clear();preview?.remove();preview=null;doc=null;libro=null;activa=null;comp=null;}
   function soltar(){clearInterval(comprobar);clearInterval(vigiaTurno);desmontarCapas();reanudar();clearTimeout(guardarT);}
   // El proyecto va ligado a SU turno, sin depender de cuándo vuelva a montarse Lienzo: si la clave del turno cambia con las capas
   // montadas (o con el dibujo normal elegido), se guarda lo que había como borrador (restaurable solo a petición), se desmonta y se
@@ -171,6 +176,29 @@
   function ordenes(o,ref){const v=o.v;if(v[0]===1||v[0]===2){const p=abs(v),[color,size,a]=v[0]===1?v[2]:['#000000',v[2],10];
     return [{type:'stroke:start',strokeId:ref,tool:v[0]===1?'brush':'eraser',color,size,opacity:a/10,point:p[0],capas:true},{type:'stroke:move',strokeId:ref,points:p.slice(1)},{type:'stroke:end',strokeId:ref}];}
    const [c,g,a]=v[2];return [{type:'shape',tool:v[0],points:[[v[3],v[4]],[v[5],v[6]]],color:c,size:g,opacity:a/10,actionId:ref,capas:true}];}
+  // Composición: las MISMAS órdenes que el microlab usó en la prueba real de 321 (rectángulo: una forma; pincel: inicio, puntos si los hay
+  // y fin, que el emisor une en un d:1 completo), con capas:true (fuera de la resincronización).
+  function ordenesComposicion(v,ref){if(v[0]!==1)return [{type:'shape',tool:v[0],points:[[v[3],v[4]],[v[5],v[6]]],color:v[2][0],size:v[2][1],opacity:v[2][2]/10,actionId:ref,capas:true}];
+   const p=abs(v);return [{type:'stroke:start',strokeId:ref,tool:'brush',color:v[2][0],size:v[2][1],opacity:v[2][2]/10,point:p[0],capas:true},...(p.length>1?[{type:'stroke:move',strokeId:ref,points:p.slice(1)}]:[]),{type:'stroke:end',strokeId:ref}];}
+  // Cálculo de la composición sobre una instantánea inmutable. Bloquea el hilo ≈1–3 s: solo sin trazo en curso y tras 0,9 s sin editar
+  // (o ya, si el turno aprieta). El resultado vale solo para esa huella: cualquier edición lo invalida y la política pide recalcular.
+  let comp=null,calculando=false;
+  const trazoEnCurso=()=>[...montadas.values()].some(m=>m.painter.active!=null);
+  function calcularComposicion(urgente){if(calculando||!doc||envio||!window.GLTCapasRepintado||trazoEnCurso())return;if(!urgente&&Date.now()-ultimaEdicion<900)return;
+   const snap=N.instantanea(doc);if(comp?.snapshot===snap.huella)return;calculando=true;
+   try{const t=performance.now(),res=window.GLTCapasRepintado.crearRepintado().planificar(N.documentoDe(snap),{tol:0,modo:'elegido',soloZona:'cambios'}),v=N.validarComposicion(snap,res);
+    comp={snapshot:snap.huella,estado:v.ok?'lista':'bloqueada',motivo:v.ok?null:v.motivos.join(' · '),operaciones:v.operaciones,duracionMs:v.duracionMs,fidelidad:v.fidelidad,validacion:v,items:v.ok?res.plan:null,elegidos:res.elegidos,ms:Math.round(performance.now()-t),calculada:Date.now(),capas:snap.capas.length,cubre:snap.cubre.length};}
+   catch(e){comp={snapshot:snap.huella,estado:'bloqueada',motivo:'error al calcular: '+String(e?.message||e).slice(0,140),calculada:Date.now()};}
+   finally{calculando=false;}}
+  // Diagnóstico exportable (sin datos de cuenta ni de sala): instantánea, validación, plan y estado de cada operación en el libro.
+  function diagnosticoComposicion(){const c=libro?.composiciones?.at(-1);return {schema:'glt-capas-composicion-diagnostico-v1',fecha:new Date().toISOString(),turno:doc?.turno??null,ajuste:!!ajustes.repintado,
+   politica:sync?{estado:sync.estado,motivo:sync.motivo,composicion:sync.composicion??null}:null,calculo:comp?{...comp,items:undefined,plan:comp.items}:null,
+   libro:c?{...libro.resumenComposicion(c.id),operaciones:c.locales.map((l,k)=>{const o=libro.ops.get(l);return {indice:k,estado:o?.estado??'liberada',idGartic:o?.idGartic??null,ref:o?.ref??null,v:c.items[k]};})}:null,anomalias:libro?.anomalias??[]};}
+  function exportarDiagnostico(){const u=URL.createObjectURL(new Blob([JSON.stringify(diagnosticoComposicion(),null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-composicion-turno${doc?.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
+   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('Diagnóstico de la composición exportado (JSON)');}
+  composicionActual=()=>doc?{ajuste:!!ajustes.repintado,calculo:comp?{snapshot:comp.snapshot,estado:comp.estado,motivo:comp.motivo,operaciones:comp.operaciones??null,duracionMs:comp.duracionMs??null,fidelidad:comp.fidelidad??null,ms:comp.ms??null}:null,
+   politica:sync?.composicion??null,libro:libro?.composiciones?.length?libro.resumenComposicion(libro.composiciones.at(-1).id):null,instantanea:N.instantanea(doc).huella}:null;
+  sig.addEventListener('abort',()=>{composicionActual=()=>null;},{once:true});
   // Despacho del emisor (programada, escrita, cancelada…): al libro, que detecta escrituras no solicitadas (R1).
   const offDespacho=window.GLTProtocolChannel?.on?.('dispatch',d=>{const lb=envio?.libro||libro,ref=d?.sourceStrokeId??d?.actionId;if(!lb||!Number.isInteger(ref)||!lb.porRef(ref))return;
    lb.despacho({stage:d.stage,d:d.d,packetId:d.packetId,ref});if(envio)envio.escritas=envio.plan.ops.filter(o=>['escrita','parcial'].includes(lb.estadoDe(o.local))||lb.ops.get(o.local)?.paquetes.some(x=>x.stage==='written')).length;});
@@ -188,13 +216,15 @@
   async function enviarPlan(plan){const d=N.decidir({plan,estado:instantanea(),reloj:null,libro,sinPresupuesto:true});
    // Preflight no superado: aviso transitorio (se vuelve a evaluar en 2 s); no envía nada ni toca el libro.
    if(!d.permitido){rechazo={motivo:'No se puede enviar ahora: '+d.motivos.join(' · '),t:Date.now()};return;}rechazo=null;
-   const st=P().status(),D=doc,LB=libro;try{LB.abrir(plan);}catch(e){bloqueo='No se puede enviar: '+e.message;return;}envio={plan,libro:LB,doc:D,capa:plan.capas[0],total:plan.ops.length,escritas:0,parada:null,base:{turno:st.turn,rondas:st.roundsEnded,reenviadas:st.resync?.resent||0,socket:st.captured}};pintarPanel();
+   const st=P().status(),D=doc,LB=libro;try{LB.abrir(plan);}catch(e){bloqueo='No se puede enviar: '+e.message;return;}envio={plan,libro:LB,doc:D,capa:plan.capas[0],total:plan.ops.length,escritas:0,parada:null,composicion:!!plan.composicion,base:{turno:st.turn,rondas:st.roundsEnded,reenviadas:st.resync?.resent||0,socket:st.captured}};pintarPanel();
+   const ord=plan.composicion?ordenesComposicion:(o,ref)=>ordenes(o,ref);
    try{for(const o of plan.ops){
      for(;;){const m=motivoParada();if(m){parar(m);break;}const enVuelo=plan.ops.filter(x=>LB.estadoDe(x.local)==='encolada').length;if(enVuelo<VENTANA&&(P().status().queued||0)<VENTANA*2)break;await espera(30);}
      if(envio.parada)break;LB.encolada(o.local);const ref=LB.ops.get(o.local).ref;
-     for(const ev of ordenes(o,ref))if(P().event(ev)===false){parar('el emisor no admitió una operación');break;}if(envio.parada)break;}
+     for(const ev of ord(plan.composicion?o.v:o,ref))if(P().event(ev)===false){parar('el emisor no admitió una operación');break;}if(envio.parada)break;}
     for(let i=0;i<800&&plan.ops.some(x=>LB.estadoDe(x.local)==='encolada');i++){const m=!envio.parada&&motivoParada();if(m)parar(m);await espera(25);}
-   }finally{const par=envio.parada;LB.cerrar(par||'completo');N.marcarEnviadas(D,LB);envio=null;if(par)bloqueo=par==='socket'?'Conexión perdida durante el envío: no se reenvía nada automáticamente':'Envío detenido: '+par;
+   }finally{const par=envio.parada,esComp=envio.composicion;LB.cerrar(par||'completo');N.marcarEnviadas(D,LB);envio=null;
+    if(par)bloqueo=esComp?`Envío parcial de la composición (${par}): no se reenvía nada; comprueba con la lista del servidor para continuar`:par==='socket'?'Conexión perdida durante el envío: no se reenvía nada automáticamente':'Envío detenido: '+par;
     if(soltarDespacho)offDespacho?.();
     if(D===doc){if(par)reanudarSiSeguro();guardar();apilar();pintarPanel();}else{try{store.set({[BORRADOR]:empaquetarProyecto(D,LB),[REFS]:Math.max(sigRefGuardado,LB.sigRef)});}catch{}}}}
   // Reanudar solo si se prueba sin duplicados ni desorden: tras una parada sin pérdida de socket (lo no escrito consta cancelado),
@@ -209,22 +239,28 @@
    const cambio=r.liberadas.length>0||conLista;if(cambio)salSeq++;if(conLista){for(const p of libro.planes)if(p.motivo==='socket'||p.motivo==='restaurado tras recarga')p.motivo+=' (conciliado)';}bloqueo=null;if(cambio)guardar();return true;}
   function tick(){if(sig.aborted||!doc||!libro||normal)return;const {reloj,turnoMs}=relojTurno();
    if(rechazo&&Date.now()-rechazo.t>2000)rechazo=null;
-   sync=N.estadoEnvio({doc,libro,reloj,turnoMs,enCurso:envio?{capa:envio.capa,total:envio.total,escritas:envio.escritas}:null,bloqueo:bloqueo||rechazo?.motivo||null,forzar,automatico:!!ajustes.envio});
-   if(sync.accion&&!envio){const plan=N.planDe(doc,libro,sync.accion.capa,{sal:'s'+salSeq});enviarPlan(plan);}
+   sync=N.estadoEnvio({doc,libro,reloj,turnoMs,enCurso:envio?{capa:envio.capa,total:envio.total,escritas:envio.escritas,composicion:envio.composicion}:null,bloqueo:bloqueo||rechazo?.motivo||null,forzar,automatico:!!ajustes.envio,usarComposicion:!!ajustes.repintado,composicion:comp});
+   const a=sync.accion;
+   if(a&&!envio){if(a.tipo==='calcular-composicion'){const urgente=Number.isFinite(reloj?.ms)&&reloj.ms<((comp?.duracionMs??45000)*1.5+45000);setTimeout(()=>{calcularComposicion(urgente);if(!sig.aborted)tick();},0);}
+    else if(a.tipo==='enviar-composicion'){const snap=N.instantanea(doc);if(comp?.estado==='lista'&&comp.snapshot===snap.huella&&a.snapshot===snap.huella)enviarPlan(N.planComposicion(snap,comp.items,{sal:'s'+salSeq}));}
+    else if(a.tipo==='continuar-composicion'){let plan=null;try{plan=N.continuacionComposicion(libro,{sal:'s'+salSeq});}catch(e){bloqueo='No se continúa la composición: '+e.message;}if(plan)enviarPlan(plan);}
+    else{const plan=N.planDe(doc,libro,a.capa,{sal:'s'+salSeq});enviarPlan(plan);}}
    if(forzar&&!sync.accion&&!envio&&!sync.pendientes)forzar=false;
-   const k=[sync.estado,sync.motivo.replace(/\d+ s$/,''),sync.pendientes,sync.escritas,bloqueo,...sync.filas.map(f=>f.tipo+f.pendientes+f.enviadas)].join('|');
+   const k=[sync.estado,sync.motivo.replace(/\d+ s$/,''),sync.pendientes,sync.escritas,bloqueo,sync.composicion?.estado,sync.composicion?.snapshot,comp?.estado,...sync.filas.map(f=>f.tipo+f.pendientes+f.enviadas)].join('|');
    if(k!==claveSync&&!arrastre&&!renombrando){claveSync=k;pintarPanel();}else{const t=cuerpo.querySelector('.glt-capas-envio-motivo');if(t&&t.textContent!==sync.motivo)t.textContent=sync.motivo;}}
   const pulso=setInterval(tick,400);estadoActual=()=>doc&&sync?{...sync,enCurso:!!envio,bloqueo,turno:doc.turno}:null;sig.addEventListener('abort',()=>{estadoActual=()=>null;},{once:true});sig.addEventListener('abort',()=>clearInterval(pulso),{once:true});
   const enviarAhora=()=>{forzar=true;tick();};
   const comprobarYReanudar=()=>{if(reanudarSiSeguro({conLista:true}))say('Comprobado con la lista del servidor: se reanuda el envío sin duplicados',3500);else say(bloqueo||'No se puede reanudar',4000);tick();pintarPanel();};
   // ── Acciones del panel (solo editan el documento local) ──
   const accion=fn=>()=>{try{fn();}catch(e){say(e.message,3000);}apilar();guardar();pintarPanel();};
+  const enLibroCapa=id=>{const c=doc.capa(id);return c.historial.some(e=>e.publicada||libro?.estadoDe(e.local)!=null);};
+  const exigirLibre=id=>{if(enLibroCapa(id))throw Error('Esta capa tiene contenido enviado o en envío a Gartic: no se puede eliminar ni mover');};
   const nueva=accion(()=>{if(doc.capas.length>=MAX_CAPAS)throw Error(`Como mucho ${MAX_CAPAS} capas`);const id=doc.crear('Capa '+(doc.capas.length+1));montarCapa(doc.capa(id));activar(id);});
-  const eliminar=id=>accion(()=>{if(doc.capas.length<=1)throw Error('Tiene que quedar al menos una capa');const m=montadas.get(id);m.painter.finishActive(true);doc.eliminar(id);m.painter.dispose();m.canvas.remove();montadas.delete(id);activar(doc.activa);});
+  const eliminar=id=>accion(()=>{exigirLibre(id);if(doc.capas.length<=1)throw Error('Tiene que quedar al menos una capa');const m=montadas.get(id);m.painter.finishActive(true);doc.eliminar(id);m.painter.dispose();m.canvas.remove();montadas.delete(id);activar(doc.activa);});
   const duplicar=id=>accion(()=>{if(doc.capas.length>=MAX_CAPAS)throw Error(`Como mucho ${MAX_CAPAS} capas`);const o=doc.capa(id),i=doc.capas.indexOf(o),n=doc.crear((o.nombre+' copia').slice(0,40));
    for(const v of operaciones(o))doc.dibujar(n,v);doc.mover(n,i+1);const c=doc.capa(n);c.visible=o.visible;c.opacidad=o.opacidad;montarCapa(c);repintar(n);activar(n);});
-  const colocarEn=(id,pos)=>accion(()=>doc.mover(id,pos));
-  const mover=(id,d)=>accion(()=>{const i=doc.capas.findIndex(c=>c.id===id);doc.mover(id,i+d);});
+  const colocarEn=(id,pos)=>accion(()=>{exigirLibre(id);doc.mover(id,pos);});
+  const mover=(id,d)=>accion(()=>{exigirLibre(id);const i=doc.capas.findIndex(c=>c.id===id);doc.mover(id,i+d);});
   const alternar=(id,k)=>accion(()=>{const c=doc.capa(id);if(k==='visible')doc.visible(id,!c.visible);else doc.bloquear(id,!c.bloqueada);if(id===activa)activar(id);});
   function exportar(){const p=empaquetarProyecto(doc,libro),u=URL.createObjectURL(new Blob([JSON.stringify(p,null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-turno${doc.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('Proyecto de capas exportado (JSON)');}
@@ -259,6 +295,8 @@
   function compatibilidad(){if(!doc)return {nivel:'aviso',texto:modo.motivo};if(bloqueoIncierto)return {nivel:'no',texto:'Publicación bloqueada: hay operaciones en estado incierto (conciliar antes)'};
    const tope=doc.capas.filter(c=>c.estado==='editable').at(-1);if(!tope)return {nivel:'aviso',texto:'Sin capas editables'};
    const p=N.planificar(doc,{hasta:tope.id,modo:'estandar'}),g=[...new Set(p.incidencias.filter(i=>i.grave).map(i=>i.tipo))],a=[...new Set(p.incidencias.filter(i=>!i.grave).map(i=>i.tipo))];
+   if(ajustes.repintado&&g.length&&g.every(t=>t==='borrador-entre-capas')){const c=sync?.composicion;
+    return {nivel:c?.estado==='bloqueada'?'no':'aviso',texto:c?.estado==='lista'?`Borrador entre capas: se publicará como composición (${c.operaciones} operaciones, ≈${Math.ceil(c.duracionMs/1000)} s; zona de borradores exacta en la predicción)`:c?.estado==='bloqueada'?'Borrador entre capas: composición no publicable (ver el motivo del envío)':c?.estado==='enviada'||c?.estado==='parcial'||c?.estado==='enviando'?'Publicada como composición':'Borrador entre capas: preparando la composición…'};}
    return g.length?{nivel:'no',texto:'No publicable tal cual: '+g.join(', ')}:{nivel:a.length?'aviso':'ok',texto:`Compatible con NORMAL (${p.ops.length} operaciones)`+(a.length?' · '+a.join(', '):'')+''};}
   let renombrando=null,arrastre=null,abiertoMas=false;
   // Miniatura real de la capa sobre el papel (copia reducida de su lienzo; se rehace con cada repintado del panel, que ocurre al terminar cada trazo).
@@ -282,7 +320,8 @@
    // Esto describe la entrega parcial; no cambia decisiones, bloqueos ni la guarda de Listo.
    const excluidas=(sync?.filas||[]).filter(f=>f.tipo==='excluida').reduce((n,f)=>n+f.pendientes,0);
    const parcial=excluidas>0&&['verificacion','verificado'].includes(sync?.estado);
-   const pastilla=doc?(parcial?'Capas · envío parcial':sync?ENV[sync.estado]:'Capas · local'):{pausa:'En pausa · Nada se envía',normal:'Normal · Se envía'}[estado]||'Capas';
+   const compP=sync?.composicion?.estado==='parcial';
+   const pastilla=doc?(parcial||compP?'Capas · envío parcial':sync?ENV[sync.estado]:'Capas · local'):{pausa:'En pausa · Nada se envía',normal:'Normal · Se envía'}[estado]||'Capas';
    win.el.dataset.modo=estado;
    const envioModo=doc&&sync?({local:'local',verificado:'local',verificacion:'local',preparando:'normal',enviando:'normal'}[sync.estado]||'pausa'):estado;
    cuerpo.replaceChildren(el('div',{class:'glt-capas-modo','data-modo':envioModo,'data-envio':doc&&sync?sync.estado:'',title:pastilla},[el('i'),el('span',{text:pastilla})]),
@@ -297,8 +336,12 @@
    // Estado del envío a Gartic: motivo (cuenta atrás, progreso o pausa), contadores, avisos y acciones opcionales.
    if(sync){const caja=el('div',{class:'glt-capas-envio','data-envio':sync.estado,role:'status'},[el('div',{class:'glt-capas-envio-motivo',text:sync.motivo}),
      el('div',{class:'glt-capas-sub',text:`Pendientes enviables ${sync.pendientes} · excluidas ${excluidas} · escritas ${sync.escritas} (en el socket${sync.verificadas?`, ${sync.verificadas} comprobadas`:''})`})]);
+    const C=sync.composicion;if(C){const txt={calculando:'Composición: preparando…',lista:`Composición: ${C.operaciones} operaciones · ≈${Math.ceil((C.duracionMs||0)/1000)} s · zona de borradores exacta en la predicción`,
+      bloqueada:'Composición: bloqueada',enviando:'Composición: envío en curso',parcial:`Composición: envío parcial (${C.estados?.escrita||0}+${C.estados?.verificada||0} de ${C.total}) · álbum no verificado`,
+      enviada:C.estado==='verificada'||C.estados?.verificada===C.total?`Composición enviada y comprobada con la lista del servidor (${C.total})`:`Composición enviada a nivel de transporte (${C.total} operaciones) · álbum no verificado`}[C.estado];
+     if(txt)caja.append(el('div',{class:'glt-capas-sub glt-capas-composicion','data-composicion':C.estado,text:txt}));}
     for(const a of sync.avisos)caja.append(el('div',{class:'glt-capas-sub glt-capas-aviso-envio',text:'⚠ '+a}));
-    const bs=[];if(sync.pendientes&&!envio&&(sync.estado==='local'||sync.sinReloj))bs.push(el('button',{type:'button',onclick:enviarAhora,title:'Opcional: empieza a enviar ya (lo enviado no se puede retirar)'},['Enviar ahora']));
+    const bs=[];if(sync.pendientes&&!envio&&(sync.estado==='local'||sync.sinReloj)&&!(C&&(sync.sinReloj||sync.noCabe)))bs.push(el('button',{type:'button',onclick:enviarAhora,title:'Opcional: empieza a enviar ya (lo enviado no se puede retirar)'},['Enviar ahora']));
     if(bloqueo&&/lista del servidor|Conexión perdida|incierto/.test(bloqueo))bs.push(el('button',{type:'button',onclick:comprobarYReanudar,title:'Concilia con la lista del servidor y reanuda solo si no hay duplicados ni desorden'},['Comprobar y reanudar']));
     if(bs.length)caja.append(el('div',{class:'glt-capas-mas'},bs));caja.setAttribute('data-extra','');cuerpo.append(caja);}
    const filaEnvio=new Map((sync?.filas||[]).map(f=>[f.id,f]));
@@ -323,7 +366,8 @@
      tog(c.visible?'ojo':'ojoNo',c.visible,'Mostrar u ocultar',alternar(c.id,'visible')),tog(c.bloqueada?'candado':'abierto',c.bloqueada,'Bloquear o desbloquear',alternar(c.id,'bloqueada'))]);
     fila.addEventListener('pointerdown',e=>arrastrarFila(e,fila,c.id));lista.append(fila);}
    const mas=el('details',{class:'glt-capas-mas-d'},[el('summary',{class:'glt-capas-estado',text:'Más'}),el('div',{class:'glt-capas-mas'},[
-    el('button',{type:'button',onclick:exportar},['Exportar JSON']),el('button',{type:'button',onclick:()=>archivo.click()},['Importar JSON…']),archivo])]);
+    el('button',{type:'button',onclick:exportar},['Exportar JSON']),el('button',{type:'button',onclick:()=>archivo.click()},['Importar JSON…']),archivo,
+    ...(comp||libro?.composiciones?.length?[el('button',{type:'button',onclick:exportarDiagnostico,title:'Plan, validación y estado de cada operación de la composición'},['Exportar diagnóstico de composición'])]:[])])]);
    const masB=mas.lastChild;if(abiertoMas)mas.open=true;mas.addEventListener('toggle',()=>{abiertoMas=mas.open;});
    if(importado){masB.append(el('button',{type:'button',onclick:()=>dosPasos('imp',()=>{const r=importado;importado=null;sustituir(r,'proyecto importado');})},[confirmar?.k==='imp'?'¿Sustituir el actual?':'Usar importado']));mas.open=true;}
    if(borradorGuardado&&borradorGuardado.clave!==clave){masB.append(el('button',{type:'button',title:`Turno ${borradorGuardado.turno}, ${new Date(borradorGuardado.guardado).toLocaleTimeString()}`,onclick:()=>dosPasos('bor',()=>{const r=borradorGuardado.r;borradorGuardado=null;sustituir(r,'borrador');})},[confirmar?.k==='bor'?'¿Sustituir el actual?':'Restaurar borrador guardado']));mas.open=true;}
@@ -343,13 +387,14 @@
   cb.addEventListener('change',()=>{ajustes={...ajustes,activo:cb.checked};guardarAjustes();NC.remountFeatures();});
   const ver=el('button',{type:'button',onclick:()=>{ventanaCapas?.restore();ventanaCapas?.focus();}},['Mostrar el panel']);
   const cbE=el('input',{type:'checkbox',name:'capasEnvio'});cbE.checked=ajustes.envio!==false;cbE.addEventListener('change',()=>{ajustes={...ajustes,envio:cbE.checked};guardarAjustes();});
-  seccion=el('details',{class:'glt-core-addon glt-capas-addon'},[el('summary',{},[el('span',{text:'▤ CAPAS (EXPERIMENTAL)'})]),el('label',{},[cb,el('span',{text:'Activar capas'})]),el('label',{},[cbE,el('span',{text:'Enviar las capas a Gartic automáticamente'})]),
+  const cbR=el('input',{type:'checkbox',name:'capasRepintado'});cbR.checked=!!ajustes.repintado;cbR.addEventListener('change',()=>{ajustes={...ajustes,repintado:cbR.checked};guardarAjustes();});
+  seccion=el('details',{class:'glt-core-addon glt-capas-addon'},[el('summary',{},[el('span',{text:'▤ CAPAS (EXPERIMENTAL)'})]),el('label',{},[cb,el('span',{text:'Activar capas'})]),el('label',{},[cbE,el('span',{text:'Enviar las capas a Gartic automáticamente'})]),el('label',{},[cbR,el('span',{text:'Repintado multicapa (experimental): publicar como composición el borrador entre capas'})]),
    el('small',{text:'Desactivado por defecto. Solo en turnos estándar (NORMAL). Las capas se envían de abajo arriba cuando el reloj del turno lo exige (solo en partidas individuales); lo enviado no se puede retirar y lo que quede por debajo ya no admite trazos. «Listo» sigue siendo independiente. Lazo y relleno no están disponibles en capas.'}),ver]);
   host.append(seccion);return true;}
- store.get(AJUSTES).then(d=>{ajustes={...ajustes,...(d?.[AJUSTES]||{})};if(seccion){const cb=seccion.querySelector('[name=capas]');if(cb)cb.checked=!!ajustes.activo;const ce=seccion.querySelector('[name=capasEnvio]');if(ce)ce.checked=ajustes.envio!==false;}if(ajustes.activo)NC.remountFeatures();});
+ store.get(AJUSTES).then(d=>{ajustes={...ajustes,...(d?.[AJUSTES]||{})};if(seccion){const cb=seccion.querySelector('[name=capas]');if(cb)cb.checked=!!ajustes.activo;const ce=seccion.querySelector('[name=capasEnvio]');if(ce)ce.checked=ajustes.envio!==false;const cr=seccion.querySelector('[name=capasRepintado]');if(cr)cr.checked=!!ajustes.repintado;}if(ajustes.activo)NC.remountFeatures();});
  // El ajuste puede cambiar fuera de la casilla (otra pestaña, restaurar una copia de seguridad): se sigue y se vuelve a montar.
  try{chrome.storage.onChanged.addListener((ch,area)=>{if(area!=='local'||!ch[AJUSTES])return;const antes=!!ajustes.activo;ajustes={...ajustes,...(ch[AJUSTES].newValue||{activo:false})};
   const cb=seccion?.querySelector('[name=capas]');if(cb)cb.checked=!!ajustes.activo;if(antes!==!!ajustes.activo)NC.remountFeatures();});}catch{}
  if(!montarSeccion()){obs=new MutationObserver(()=>{if(montarSeccion()){obs.disconnect();obs=null;}});obs.observe(document.documentElement,{childList:true,subtree:true});}
- window.GLTCapas=Object.freeze({get activo(){return !!ajustes.activo},get envio(){return estadoActual();},antesDeListo(){const e=estadoActual();return e?N.antesDeListo(e):null;},get proyecto(){return vivo?{clave:vivo.clave,documento:vivo.doc.exportar(),libro:vivo.libro.exportar()}:null}});
+ window.GLTCapas=Object.freeze({get activo(){return !!ajustes.activo},get envio(){return estadoActual();},antesDeListo(){const e=estadoActual();return e?N.antesDeListo(e):null;},get proyecto(){return vivo?{clave:vivo.clave,documento:vivo.doc.exportar(),libro:vivo.libro.exportar()}:null},get composicion(){return composicionActual();}});
 })();

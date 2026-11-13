@@ -1,10 +1,10 @@
-// Capas (experimental) · Núcleo: las 102 pruebas de tests/capas-nucleo (módulos nucleo/*.mjs, única fuente de las reglas), el paquete
+// Capas (experimental) · Núcleo: las 145 pruebas de tests/capas-nucleo (102 + 43 de la composición, 2026-11-13) (módulos nucleo/*.mjs, única fuente de las reglas), el paquete
 // capas-nucleo.js al día con esos módulos y el paquete cargado como script clásico con el mismo comportamiento que los módulos.
 const {execFileSync} = require('child_process'), path = require('path'), fs = require('fs'), vm = require('vm'), assert = require('assert'), {pathToFileURL} = require('url');
 const R = path.join(__dirname, '..');
 const out = execFileSync(process.execPath, [path.join(__dirname, 'capas-nucleo', 'todas.mjs')], { encoding: 'utf8' });
-assert(/TODO PASS · 102\/102/.test(out), 'núcleo: ' + out.split('\n').filter(l => /FAIL|FALLOS|TODO/.test(l)).join(' | '));
-console.log('PASS núcleo 102/102');
+assert(/TODO PASS · 145\/145/.test(out), 'núcleo: ' + out.split('\n').filter(l => /FAIL|FALLOS|TODO/.test(l)).join(' | '));
+console.log('PASS núcleo 145/145');
 execFileSync(process.execPath, [path.join(R, 'Modulos/Lienzo/capas/empaquetar.mjs'), '--comprobar'], { stdio: 'pipe' });
 console.log('PASS capas-nucleo.js al día con nucleo/*.mjs');
 (async () => {
