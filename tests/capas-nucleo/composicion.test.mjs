@@ -4,7 +4,7 @@
 import {Documento} from '../../Modulos/Lienzo/capas/nucleo/documento.mjs';import {Libro} from '../../Modulos/Lienzo/capas/nucleo/libro.mjs';
 import {efectosDeParada} from '../../Modulos/Lienzo/capas/nucleo/planificador.mjs';
 import {estadoEnvio,marcarEnviadas,reanudable,frontera,planDe} from '../../Modulos/Lienzo/capas/nucleo/envio.mjs';
-import {instantanea,planComposicion,continuacionComposicion,necesitaComposicion,elegible,validarRaster,validarComposicion,RASTER_VALIDADO} from '../../Modulos/Lienzo/capas/nucleo/composicion.mjs';
+import {instantanea,planComposicion,continuacionComposicion,necesitaComposicion,elegible,validarRaster,validarComposicion,RASTER_VALIDADO,solicitudDe,validarSolicitudPlan,huellaInstantanea,documentoDe,SOLICITUD} from '../../Modulos/Lienzo/capas/nucleo/composicion.mjs';
 import {ok,lanza,P,B,recta,ColaSimulada,publicar} from './comun.mjs';
 const T=5;
 // Documento tipo: capa A con dos trazos, capa B con un trazo y un borrador que cruza A (borrador entre capas).
@@ -108,3 +108,35 @@ console.log('— ráster del navegador (diagnóstico 2026-11-13: 836 operaciones
  const mV=validarRaster({antes:S(V,true,'b1ed152a','acelerado',brave),despues:S(V,true,'b1ed152a','acelerado',brave)});
  ok('V8 aunque la huella coincidiera con la validada, con lecturas alteradas se bloquea',mV.some(m=>/altera las lecturas/.test(m)),mV);
  ok('V9 sonda sin comprobación de lecturas (versión anterior): bloqueado',validarRaster({antes:{...S(V),lecturas:undefined},despues:{...S(V),lecturas:undefined}}).some(m=>/lecturas/.test(m)));}
+
+// ── Solicitud al servicio oculto (chrome.offscreen): solo viaja la instantánea normalizada y se valida de forma estricta en el destino ──
+{const {d}=base(),snap=instantanea(d),s=solicitudDe(snap),otra=x=>JSON.parse(JSON.stringify(x)),v=validarSolicitudPlan(otra(s));
+ ok('Q1 la solicitud de una instantánea válida se acepta y conserva la huella',v.ok&&v.snap.huella===snap.huella&&v.snap.operaciones===4&&v.snap.borradores===1,v.motivo);
+ ok('Q2 la copia normalizada produce el mismo documento para el planificador',JSON.stringify(documentoDe(v.snap))===JSON.stringify(documentoDe(snap)));
+ ok('Q3 solo lleva lo que entra en la huella (sin nombres de capa, estados ni libro)',JSON.stringify(Object.keys(s).sort())==='["capas","cubre","huella","turno"]'&&s.capas.every(c=>JSON.stringify(Object.keys(c).sort())==='["id","opacidad","ops"]'));
+ const mal=(n,f,re)=>{const x=otra(s);const y=f(x)??x;const r=validarSolicitudPlan(y);ok(n,!r.ok&&re.test(r.motivo||''),r.motivo);};
+ mal('Q4 instantánea modificada (un punto distinto, misma huella): rechazada',x=>{x.capas[0].ops[0][3]+=1;},/huella no corresponde/);
+ mal('Q5 operación añadida sin entrada cubierta: rechazada',x=>{x.capas[0].ops.push(otra(x.capas[0].ops[0]));},/entradas cubiertas/);
+ mal('Q6 orden de capas cambiado: rechazado por la huella',x=>{x.capas.reverse();},/huella no corresponde/);
+ mal('Q7 campo extra en la instantánea: rechazado',x=>{x.url='https://ejemplo.invalid';},/campos no admitidos/);
+ mal('Q8 campo extra en una capa: rechazado',x=>{x.capas[0].nombre='A';},/forma no admitida/);
+ mal('Q9 forma geométrica (tipo 6): no admitida en la instantánea',x=>{x.capas[0].ops[0]=[6,0,['#000000',1,10],1,1,5,5];},/tipo 6 no admitido/);
+ mal('Q10 id de operación distinto de 0',x=>{x.capas[0].ops[0][1]=7;},/id distinto de 0/);
+ mal('Q11 color inválido',x=>{x.capas[0].ops[0][2][0]='red';},/pincel inválido/);
+ mal('Q12 coordenadas no enteras',x=>{x.capas[0].ops[0][3]=1.5;},/coordenadas no enteras/);
+ mal('Q13 trazo muy fuera del lienzo',x=>{x.capas[0].ops[0][3]=900000;},/fuera del lienzo/);
+ mal('Q14 opacidad de capa fuera de rango',x=>{x.capas[0].opacidad=3;},/opacidad de capa/);
+ mal('Q15 identificador de capa inválido',x=>{x.capas[0].id='<img>';},/identificador de capa/);
+ mal('Q16 identificador de capa repetido',x=>{x.capas[1].id=x.capas[0].id;},/identificador de capa/);
+ mal('Q17 entrada cubierta inválida',x=>{x.cubre[0]='__proto__';},/entrada cubierta inválida/);
+ mal('Q18 huella con forma inválida',x=>{x.huella='zz';},/huella de la instantánea/);
+ mal('Q19 turno inválido',x=>{x.turno='0';},/turno inválido/);
+ mal('Q20 sin capas',x=>{x.capas=[];},/capas fuera de rango/);
+ mal('Q21 más de 8 capas',x=>{x.capas=Array.from({length:9},(_,i)=>({id:'c'+(i+1),opacidad:1,ops:[]}));},/capas fuera de rango/);
+ mal('Q22 no es un objeto',()=>[1,2,3],/no es un objeto/);
+ ok('Q23 nulo o ausente',!validarSolicitudPlan(null).ok&&!validarSolicitudPlan(undefined).ok&&!validarSolicitudPlan('x').ok);
+ mal('Q24 más operaciones que el límite',x=>{const o=x.capas[0].ops[0];x.capas[0].ops=Array.from({length:SOLICITUD.maxOps+1},()=>otra(o));},/operaciones/);
+ mal('Q25 más de 24 borradores',x=>{const o=x.capas[1].ops.find(q=>q[0]===2);x.capas[1].ops=Array.from({length:25},()=>otra(o));},/borradores/);
+ mal('Q26 operación desmesurada (decenas de miles de puntos)',x=>{x.capas[0].ops[0]=[1,0,['#000000',2,10],5,5,...Array(40000).fill(0)];},/demasiado larga/);
+ // Otro turno, mismo dibujo: la huella es otra (un resultado de otro turno no se puede confundir con el de este).
+ const d2=base().d;d2.turno=T+1;ok('Q27 la huella liga la instantánea a su turno',instantanea(d2).huella!==snap.huella&&huellaInstantanea({turno:T,capas:s.capas,cubre:s.cubre})===snap.huella);}

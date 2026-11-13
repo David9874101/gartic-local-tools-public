@@ -33,8 +33,46 @@ const conContenido=(doc,c)=>doc.efectivas(c).some(e=>e.v||e.sinConversion);
 export function instantanea(doc){const capas=[],cubre=[];
  for(const c of doc.capas){if(!c.visible)continue;const ef=doc.efectivas(c).filter(e=>e.v);capas.push({id:c.id,opacidad:c.opacidad,ops:ef.map(e=>sinId(e.v))});for(const e of ef)cubre.push(e.local);}
  const tope=capas.filter(c=>c.ops.length).at(-1)?.id??null;
- const huella=fnv(JSON.stringify({turno:doc.turno,capas:capas.map(c=>[c.id,c.opacidad,c.ops]),cubre}));
+ const huella=huellaInstantanea({turno:doc.turno,capas,cubre});
  return Object.freeze({turno:doc.turno,capas,cubre,tope,huella,operaciones:capas.reduce((n,c)=>n+c.ops.length,0),borradores:capas.reduce((n,c)=>n+c.ops.filter(v=>v[0]===2).length,0)});}
+// Solicitud de plan al servicio oculto de la extensión (chrome.offscreen, 2026-11-13): lo ÚNICO que viaja es la instantánea normalizada.
+// solicitudDe la recorta a lo que entra en la huella; validarSolicitudPlan la comprueba de forma estricta en el destino (forma, límites,
+// solo pinceles y borradores válidos del protocolo con id 0 y dentro de un margen del lienzo) y RECALCULA la huella: una instantánea
+// alterada por el camino no coincide y se rechaza. Devuelve una copia normalizada; nunca reutiliza el objeto recibido.
+export const SOLICITUD=Object.freeze({maxCapas:8,maxOps:COMPOSICION.maxOps+COMPOSICION.maxBorradores,maxNumerosPorOp:20005,maxNumeros:400000,margen:4096});
+export const huellaInstantanea=({turno,capas,cubre})=>fnv(JSON.stringify({turno,capas:capas.map(c=>[c.id,c.opacidad,c.ops]),cubre}));
+export const solicitudDe=snap=>({huella:snap.huella,turno:snap.turno,capas:snap.capas.map(c=>({id:c.id,opacidad:c.opacidad,ops:copia(c.ops)})),cubre:[...snap.cubre]});
+export function validarSolicitudPlan(s){const no=motivo=>({ok:false,motivo}),L=SOLICITUD,{W,H}=COMPOSICION;
+ if(!s||typeof s!=='object'||Array.isArray(s))return no('la instantánea no es un objeto');
+ if(Object.keys(s).some(k=>!['huella','turno','capas','cubre'].includes(k)))return no('la instantánea trae campos no admitidos');
+ if(typeof s.huella!=='string'||!/^[0-9a-f]{16}$/.test(s.huella))return no('huella de la instantánea inválida');
+ if(s.turno!==null&&!(Number.isInteger(s.turno)&&s.turno>=0&&s.turno<=100000))return no('turno inválido');
+ if(!Array.isArray(s.capas)||!s.capas.length||s.capas.length>L.maxCapas)return no('número de capas fuera de rango');
+ if(!Array.isArray(s.cubre))return no('lista de entradas cubiertas inválida');
+ let ops=0,borr=0,nums=0;const ids=new Set(),capas=[];
+ for(const c of s.capas){if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).some(k=>!['id','opacidad','ops'].includes(k)))return no('capa con forma no admitida');
+  if(typeof c.id!=='string'||!/^c\d{1,6}$/.test(c.id)||ids.has(c.id))return no('identificador de capa inválido o repetido');ids.add(c.id);
+  if(typeof c.opacidad!=='number'||!(c.opacidad>0&&c.opacidad<=1))return no('opacidad de capa inválida');
+  if(!Array.isArray(c.ops))return no('operaciones de capa inválidas');
+  const lista=[];for(const v of c.ops){if(++ops>L.maxOps)return no(`más de ${L.maxOps} operaciones`);
+   if(!Array.isArray(v)||v.length>L.maxNumerosPorOp)return no('operación demasiado larga o inválida');
+   const e=validarOp(v);if(e)return no(`operación ${ops}: ${e}`);
+   if(v[0]!==1&&v[0]!==2)return no(`operación ${ops}: tipo ${v[0]} no admitido (solo pinceles y borradores)`);
+   if(v[1]!==0)return no(`operación ${ops}: id distinto de 0`);
+   if(v[0]===1&&(v[2].length!==3||typeof v[2][0]!=='string'))return no(`operación ${ops}: configuración inválida`);
+   if(v[0]===2&&++borr>COMPOSICION.maxBorradores)return no(`más de ${COMPOSICION.maxBorradores} borradores`);
+   nums+=v.length;if(nums>L.maxNumeros)return no('instantánea demasiado grande');
+   let x=v[3],y=v[4];const dentro=()=>x>=-L.margen&&y>=-L.margen&&x<=W+L.margen&&y<=H+L.margen;if(!dentro())return no(`operación ${ops}: fuera del lienzo`);
+   for(let i=5;i+1<v.length;i+=2){x+=v[i];y+=v[i+1];if(!dentro())return no(`operación ${ops}: fuera del lienzo`);}
+   lista.push(v[0]===1?[1,0,[v[2][0],v[2][1],v[2][2]],...v.slice(3)]:[2,0,v[2],...v.slice(3)]);}
+  capas.push({id:c.id,opacidad:c.opacidad,ops:lista});}
+ if(!ops)return no('instantánea sin operaciones');
+ if(s.cubre.length!==ops)return no('las entradas cubiertas no corresponden a las operaciones');
+ const cubre=[];for(const l of s.cubre){if(typeof l!=='string'||!/^o\d{1,9}$/.test(l))return no('entrada cubierta inválida');cubre.push(l);}
+ if(new Set(cubre).size!==cubre.length)return no('entradas cubiertas repetidas');
+ const snap={turno:s.turno,capas,cubre};snap.huella=huellaInstantanea(snap);
+ if(snap.huella!==s.huella)return no('la huella no corresponde al contenido (instantánea modificada)');
+ snap.operaciones=ops;snap.borradores=borr;return {ok:true,snap};}
 // Forma que espera repintado.mjs (la misma que un documento: capas visibles con historial de entradas {v}).
 export const documentoDe=snap=>({capas:snap.capas.map(c=>({visible:true,opacidad:c.opacidad,historial:c.ops.map(v=>({v:copia(v)}))}))});
 // ¿Hace falta? Solo si el plan ordinario de todo el documento (hasta la capa visible más alta con contenido) choca por borrador entre capas.
