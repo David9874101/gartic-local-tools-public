@@ -2,6 +2,8 @@ importScripts('Modulos/REF/Buscadores/secret-store.js');
 importScripts('Modulos/REF/library-store.js');
 importScripts('Modulos/REF/Buscadores/deviant-oauth.js');
 importScripts('Modulos/REF/Buscadores/official-apis.js');
+// Capas (experimental): servicio de planificación multicapa en un documento oculto de la extensión. Aislado: si falla al cargar, el resto sigue.
+try{importScripts('Modulos/Lienzo/capas/planificador-sw.js');}catch(e){console.warn('GLT Capas: planificador no disponible',e);}
 // All remote activity is explicit. No analytics, tokens, or background polling.
 function allowed(url){try{const u=new URL(url);return u.protocol==='https:'&&u.hostname==='i.pinimg.com'}catch{return false}}
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{

@@ -1,0 +1,28 @@
+// Capas · Planificador multicapa en un documento oculto de la extensión (chrome.offscreen), EXPERIMENTAL (2026-11-13).
+// Por qué aquí: en las páginas web, Brave Shields altera las lecturas del lienzo (también desde content scripts) y la predicción por
+// píxeles deja de ser fiable; en un documento de la propia extensión las lecturas son exactas (medido: tests/lab/capas-raster-ab.mjs).
+// Qué hace: recibe del service worker una instantánea normalizada, la valida de forma estricta (núcleo: validarSolicitudPlan, que además
+// recalcula su huella), ejecuta el planificador validado SIN cambios (GLTCapasRepintado, ráster del álbum: lienzo 2D por defecto) con la
+// sonda del ráster antes y después, y devuelve el plan, sus métricas y las sondas. La decisión final (validarComposicion) la toma el
+// módulo Capas con su propia instantánea.
+// Qué NO hace: no tiene WebSocket, red, almacenamiento ni acceso a Gartic; no envía operaciones; no conserva nada entre solicitudes.
+// Solo atiende al service worker de esta extensión (sin pestaña) que presente el testigo con el que creó este documento.
+(()=>{'use strict';
+ const N=window.GLTCapasNucleo,R=window.GLTCapasRepintado,TESTIGO=location.hash.slice(1);
+ const texto=e=>String(e?.message||e).slice(0,200);
+ function planificar(entrada){
+  if(!N||!R||!window.GLTTurnRender)return {ok:false,error:'interno',detalle:'planificador no cargado'};
+  const v=N.validarSolicitudPlan(entrada);if(!v.ok)return {ok:false,error:'entrada',detalle:v.motivo};
+  const snap=v.snap,t=performance.now(),RP=R.crearRepintado(),sinB=snap.capas.flatMap(c=>c.ops.filter(o=>o[0]!==2));
+  const antes=RP.sonda(sinB),res=RP.planificar(N.documentoDe(snap),{tol:0,modo:'elegido',soloZona:'cambios'}),despues=RP.sonda(sinB);
+  return {ok:true,huella:snap.huella,res,raster:{antes,despues},ms:Math.round(performance.now()-t),oculto:document.visibilityState};}
+ chrome.runtime.onMessage.addListener((m,remitente,responder)=>{
+  if(m?.type!=='gltCapasOculto')return;
+  // Solo el service worker de ESTA extensión: mismo id, sin pestaña (un content script siempre trae pestaña) y con el testigo de creación.
+  if(remitente?.id!==chrome.runtime.id||remitente.tab||!TESTIGO||m.testigo!==TESTIGO)return;
+  if(m.op==='hola'){responder({ok:true,listo:!!(N&&R&&window.GLTTurnRender)});return;}
+  if(m.op!=='planificar'||typeof m.solicitud!=='string'){responder({ok:false,error:'entrada',detalle:'operación no admitida'});return;}
+  // Asíncrono para que el acuse del mensaje no dependa del cálculo (que es síncrono y dura segundos).
+  setTimeout(()=>{let r;try{r=planificar(m.snap);}catch(e){r={ok:false,error:'interno',detalle:texto(e)};}responder({...r,solicitud:m.solicitud});},0);
+  return true;});
+})();

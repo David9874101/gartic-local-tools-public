@@ -15,8 +15,9 @@
 // panel, que decide posición, compactación, minimización y colisiones; aquí solo se pinta su contenido. Solo tokens --glt-*.
 // Repintado multicapa (EXPERIMENTAL, 2026-11-13, ajuste «repintado», desactivado por defecto): si en un turno vacío el proyecto solo choca
 // por borrador entre capas, la política (nucleo/envio.mjs) pide publicar la COMPOSICIÓN entera. Aquí se calcula el plan con
-// GLTCapasRepintado (el optimizador validado en Gartic real, en el ráster del álbum) sobre una instantánea inmutable, solo cuando no hay un
-// trazo en curso; el núcleo lo valida; y se envía con las mismas órdenes que el laboratorio validado. El proyecto sigue editable: cualquier
+// el optimizador validado en Gartic real (ráster del álbum) sobre una instantánea inmutable. Desde 2026-11-13 el cálculo NO se hace en
+// la página (Brave Shields altera ahí las lecturas del lienzo): se pide al servicio de la extensión (service worker → documento oculto
+// chrome.offscreen, planificador-sw.js y planificador-oculto.js), solo cuando no hay un trazo en curso; el núcleo valida aquí el resultado; y se envía con las mismas órdenes que el laboratorio validado. El proyecto sigue editable: cualquier
 // cambio invalida el plan y se recalcula. Una parada deja la composición parcial y solo se continúa con la lista del servidor.
 (()=>{'use strict';
  const NC=window.GLTNativeCanvas,N=window.GLTCapasNucleo;if(!NC?.registerFeature||!N)return;
@@ -155,7 +156,7 @@
   function intentar(){if(sig.aborted||doc||normal)return;modo=modoTurno();if(modo.ok===true){clearInterval(comprobar);reanudar();adjuntar();}else pintarPanel();}
   // Quita las capas del lienzo (el proyecto queda guardado). La ventana y la pausa no se tocan aquí.
   function desmontarCapas(){cancelAnimationFrame(raf);if(envio)parar('Lienzo o las capas se desactivaron');if(doc){for(const m of montadas.values())try{m.painter.finishActive(false);}catch{}clearTimeout(guardarT);persistir();}
-   api.setInputTarget(null);api.setActivePainter(null);for(const m of montadas.values()){try{m.painter.dispose();}catch{}m.canvas.remove();}montadas.clear();preview?.remove();preview=null;doc=null;libro=null;activa=null;comp=null;}
+   api.setInputTarget(null);api.setActivePainter(null);for(const m of montadas.values()){try{m.painter.dispose();}catch{}m.canvas.remove();}montadas.clear();preview?.remove();preview=null;doc=null;libro=null;activa=null;comp=null;cancelarCalculo();}
   function soltar(){clearInterval(comprobar);clearInterval(vigiaTurno);desmontarCapas();reanudar();clearTimeout(guardarT);}
   // El proyecto va ligado a SU turno, sin depender de cuándo vuelva a montarse Lienzo: si la clave del turno cambia con las capas
   // montadas (o con el dibujo normal elegido), se guarda lo que había como borrador (restaurable solo a petición), se desmonta y se
@@ -180,17 +181,36 @@
   // y fin, que el emisor une en un d:1 completo), con capas:true (fuera de la resincronización).
   function ordenesComposicion(v,ref){if(v[0]!==1)return [{type:'shape',tool:v[0],points:[[v[3],v[4]],[v[5],v[6]]],color:v[2][0],size:v[2][1],opacity:v[2][2]/10,actionId:ref,capas:true}];
    const p=abs(v);return [{type:'stroke:start',strokeId:ref,tool:'brush',color:v[2][0],size:v[2][1],opacity:v[2][2]/10,point:p[0],capas:true},...(p.length>1?[{type:'stroke:move',strokeId:ref,points:p.slice(1)}]:[]),{type:'stroke:end',strokeId:ref}];}
-  // Cálculo de la composición sobre una instantánea inmutable. Bloquea el hilo ≈1–3 s: solo sin trazo en curso y tras 0,9 s sin editar
-  // (o ya, si el turno aprieta). El resultado vale solo para esa huella: cualquier edición lo invalida y la política pide recalcular.
-  let comp=null,calculando=false;
+  // Cálculo de la composición sobre una instantánea inmutable, en el documento oculto de la extensión (lecturas de píxeles exactas también
+  // con Brave Shields; no bloquea esta página). Solo viaja la instantánea normalizada. Se pide sin trazo en curso y tras 0,9 s sin editar
+  // (o ya, si el turno aprieta). La respuesta SOLO se aplica si es de la solicitud vigente, del mismo documento y de la misma huella que
+  // el proyecto tiene AHORA: una edición, un proyecto sustituido o un turno nuevo la descartan (y la política pide recalcular).
+  // Fallos: los definitivos (sin chrome.offscreen, entrada rechazada, límite de tiempo) bloquean esa huella con su motivo; los transitorios
+  // (worker suspendido, canal cortado, servicio ocupado) se reintentan con espera, como mucho 3 veces por huella.
+  let comp=null,calculando=null,fallos={huella:null,n:0,hasta:0};const ESPERA_PLAN_MS=75000,MAX_FALLOS=3;
   const trazoEnCurso=()=>[...montadas.values()].some(m=>m.painter.active!=null);
-  function calcularComposicion(urgente){if(calculando||!doc||envio||!window.GLTCapasRepintado||trazoEnCurso())return;if(!urgente&&Date.now()-ultimaEdicion<900)return;
-   const snap=N.instantanea(doc);if(comp?.snapshot===snap.huella)return;calculando=true;
-   // Sonda del ráster antes y después (determinismo y huella del ráster validado en el álbum real): sin ella, el plan no se acepta.
-   try{const t=performance.now(),RP=window.GLTCapasRepintado.crearRepintado(),sinB=snap.capas.flatMap(c=>c.ops.filter(v=>v[0]!==2)),antes=RP.sonda(sinB),res=RP.planificar(N.documentoDe(snap),{tol:0,modo:'elegido',soloZona:'cambios'}),despues=RP.sonda(sinB),v=N.validarComposicion(snap,res,{raster:{antes,despues}});
-    comp={snapshot:snap.huella,estado:v.ok?'lista':'bloqueada',motivo:v.ok?null:v.motivos.join(' · '),operaciones:v.operaciones,duracionMs:v.duracionMs,fidelidad:v.fidelidad,raster:{antes,despues},validacion:v,items:v.ok?res.plan:null,planCalculado:res.plan,elegidos:res.elegidos,ms:Math.round(performance.now()-t),calculada:Date.now(),capas:snap.capas.length,cubre:snap.cubre.length};}
-   catch(e){comp={snapshot:snap.huella,estado:'bloqueada',motivo:'error al calcular: '+String(e?.message||e).slice(0,140),calculada:Date.now()};}
-   finally{calculando=false;}}
+  const servicio=m=>new Promise(r=>{try{chrome.runtime.sendMessage({type:'gltCapasPlan',...m},x=>{const e=chrome.runtime.lastError;r(e?{ok:false,error:'canal',detalle:String(e.message||e).slice(0,160)}:x&&typeof x==='object'?x:{ok:false,error:'canal',detalle:'sin respuesta del servicio'});});}catch(e){r({ok:false,error:'canal',detalle:String(e?.message||e).slice(0,160)});}});
+  function cancelarCalculo(){if(!calculando)return;const c=calculando;calculando=null;clearTimeout(c.reloj);servicio({op:'cancelar',solicitud:c.solicitud});}
+  const DEFINITIVOS={'sin-offscreen':()=>'este navegador no ofrece documentos ocultos de extensión (chrome.offscreen): la composición no se puede calcular con lecturas fiables',entrada:d=>'el servicio de planificación rechazó la instantánea ('+d+')',tiempo:d=>'el cálculo de la composición superó el límite de tiempo ('+d+'): proyecto demasiado costoso para el planificador experimental'};
+  function calcularComposicion(urgente){if(!doc||envio||trazoEnCurso())return;if(!urgente&&Date.now()-ultimaEdicion<900)return;
+   const snap=N.instantanea(doc);if(comp?.snapshot===snap.huella)return;
+   if(calculando){if(calculando.snapshot===snap.huella&&calculando.doc===doc)return;cancelarCalculo();}
+   if(fallos.huella!==snap.huella)fallos={huella:snap.huella,n:0,hasta:0};if(Date.now()<fallos.hasta)return;
+   const D=doc,t=performance.now(),solicitud=crypto.randomUUID(),c=calculando={solicitud,snapshot:snap.huella,doc:D,reloj:0};
+   const recibir=r=>{if(calculando!==c)return;clearTimeout(c.reloj);calculando=null;
+    // Nada antiguo se aplica: mismo documento montado y misma huella que el proyecto tiene ahora.
+    if(sig.aborted||doc!==D||N.instantanea(doc).huella!==snap.huella)return;
+    const ms=Math.round(performance.now()-t);
+    if(r?.ok&&r.solicitud===solicitud&&r.huella===snap.huella&&r.res&&r.raster){let v;try{v=N.validarComposicion(snap,r.res,{raster:r.raster});}catch(e){v={ok:false,motivos:['respuesta del planificador inválida: '+String(e?.message||e).slice(0,120)]};}
+     const plan=Array.isArray(r.res.plan)?r.res.plan:null;fallos={huella:snap.huella,n:0,hasta:0};
+     comp={snapshot:snap.huella,estado:v.ok?'lista':'bloqueada',motivo:v.ok?null:v.motivos.join(' · '),operaciones:v.operaciones,duracionMs:v.duracionMs,fidelidad:v.fidelidad,raster:r.raster,validacion:v,items:v.ok?plan:null,planCalculado:plan,elegidos:r.res.elegidos,ms,msPlanificador:r.ms??null,origen:'documento oculto de la extensión',calculada:Date.now(),capas:snap.capas.length,cubre:snap.cubre.length};}
+    else{const cod=r?.ok?'interno':String(r?.error||'interno'),det=String(r?.detalle||'respuesta que no corresponde a la solicitud').slice(0,160);
+     if(DEFINITIVOS[cod])comp={snapshot:snap.huella,estado:'bloqueada',motivo:DEFINITIVOS[cod](det),error:cod,calculada:Date.now()};
+     else{fallos.n++;if(fallos.n>=MAX_FALLOS)comp={snapshot:snap.huella,estado:'bloqueada',motivo:`no se pudo calcular la composición tras ${MAX_FALLOS} intentos (${cod}: ${det})`,error:cod,calculada:Date.now()};else fallos.hasta=Date.now()+1500*fallos.n;}}
+    tick();};
+   c.reloj=setTimeout(()=>{if(calculando!==c)return;servicio({op:'cancelar',solicitud});recibir({ok:false,error:'tiempo',detalle:`sin respuesta en ${ESPERA_PLAN_MS/1000} s`});},ESPERA_PLAN_MS);
+   servicio({op:'planificar',solicitud,snap:N.solicitudDe(snap)}).then(recibir);}
+  sig.addEventListener('abort',cancelarCalculo,{once:true});
   // Entorno de ráster para el diagnóstico (navegador y GPU; nada de cuenta, sala ni perfil).
   function entorno(){let gpu=null;try{const g=document.createElement('canvas').getContext('webgl'),e=g?.getExtension('WEBGL_debug_renderer_info');gpu=e?String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)).slice(0,160):null;g?.getExtension('WEBGL_lose_context')?.loseContext();}catch{}
    return {navegador:String(navigator.userAgent).slice(0,200),gpu,rasterValidado:[...N.RASTER_VALIDADO]};}
@@ -200,7 +220,7 @@
    libro:c?{...libro.resumenComposicion(c.id),operaciones:c.locales.map((l,k)=>{const o=libro.ops.get(l);return {indice:k,estado:o?.estado??'liberada',idGartic:o?.idGartic??null,ref:o?.ref??null,v:c.items[k]};})}:null,anomalias:libro?.anomalias??[]};}
   function exportarDiagnostico(){const u=URL.createObjectURL(new Blob([JSON.stringify(diagnosticoComposicion(),null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-composicion-turno${doc?.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('Diagnóstico de la composición exportado (JSON)');}
-  composicionActual=()=>doc?{ajuste:!!ajustes.repintado,calculo:comp?{snapshot:comp.snapshot,estado:comp.estado,motivo:comp.motivo,operaciones:comp.operaciones??null,duracionMs:comp.duracionMs??null,fidelidad:comp.fidelidad??null,ms:comp.ms??null}:null,
+  composicionActual=()=>doc?{ajuste:!!ajustes.repintado,calculando:calculando?{snapshot:calculando.snapshot}:null,calculo:comp?{snapshot:comp.snapshot,estado:comp.estado,motivo:comp.motivo,operaciones:comp.operaciones??null,pinceles:comp.validacion?.pinceles??null,rectangulos:comp.validacion?.rectangulos??null,predictores:comp.validacion?.predictores??null,duracionMs:comp.duracionMs??null,fidelidad:comp.fidelidad??null,ms:comp.ms??null,origen:comp.origen??null,error:comp.error??null}:null,
    raster:comp?.validacion?.raster??null,politica:sync?.composicion??null,libro:libro?.composiciones?.length?libro.resumenComposicion(libro.composiciones.at(-1).id):null,instantanea:N.instantanea(doc).huella}:null;
   sig.addEventListener('abort',()=>{composicionActual=()=>null;},{once:true});
   // Despacho del emisor (programada, escrita, cancelada…): al libro, que detecta escrituras no solicitadas (R1).
@@ -245,7 +265,7 @@
    if(rechazo&&Date.now()-rechazo.t>2000)rechazo=null;
    sync=N.estadoEnvio({doc,libro,reloj,turnoMs,enCurso:envio?{capa:envio.capa,total:envio.total,escritas:envio.escritas,composicion:envio.composicion}:null,bloqueo:bloqueo||rechazo?.motivo||null,forzar,automatico:!!ajustes.envio,usarComposicion:!!ajustes.repintado,composicion:comp});
    const a=sync.accion;
-   if(a&&!envio){if(a.tipo==='calcular-composicion'){const urgente=Number.isFinite(reloj?.ms)&&reloj.ms<((comp?.duracionMs??45000)*1.5+45000);setTimeout(()=>{calcularComposicion(urgente);if(!sig.aborted)tick();},0);}
+   if(a&&!envio){if(a.tipo==='calcular-composicion'){const urgente=Number.isFinite(reloj?.ms)&&reloj.ms<((comp?.duracionMs??45000)*1.5+45000);calcularComposicion(urgente);}
     else if(a.tipo==='enviar-composicion'){const snap=N.instantanea(doc);if(comp?.estado==='lista'&&comp.snapshot===snap.huella&&a.snapshot===snap.huella)enviarPlan(N.planComposicion(snap,comp.items,{sal:'s'+salSeq}));}
     else if(a.tipo==='continuar-composicion'){let plan=null;try{plan=N.continuacionComposicion(libro,{sal:'s'+salSeq});}catch(e){bloqueo='No se continúa la composición: '+e.message;}if(plan)enviarPlan(plan);}
     else{const plan=N.planDe(doc,libro,a.capa,{sal:'s'+salSeq});enviarPlan(plan);}}
