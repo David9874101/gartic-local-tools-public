@@ -161,3 +161,30 @@ Variante B (después, autorización aparte): el mismo protocolo en Brave con Shi
 **Implementación:** `estadoTemporal()` da LIMITADO_CONFIRMADO, ILIMITADO_CONFIRMADO o DESCONOCIDO. ILIMITADO exige ver el reloj nativo detenido en la pantalla de dibujo, estar en solitario y que la velocidad, si se conoce, sea de reloj detenido. En ILIMITADO la composición se envía con «Enviar ahora» (nada automático, porque no hay plazo). Si el reloj arranca, pasa a DESCONOCIDO. `capas-ilimitado` 11/11 (Chrome y Brave sobre exp5).
 
 **HIPÓTESIS / pendiente:** que el reloj real de OBRA MAESTRA muestre `.time.lock` durante todo el turno en solitario y que solo el anfitrión lo arranque. Hay que medirlo en una partida individual (solo observación, autorización para partidas individuales ya concedida) antes de dar ILIMITADO por validado en real. Si Gartic cambia la clase o el elemento, el resultado es DESCONOCIDO (bloqueado).
+
+## 10. Rendimiento del lienzo con proyectos grandes (2026-11-13, `2a7ce6a`…`cb3c114`; instalable exp6)
+
+**Causa (HECHO, perfil de CPU con el proyecto real `1283trasosconborrador.json`: 7 capas, 488 entradas, 12 borradores, ~41 000 puntos):** el detector conservador de borradores entre capas (`geometria.tocan`, llamado por `planificar()` desde `necesitaComposicion` y `planDe`) se ejecutaba en cada decisión de la política (cada 400 ms) comparando cada borrador con todo lo de debajo, segmento contra segmento, sin descarte previo. Eran unos 4 s de CPU por decisión, así que el hilo de la página estaba ocupado siempre, también en reposo. No eran ni las miniaturas, ni el repintado de capas, ni el service worker.
+
+| Proyecto real (misma entrada CDP: 3 trazos de 25 puntos) | Antes (exp5) | Después |
+|---|---|---|
+| pointerdown → fotograma, p50 | 1414 ms | 11 ms |
+| pointermove → fotograma, p50 / p95 | 1516 / 2170 ms | 14 / 28 ms |
+| pointerup → fotograma, p50 | 3139 ms | 56 ms |
+| fotograma p50 / p95 (dibujando) | 667 / 799 ms | 7 / 14 ms |
+| tareas largas al dibujar (máx.) | 188 (1506 ms) | 1 (54 ms) |
+| reposo: fotograma p50 / tareas largas | 667 ms / 7 | 7 ms / 0 |
+
+Sintéticos (entradas del proyecto real en sus capas): 100 y 400 ya eran fluidos antes (pocos borradores con geometría debajo). Con 1000 después: pointermove 14/15 ms (p50/p95). El de 1000 «antes» no se midió (superaría los 5 min por batería). El coste no depende del número de acciones, sino de **borradores × geometría de debajo**.
+
+**Correcciones, sin cambiar resultados:**
+1. Descarte por cajas en `tocan` y primitivas memorizadas (214 919 parejas, 0 diferencias frente a la comparación exhaustiva).
+2. FNV-1a 64 en mitades de 32 bits (mismas huellas; la instantánea del proyecto real sigue siendo `ec33174046e3e041`).
+3. El guardado del proyecto completo no cae en mitad de un trazo (pointermove p95: 45/60 → 21 ms).
+4. «Enviar ahora» no se ofrece con un estado anterior a la última edición (lo destapó E3 al desaparecer la lentitud).
+
+Estado final idéntico antes y después con la misma entrada: huella de la instantánea, operaciones del plan, imagen de cada capa e historial. El algoritmo de composición, el límite de 400, el protocolo y el emisor no cambian. Un intento de posponer el pulso de la política durante el trazo no mejoró nada medible y se descartó.
+
+**Coste restante (medido):** pointerup ≈ 55–100 ms. Se reconstruye la capa entera desde su historial (`GLTTurnRender.draw` + `getImageData`/`putImageData` y `commitChange` del pintor), para que lo visto sea idéntico a lo reconstruido. Hacerlo incremental cambiaría píxeles de antialias (medido antes: ~1000 px), así que no se toca sin una validación aparte.
+
+**Reloj «00:02» frente a ILIMITADO_CONFIRMADO (HECHO, bundle):** con las velocidades 4/6/7 Gartic muestra en un `<p>` el tiempo **transcurrido** desde el inicio del turno en **horas:minutos** (`floor(ms/60000)`), actualizado cada 10 s y también con el reloj detenido. «00:02» = 2 minutos transcurridos, compatible con un reloj detenido; no es una cuenta atrás. Al llegar el evento 25 desaparece la clase `lock` en el mismo repintado y el siguiente pulso de Capas (≤400 ms) pasa a DESCONOCIDO. El diagnóstico (`relojGartic:true`) es de su propio instante y no demuestra nada sobre la captura.
