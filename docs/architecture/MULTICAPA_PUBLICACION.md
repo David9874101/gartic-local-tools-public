@@ -130,3 +130,66 @@ Evidencia: `research-tools/results/fidelity/real/multicapa-plan353-20261112-1940
 1. Variante sin predictores, ya calculada en local: **584 operaciones** (≈82 s), con los 1153 px de la zona cubiertos por rectángulos opacos. No depende del pincel nativo dentro de la zona. Sin probar en real.
 2. Diagnosticar la diferencia entre el pincel del álbum y `GLTTurnRender` con la evidencia ya guardada (`album-blanco.png` frente a `modelo-plan.png`), sin partidas nuevas. Mejoraría toda publicación, no solo el borrador.
 3. No declarar resuelto el borrador multicapa ni retirar el bloqueo hasta decidir entre 1 y 2.
+
+## 9. Diagnóstico del pincel del álbum (2026-11-13, solo con la evidencia de §8; sin partidas ni envíos)
+
+Herramientas (laboratorio, página local sin red): `laboratorio/multicapa/diagnostico-raster.mjs`, `diagnostico-pincel.mjs`, `diagnostico-plan.mjs` y `triptico.mjs`. Resultados: `research-tools/results/fidelity/multicapa/pincel/`.
+
+### 9.1 Causa (HECHOS OBSERVADOS)
+- **El algoritmo no es el problema; lo es el tipo de contexto 2D.** El mismo `GLTTurnRender`, con las mismas 353 operaciones, pintado en un contexto `getContext('2d')` **por defecto**, da **0 px distintos** frente al ráster real del álbum. Pintado con `{willReadFrequently:true}` (lo que usaba el optimizador) da los 45 082 px distintos (máx. 84), con el mismo histograma que §8.
+- Es repetible: 0 px pintando todo de una vez, una operación por fotograma (como el reproductor del álbum) u ocho por fotograma; con y sin indicadores de GPU; en Chrome 157 sin ventana y en el Chrome con ventana del laboratorio (misma máquina).
+- El modelo local de CPU coincide con el del navegador del laboratorio (0 px): la diferencia no viene del equipo ni de la sesión.
+- Referencia (solo lectura del cliente de Gartic, sin copiar código): el álbum traza el pincel igual que GLT (curvas por puntos medios, extremos y uniones redondos, `globalAlpha = opacidad/10`, un trazo por operación) y pinta cada operación una sola vez en un lienzo por defecto. Coincide con la medición.
+- Los rectángulos de bordes enteros dan lo mismo en ambos rásteres; por eso `escala128` y `alfa20` salieron con 0 px.
+- El pintor de GLT (`painter.js`) usa `willReadFrequently:true`: **la vista local de GLT y el álbum no usan el mismo ráster** en ninguna publicación, con o sin capas.
+
+### 9.2 Evidencia por tipo de pincel (álbum frente al modelo de CPU; píxel atribuido a la última operación que lo cubre)
+
+| Pincel (grosor, opacidad) | Zona | Píxeles | Distintos | A más de 2 niveles | Máx. | Media |
+|---|---|---:|---:|---:|---:|---:|
+| 28, 0,3 | interior | 24 469 | 24 432 | 3616 | 32 | 1,8 |
+| 24, 0,1 | interior | 8438 | 8430 | 449 | 32 | 1,8 |
+| 18, 0,1 | interior | 1142 | 1142 | 801 | 5 | 3,0 |
+| 18, 0,5 | interior | 39 157 | 126 | 22 | 32 | 6,4 |
+| 28, 1,0 | interior | 32 501 | 25 | 23 | 32 | 26,6 |
+| 3, 1,0 (contornos) | borde | 6558 | 5419 | 4066 | 84 | 14,7 |
+| 3, 1,0 | interior | 6949 | 128 | 128 | 64 | 30,1 |
+| 8, 1,0 (predictores) | borde | 742 | 222 | 170 | 47 | 11,9 |
+| Rectángulos | — | 440 | 0 | 0 | 0 | 0 |
+
+- Trazos translúcidos de opacidad 0,1 y 0,3: casi todo su interior difiere 1–2 niveles (redondeo distinto del alfa). Con 0,5 y 1,0 el interior coincide.
+- Trazos opacos: la diferencia está en el borde suavizado (cobertura distinta), hasta 84 niveles en contornos de 3 px.
+- Comparación visual: `pincel/triptico.png` (recorte ×6 de la ventana con más errores) y `pincel/base-diff.png`.
+
+### 9.3 Los 191 píxeles
+- Los 191 están en píxeles donde los dos rásteres difieren (191/191) y ninguno bajo rectángulo.
+- 175 caen dentro de los pinceles predictores, 151 de ellos en su borde suavizado; 16, en bordes de trazos originales.
+- **Sí: el cálculo de los predictores dependía de una simulación incorrecta.** El plan daba por buenos los bordes de los predictores según el ráster de CPU y no los parcheó.
+- No es un defecto del método de repintado: con el ráster correcto el modelo predice el álbum real del plan enviado con 0 px de error.
+
+### 9.4 Planes recalculados con el ráster del álbum (local, 28/28)
+
+| Plan | Operaciones | Envío estimado | Zona de cambios, predicción para el álbum | Píxeles de la zona que no quedan bajo rectángulo |
+|---|---:|---:|---|---:|
+| 353 enviado (ráster de CPU) | 353 | 50 s (medido) | 178 px mal, máx. 57 (frente al objetivo con ráster del álbum) | 780 |
+| 584 sin predictores (ráster de CPU) | 584 | 82 s | **320 px mal, máx. 57** | 18 |
+| **Exacto por zona, ráster del álbum** | **321** | **45 s** | **0 px** | 747 |
+| Sin predictores, ráster del álbum | 540 | 77 s | 0 px | 0 |
+| Tolerancia 1, ráster del álbum | 236 | 33 s | ≤ 1 nivel | — |
+
+- El modelo correcto **reduce** el plan de 353 a 321 (6 predictores, 195 rectángulos) y predice 0 px en la zona; el resto del lienzo queda idéntico a publicar sin borradores (253 px a 1 nivel de la vista por capas, por redondeo).
+- La variante de 584 **no era más segura**: sus rectángulos llevaban los colores del ráster de CPU. La equivalente correcta son 540 operaciones.
+- La predicción es repetible (dos cálculos, mismo plan byte a byte). Planes guardados en `laboratorio/multicapa/planes/`.
+
+### 9.5 LÍMITES
+- «0 px» es una **predicción** validada contra un único álbum real y en una sola máquina (Chrome 157, ANGLE D3D11, NVIDIA). No está demostrado que el ráster por defecto sea idéntico en otra GPU, controlador o versión de Chrome; el álbum lo pinta el equipo de quien lo mira.
+- Por eso, en el plan de 321, los 747 px de la zona sin rectángulo dependen del pincel del equipo que mira. En el de 540 no depende ninguno.
+- El objetivo pasa a ser «la composición por capas tal como la pinta el álbum», no la vista local de GLT (ráster de CPU). Igualar la vista local al álbum exigiría cambiar el pintor estable: **no se ha tocado**.
+
+### 9.6 RECOMENDACIÓN
+1. Adoptar en el planificador el ráster del álbum: pintar en contexto por defecto y leer copiando a un lienzo de CPU (hecho en `optimizador.mjs`, solo laboratorio).
+2. Prueba mínima para cerrar: **una** partida individual SLOW con el plan de 321 (≈45 s). Criterio: álbum = predicción (0 px en todo el lienzo) y zona = objetivo (0 px). No se ha hecho: sin autorización.
+3. Si después se quiere independencia del equipo que mira, usar el de 540 (el laboratorio admite hoy 400 operaciones como máximo).
+4. Aparte, y solo como propuesta: evaluar que la vista local de GLT use el mismo ráster que el álbum.
+
+El plan de 353 **no es exacto** (191 px medidos). El de 321 no se declara exacto hasta verlo en el álbum.
