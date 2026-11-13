@@ -102,7 +102,11 @@
   if(win){win.el.id='glt-capas';ventanaCapas=win;sig.addEventListener('abort',()=>{if(ventanaCapas===win)ventanaCapas=null;},{once:true});}
   const cuerpo=el('div',{class:'glt-capas-p'});win?.body.append(cuerpo);
   // ── Persistencia ──
-  const persistir=()=>{if(!doc)return;vivo={clave,doc,libro};sigRefGuardado=Math.max(sigRefGuardado,libro.sigRef);const p=empaquetarProyecto(doc,libro),n=JSON.stringify(p).length;
+  const persistir=()=>{if(!doc)return;vivo={clave,doc,libro};sigRefGuardado=Math.max(sigRefGuardado,libro.sigRef);
+   // Un proyecto vacío (nada dibujado ni enviado) no sustituye en el almacenamiento al borrador de otro turno que aún se ofrece: si no,
+   // pasar por un turno sin tocar nada borraba el trabajo guardado (medido: tests/lab/capas-borrador-turnos.mjs).
+   if(borradorGuardado&&!libro.ops.size&&doc.capas.every(c=>!c.historial.length)){store.set({[REFS]:sigRefGuardado});return;}
+   const p=empaquetarProyecto(doc,libro),n=JSON.stringify(p).length;
    if(n>MAX_GUARDADO){errorGuardado=`El proyecto (${Math.round(n/1e6)} MB) supera el límite de guardado: sigue en memoria; exporta el JSON`;store.set({[REFS]:sigRefGuardado});pintarPanel();return;}
    store.set({[BORRADOR]:p,[REFS]:sigRefGuardado},e=>{const antes=errorGuardado;errorGuardado=e?'No se pudo guardar el borrador: '+e:null;if(antes!==errorGuardado)pintarPanel();});};
   let ultimaEdicion=0;const guardar=()=>{ultimaEdicion=Date.now();clearTimeout(guardarT);guardarT=setTimeout(persistir,300);};
