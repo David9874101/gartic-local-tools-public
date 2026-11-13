@@ -110,7 +110,9 @@
    const p=empaquetarProyecto(doc,libro),n=JSON.stringify(p).length;
    if(n>MAX_GUARDADO){errorGuardado=`El proyecto (${Math.round(n/1e6)} MB) supera el límite de guardado: sigue en memoria; exporta el JSON`;store.set({[REFS]:sigRefGuardado});pintarPanel();return;}
    store.set({[BORRADOR]:p,[REFS]:sigRefGuardado},e=>{const antes=errorGuardado;errorGuardado=e?'No se pudo guardar el borrador: '+e:null;if(antes!==errorGuardado)pintarPanel();});};
-  let ultimaEdicion=0;const guardar=()=>{ultimaEdicion=Date.now();clearTimeout(guardarT);guardarT=setTimeout(persistir,300);};
+  // El guardado (serializar y escribir todo el proyecto) no se hace en mitad de un trazo: se pospone mientras dure, como mucho 3 s.
+  let ultimaEdicion=0,guardarDesde=0;const guardarCuando=()=>{if(trazoEnCurso()&&Date.now()-guardarDesde<3000){guardarT=setTimeout(guardarCuando,150);return;}guardarDesde=0;persistir();};
+  const guardar=()=>{ultimaEdicion=Date.now();if(!guardarDesde)guardarDesde=Date.now();clearTimeout(guardarT);guardarT=setTimeout(guardarCuando,300);};
   // ── Capas en el lienzo ──
   const zBase=2;
   const lienzo=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;c.className='glt-capas-lienzo';c.style.cssText=`position:absolute;width:${W}px;height:${H}px;pointer-events:none;touch-action:none;`;return c;};
