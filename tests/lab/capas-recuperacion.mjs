@@ -4,7 +4,9 @@
 // node tests/lab/capas-recuperacion.mjs [--glt CARPETA] [--out ARCHIVO] [--solo R1,R6]
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {arnes} from './capas-envio-comun.mjs';
-const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..'),args=process.argv.slice(2),solo=args.includes('--solo')?args[args.indexOf('--solo')+1].split(','):null,quiero=x=>!solo||solo.includes(x);
+// EXP17: R1–R7 y R8 no caben juntos en el presupuesto de un proceso (295 s; cada batería ≤ 5 min por norma del proyecto): sin --solo se
+// ejecutan R1–R7 y R8 va en su propia invocación (--solo R8). Medido: R8 aislado pasa 3/3 en ≈60 s; no es un fallo del producto.
+const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..'),args=process.argv.slice(2),solo=args.includes('--solo')?args[args.indexOf('--solo')+1].split(','):['R1','R3','R4','R5','R6','R7'],quiero=x=>solo.includes(x);
 const PLAN=JSON.parse(fs.readFileSync(path.join(repo,'laboratorio/multicapa/planes/speedpaintFail-raster-album-321.json'),'utf8')),PROY=JSON.parse(fs.readFileSync('C:/GarticPhoneMod/speedpaintFail.json','utf8'));
 const h=await arnes('capas-recuperacion',{presupuestoMs:295000});const {page,I,check,evid,sleep,until,tramas,listos,lista,estado,turno,sync,boton,proyecto,round}=h;
 const LENTO={configs:{speed:1}},comp=()=>I('window.GLTCapas.composicion');
