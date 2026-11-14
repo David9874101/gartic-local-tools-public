@@ -122,7 +122,9 @@
   let guardadosOk=0;
   // El guardado (serializar y escribir todo el proyecto) no se hace en mitad de un trazo: se pospone mientras dure, como mucho 3 s.
   let ultimaEdicion=0,guardarDesde=0,costeGuardado=0;const guardarCuando=()=>{if(trazoEnCurso()&&Date.now()-guardarDesde<3000){guardarT=setTimeout(guardarCuando,150);return;}guardarDesde=0;persistir();};
-  const guardar=()=>{ultimaEdicion=Date.now();if(!guardarDesde)guardarDesde=Date.now();clearTimeout(guardarT);guardarT=setTimeout(guardarCuando,300);};
+  // Toda edición pasa por aquí: si cambia la huella del dibujo, la vista «Como se publicará» se cierra en el acto, sin esperar al pulso (revisión
+  // EXP17, F2: tras deshacer seguía «verificada» una huella vieja hasta 400 ms).
+  const guardar=()=>{if(vistaPub&&doc&&N.instantanea(doc).huella!==vistaPub.huella)cerrarVistaPublicacion();ultimaEdicion=Date.now();if(!guardarDesde)guardarDesde=Date.now();clearTimeout(guardarT);guardarT=setTimeout(guardarCuando,300);};
   // ── Capas en el lienzo ──
   const zBase=2;
   const lienzo=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;c.className='glt-capas-lienzo';c.style.cssText=`position:absolute;width:${W}px;height:${H}px;pointer-events:none;touch-action:none;`;return c;};
@@ -151,7 +153,7 @@
    try{doc.aplicarCaptura(e,id);}catch(err){say('Capas: '+err.message,3000);}repintar(id);guardar();pintarPanel();}
   // Orden visual = orden del documento (de abajo arriba); la vista previa va justo encima de la capa activa.
   function apilar(){let z=zBase;for(const c of doc.capas){const m=montadas.get(c.id);if(!m)continue;m.canvas.style.zIndex=String(z);m.canvas.style.display=c.visible?'':'none';m.canvas.style.opacity=String(c.opacidad);
-    if(m.canvas.parentNode!==api.stage)api.stage.append(m.canvas);if(c.id===activa){preview.style.zIndex=String(z+1);}z+=2;}}
+    if(m.canvas.parentNode!==api.stage)api.stage.append(m.canvas);if(c.id===activa){preview.style.zIndex=String(z+1);}z+=2;}if(vistaPub)vistaPub.canvas.style.zIndex=String(z+2);}
   function activar(id){const m=montadas.get(id),c=doc.capa(id);for(const [k,x] of montadas){x.canvas.style.pointerEvents=k===id?'auto':'none';if(k!==id)x.painter.finishActive(false);}
    activa=id;doc.activar(id);const bloquear=c.bloqueada||!c.visible||c.estado!=='editable'||doc.tapadaPorPublicado(c);if(bloquear)m.painter.suspendInput();else if(m.painter.inputSuspended)m.painter.resolveSuspended(true);
    api.setInputTarget(m.canvas);api.setActivePainter(m.painter);apilar();}
@@ -169,9 +171,9 @@
     return {motivo:comp?.estado==='bloqueada'?'la composición no es publicable':'la composición todavía se está calculando'};}
    const lista=vis.flatMap(c=>operaciones(c));return {lista,origen:`capas visibles en orden (${lista.length} operaciones)`,huella:snap.huella};}
   function abrirVistaPublicacion(){const L=listaPublicacion();if(!L.lista){say('Vista «como se publicará» no disponible: '+L.motivo,3500);return;}
-   const c=document.createElement('canvas');c.width=W;c.height=H;c.className='glt-capas-publicacion';c.style.cssText=`position:absolute;width:${W}px;height:${H}px;pointer-events:none;touch-action:none;`;
+   const c=document.createElement('canvas');c.width=W;c.height=H;c.className='glt-capas-publicacion';c.style.cssText=`position:absolute;width:${W}px;height:${H}px;pointer-events:none;touch-action:none;z-index:${zBase+2*doc.capas.length+2};`;
    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);const t0=performance.now();window.GLTTurnRender.draw(x,L.lista,false);
-   api.stage.append(c);vistaPub={canvas:c,huella:L.huella,origen:L.origen,ops:L.lista.length,ms:Math.round(performance.now()-t0),verificacion:'pendiente',corregida:false,msVerificacion:null};pintarPanel();
+   api.stage.append(c);vistaPub={canvas:c,huella:L.huella,origen:L.origen,ops:L.lista.length,ms:Math.round(performance.now()-t0),verificacion:'pendiente',corregida:false,msVerificacion:null,temporales:[]};pintarPanel();
    // Cualquier toque sobre el escenario la cierra (también sobre la superficie, si la capa activa está oculta o bloqueada).
    api.stage.addEventListener('pointerdown',cerrarAlTocar,{signal:sig,capture:true,once:true});verificarVista(vistaPub,L.lista);}
   // Verificación (EXP17). Medido: la PRIMERA pintura de la lista tras cargar la página difiere a veces en 1 px (±1 a ±14) de pintarla después
@@ -181,7 +183,7 @@
   // si la segunda y la tercera coinciden, se muestra esa pintura (la que se repite) y queda «verificada»; si no, «no verificada». No es un
   // repintado a ciegas: solo se sustituye lo que se ha demostrado distinto, por una pintura confirmada por otra independiente. Cada paso va en
   // su propia tarea (pintar, leer, comparar), las lecturas son copias a un lienzo de CPU y se abandona si la vista se cierra o se reabre.
-  async function verificarVista(v,lista){const t0=performance.now(),pasos=v.pasosMs=[],paso=f=>new Promise(r=>setTimeout(()=>{if(vistaPub!==v||sig.aborted)return r(null);const t=performance.now(),x=f();pasos.push(Math.round(performance.now()-t));r(x);},0));
+  async function verificarVista(v,lista){const t0=performance.now(),pasos=v.pasosMs=[],paso=f=>new Promise((r,rechazar)=>setTimeout(()=>{if(vistaPub!==v||sig.aborted)return r(null);try{const t=performance.now(),x=f();pasos.push(Math.round(performance.now()-t));r(x);}catch(e){rechazar(e);}},0));
    const nuevo=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);window.GLTTurnRender.draw(x,lista,false);return c;};
    const leer=c=>{const l=document.createElement('canvas');l.width=W;l.height=H;const x=l.getContext('2d',{willReadFrequently:true});x.drawImage(c,0,0);return new Uint32Array(x.getImageData(0,0,W,H).data.buffer);};
    // Leer un lienzo cuya lista la GPU aún no ha rasterizado bloquea el hilo hasta que termina (medido con 3316 operaciones: 120–250 ms; con
@@ -189,17 +191,17 @@
    // lo rasterice fuera del hilo, y se lee tras unos fotogramas proporcionales a la lista (≈ 1 por cada 250 operaciones; 3316 → 16, y la
    // lectura baja a ≈ 14 ms). La espera NO decide el resultado: si no basta, la lectura solo tarda más; la exactitud la da la comparación.
    const fotogramas=n=>new Promise(r=>{const t=setTimeout(r,n*40);let k=0;const f=()=>{if(++k>=n){clearTimeout(t);r();}else requestAnimationFrame(f);};requestAnimationFrame(f);});
-   const temporales=[],rasterizar=async c=>{temporales.push(c);c.className='glt-capas-publicacion-verificacion';c.style.cssText=v.canvas.style.cssText;v.canvas.before(c);await fotogramas(2+Math.ceil(lista.length/250));return vistaPub===v&&!sig.aborted;};
+   const temporales=v.temporales,rasterizar=async c=>{temporales.push(c);c.style.zIndex='';c.className='glt-capas-publicacion-verificacion';c.style.cssText=v.canvas.style.cssText;c.style.zIndex=String((Number(v.canvas.style.zIndex)||0)-1);v.canvas.before(c);await fotogramas(2+Math.ceil(lista.length/250));return vistaPub===v&&!sig.aborted;};
    const iguales=(a,b)=>{if(!a||!b||a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true;};
-   const fin=(estado,c2)=>{if(vistaPub!==v)return;if(c2){c2.className=v.canvas.className;c2.style.cssText=v.canvas.style.cssText;v.canvas.replaceWith(c2);v.canvas=c2;v.corregida=true;}v.verificacion=estado;v.msVerificacion=Math.round(performance.now()-t0);pintarPanel();};
+   const fin=(estado,c2)=>{if(vistaPub!==v)return;if(!doc||N.instantanea(doc).huella!==v.huella){cerrarVistaPublicacion();return;}if(c2){c2.className=v.canvas.className;c2.style.cssText=v.canvas.style.cssText;v.canvas.replaceWith(c2);v.canvas=c2;v.corregida=true;}v.verificacion=estado;v.msVerificacion=Math.round(performance.now()-t0);pintarPanel();};
    try{const c2=await paso(nuevo);if(!c2||!(await rasterizar(c2)))return;const B=await paso(()=>leer(c2));if(!B)return;const A=await paso(()=>leer(v.canvas));if(!A)return;
     if(iguales(A,B))return fin('verificada');
     const c3=await paso(nuevo);if(!c3||!(await rasterizar(c3)))return;const C=await paso(()=>leer(c3));if(!C)return;
     return iguales(B,C)?fin('verificada',c2):fin('no-verificada');}
    catch{fin('no-verificada');}
-   finally{for(const c of temporales)if(c!==vistaPub?.canvas)c.remove();}}
+   finally{for(const c of temporales)if(c!==v.canvas)c.remove();temporales.length=0;}}
   function cerrarAlTocar(){if(vistaPub)cerrarVistaPublicacion();}
-  function cerrarVistaPublicacion(silencio){if(!vistaPub)return;try{api.stage.removeEventListener('pointerdown',cerrarAlTocar,{capture:true});}catch{}vistaPub.canvas.remove();vistaPub=null;if(!silencio)pintarPanel();}
+  function cerrarVistaPublicacion(silencio){if(!vistaPub)return;try{api.stage.removeEventListener('pointerdown',cerrarAlTocar,{capture:true});}catch{}for(const c of vistaPub.temporales||[])c.remove();vistaPub.canvas.remove();vistaPub=null;if(!silencio)pintarPanel();}
   function seguir(){raf=requestAnimationFrame(seguir);const s=api.surface.style;for(const el2 of [preview,...[...montadas.values()].map(m=>m.canvas),...(vistaPub?[vistaPub.canvas]:[])]){if(el2.style.transform!==s.transform)el2.style.transform=s.transform;if(el2.style.left!==s.left)el2.style.left=s.left;if(el2.style.top!==s.top)el2.style.top=s.top;}}
   function adjuntar(){clave=claveTurno();const turno=window.GLTStrokeProtocol?.status?.()?.turn??null;
    if(vivo&&vivo.clave===clave){doc=vivo.doc;libro=vivo.libro;propio=vivo.propio===true;}else{doc=new N.Documento({turno});libro=new N.Libro({turno,sigRef:Math.max(sigRefGuardado,REF0)});propio=false;}
