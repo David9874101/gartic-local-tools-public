@@ -116,6 +116,21 @@ Caso de referencia: `1283trasosconborrador.json`. Solo se lee; cada prueba compr
   - El movimiento del lápiz, los fotogramas, las tareas largas y el levantamiento son iguales a la base. El estado final, las imágenes por capa y el historial son idénticos; con 3000 acciones solo cambia el plan, por diseño (plan base).
   - El apoyo del lápiz con el proyecto real sale 9–20 ms desde el worktree frente a 8–9 ms desde el instalable anterior. La bisección lo descarta como efecto de esta tanda: con todo `Modulos/` idéntico a `0c540b7`, cargado desde el worktree, también da 10–17 ms. La diferencia está en cargar desde el worktree o desde el instalable. La comparación justa, instalable contra instalable, está en el §3c.
 
+### 3c. Fluidez, instalable contra instalable (exp10 `0c540b7` frente a exp11 `2d82d3f`)
+Mismo navegador y máquina, ejecuciones alternadas, 3 apoyos y 72 movimientos por ejecución (muestras pequeñas).
+
+| Caso | Versión | Apoyo p50 (ms) | Movimiento p50/p95 | Levantamiento p50 | Tareas largas al dibujar | En reposo |
+|---|---|---|---|---|---|---|
+| Real (488) | exp10 | 8,2 · 11,7 · 23,6 | 13,9–14,7 / 14,8–15,3 | 43,3 · 43,5 · 62,4 | 1 (51–52 ms) | 0 |
+| Real (488) | exp11 | 15,7 · 16,9 · 18,9 | 13,9–14,6 / 14,3–15,4 | 37,2 · 48,7 · 41,8 | 1 (53–56 ms) | 0 |
+| 3000 | exp10 | 30,1 · 31,0 | 13,9 / 14,2–14,4 | 184,4 · 156,5 | 6 (189–191 ms) | 0 |
+| 3000 | exp11 | 25,2 · 11,9 | 13,9 / 14,3 | 160,0 · 144,4 | 6 (161–175 ms) | 0 |
+
+- **HECHO:** con 3000 acciones, exp11 es igual o mejor en todo.
+- **HECHO:** con el proyecto real, movimiento, levantamiento, tareas largas y reposo son iguales. Los rangos del apoyo se solapan (8–24 frente a 16–19 ms), dentro de un fotograma.
+- **HIPÓTESIS:** la dispersión del apoyo se debe a que coincide con el cálculo del documento oculto (lectura de la GPU en `getImageData`). Con 3 muestras no se puede atribuir una diferencia.
+- **Estado final:** idéntico (instantánea, imagen por capa e historial). Con 3000 acciones el plan pasa de 3220 a 3351 operaciones, por diseño: plan base al agotar el presupuesto.
+
 ## 4. Protocolo de validación real progresiva (PENDIENTE DE AUTORIZACIÓN)
 Partidas individuales en sala propia, un participante comprobado antes de START, con la guarda del laboratorio (1 partida, 1 envío, 0 READY):
 1. **N = 400** (NORMAL, SLOW): álbum = plan en los 4 canales; lista del evento 9 completa.
