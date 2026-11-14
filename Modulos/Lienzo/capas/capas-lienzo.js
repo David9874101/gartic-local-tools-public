@@ -27,6 +27,9 @@
  // Guardado: hasta 8 MB (bajo la cuota de 10 MB de chrome.storage.local); la capacidad comprueba además lo libre de verdad (EXP10).
  const MAX_GUARDADO=8000000,normalTurnos=new Set();
  let ajustes={activo:false,envio:true,repintado:false},ventanaCapas=null,estadoActual=()=>null,composicionActual=()=>null;
+ // Verificación de publicaciones (ver «Verificación de publicaciones» más abajo): declarada aquí para que el panel pueda leerla siempre.
+ const VERIF='gltCapas:verificacion',VERIF_DATOS='gltCapas:verificacion-datos';let verificacionActual=null;
+ const ETIQ={escrito:'escrita en el socket',parcial:'parcial',confirmado:'confirmada en la lista del turno',coincide:'coincide con el álbum',identico:'RGBA idéntico',difiere:'DIFIERE','no-verificable':'No verificable'};
  // Participantes vistos en el vestíbulo (solo el número): el reloj solo vale como estimación en una partida individual; con más
  // jugadores (o sin saberlo) el turno puede terminar antes y no hay envío automático (clase C).
  let participantesSala=null;setInterval(()=>{if(!ajustes.activo||!/\/lobby\/?$/.test(location.pathname))return;const u=[...document.querySelectorAll('.user-container .user')].filter(e=>e.getClientRects().length&&!e.classList.contains('empty'));if(u.length)participantesSala=u.length;},1000);
@@ -247,7 +250,7 @@
   function diagnosticoComposicion(){const c=libro?.composiciones?.at(-1);return {schema:'glt-capas-composicion-diagnostico-v1',fecha:new Date().toISOString(),turno:doc?.turno??null,ajuste:!!ajustes.repintado,
    entorno:entorno(),politica:sync?{estado:sync.estado,motivo:sync.motivo,composicion:sync.composicion??null}:null,
    calculando:calculando?{snapshot:calculando.snapshot,solicitud:calculando.solicitud}:null,envioAutomatico:!!ajustes.envio,sinVerificarReal:ajustes.sinVerificar===true,capacidad,temporal,reloj:relojVisto,relojGartic:relojGartic(),ordenExplicita:forzar?{t:forzar.t,snapshot:forzar.snapshot}:null,inicios,bloqueo:bloqueo||rechazo?.motivo||null,enCurso:envio?{total:envio.total,escritas:envio.escritas,parada:envio.parada,detenidoPorUsuario:!!envio.detener,temporalAlEmpezar:envio.temporal0,relojArranco:envio.relojArranco}:null,
-   album:'sin verificar: GLT no lee el álbum; «escrita» = salió por el socket, «verificada» = consta en la lista del servidor (no en los píxeles)',calculo:comp?{...comp,items:undefined,planCalculado:undefined,plan:comp.planCalculado??comp.items??null,planAceptado:!!comp.items}:null,
+   album:'«escrita» = salió por el socket; «verificada» = consta en la lista del turno del servidor; la comparación con el álbum (evento 9) está en «verificacion»',verificacion:verificacionActual,calculo:comp?{...comp,items:undefined,planCalculado:undefined,plan:comp.planCalculado??comp.items??null,planAceptado:!!comp.items}:null,
    libro:c?{...libro.resumenComposicion(c.id),operaciones:c.locales.map((l,k)=>{const o=libro.ops.get(l);return {indice:k,estado:o?.estado??'liberada',idGartic:o?.idGartic??null,ref:o?.ref??null,v:c.items[k]};})}:null,anomalias:libro?.anomalias??[]};}
   function exportarDiagnostico(){const u=URL.createObjectURL(new Blob([JSON.stringify(diagnosticoComposicion(),null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-composicion-turno${doc?.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('Diagnóstico de la composición exportado (JSON)');}
@@ -475,6 +478,7 @@
      caja.append(el('div',{class:'glt-capas-sub glt-capas-capacidad','data-tecnica':t.ok?'ok':'no',text:`Capacidad técnica: ${t.ok?'publicable y recuperable':'NO'}${rec?` · lista del turno ${rec.valor}/${rec.maximo}`:''}${per?` · estado recuperable ${mb(per.valor)} de ${mb(per.maximo)} libres`:''}`}));
      const sg=capacidad.seguridad;if(sg)caja.append(el('div',{class:'glt-capas-sub glt-capas-seguridad','data-seguridad':sg.superado?(sg.permiso?'permitido':'bloqueado'):'dentro',text:`Límite de seguridad: ${sg.limite} operaciones (por encima, solo con tu permiso explícito)${capacidad.experimental?.es?' · este plan es EXPERIMENTAL: supera lo validado en Gartic real':''}`}));
      caja.append(el('div',{class:'glt-capas-sub glt-capas-validacion','data-validacion':v.estado,text:`Validado en Gartic real: ${v.validadoReal} operaciones (${v.fecha}) · este plan: ${v.ops} → ${{'dentro-de-lo-validado':'dentro de lo validado','sobre-lo-validado-dentro-del-limite':`por encima de lo validado, dentro del límite prudencial (${v.limitePrudencial})`,'sin-validar-con-permiso':'SIN VALIDAR en Gartic real (permitido por ti, experimental)','sin-validar-bloqueado':`SIN VALIDAR en Gartic real: bloqueado por encima de ${v.limitePrudencial}`}[v.estado]}`}));}
+    const vf=verificacionActual,cid=libro?.composiciones?.at(-1)?.id;if(vf&&cid&&vf.publicacion?.composicion?.id===cid)caja.append(el('div',{class:'glt-capas-sub glt-capas-verificacion','data-album':vf.album.estado,text:textoVerificacion(vf)}));
     for(const a of sync.avisos)caja.append(el('div',{class:'glt-capas-sub glt-capas-aviso-envio',text:'⚠ '+a}));
     if(ajustes.sinVerificar===true&&ajustes.repintado)caja.append(el('div',{class:'glt-capas-sub glt-capas-aviso-envio',text:'⚠ Publicaciones mayores que lo verificado en Gartic real PERMITIDAS (experimental)'}));
     // «Enviar ahora» solo cuando hay algo listo: con composición, solo con el plan calculado y aceptado (nunca mientras se prepara) y
@@ -539,5 +543,24 @@
  try{chrome.storage.onChanged.addListener((ch,area)=>{if(area!=='local'||!ch[AJUSTES])return;const antes=!!ajustes.activo;ajustes={...ajustes,...(ch[AJUSTES].newValue||{activo:false})};
   const cb=seccion?.querySelector('[name=capas]');if(cb)cb.checked=!!ajustes.activo;if(antes!==!!ajustes.activo)NC.remountFeatures();});}catch{}
  if(!montarSeccion()){obs=new MutationObserver(()=>{if(montarSeccion()){obs.disconnect();obs=null;}});obs.observe(document.documentElement,{childList:true,subtree:true});}
- window.GLTCapas=Object.freeze({get activo(){return !!ajustes.activo},get envio(){return estadoActual();},antesDeListo(){const e=estadoActual();return e?N.antesDeListo(e):null;},get proyecto(){return vivo?{clave:vivo.clave,documento:vivo.doc.exportar(),libro:vivo.libro.exportar()}:null},get composicion(){return composicionActual();}});
+ // ── Verificación de publicaciones (2026-11-14) ── Con lo que Gartic ya entrega: la lista del turno (ya conciliada en el libro) y las
+ // páginas del álbum (evento 9) que el emisor captura de forma pasiva. Funciona fuera del lienzo (en el álbum, tras cambiar de turno o
+ // recargar) porque usa el libro GUARDADO. Solo lee: no envía nada a Gartic ni modifica la publicación, el libro o el proyecto.
+ // Píxeles: la comparación RGBA a resolución nativa se pinta en el documento oculto de la extensión (nada pesado en la página).
+ // Diagnóstico compacto (hashes, recuentos, ejemplos de ids); las listas completas solo con ajustes.verificacionCompleta (depuración).
+ let albumRevVisto=null,verificando=false;
+ function textoVerificacion(v){return `Verificación · socket: ${ETIQ[v.socket.estado]||v.socket.estado} (${v.socket.escritas??0}/${v.socket.total??0}) · lista: ${ETIQ[v.lista.estado]||v.lista.estado} · álbum: ${ETIQ[v.album.estado]||v.album.estado}${v.album.estado==='difiere'?` (faltan ${v.album.faltan}, distintas ${v.album.distintas}, duplicadas ${v.album.duplicadas}, ajenas ${v.album.ajenas})`:''} · píxeles: ${ETIQ[v.rgba.estado]||v.rgba.estado}${v.rgba.estado==='difiere'?` (${v.rgba.px} px)`:''}`;}
+ store.get(VERIF).then(d=>{if(d?.[VERIF]&&typeof d[VERIF]==='object')verificacionActual=d[VERIF];});
+ const compararRGBA=(a,b)=>new Promise(r=>{try{chrome.runtime.sendMessage({type:'gltCapasPlan',op:'comparar',solicitud:crypto.randomUUID(),a,b},x=>{const e=chrome.runtime.lastError;r(e?{error:String(e.message||e).slice(0,120)}:x?.ok?x:{error:(x?.error||'sin respuesta')+(x?.detalle?': '+x.detalle:'')});});}catch(e){r({error:String(e?.message||e).slice(0,120)});}});
+ async function verificarAlbum(){if(verificando||!ajustes.activo)return;const P=window.GLTStrokeProtocol;let al=null;try{al=P?.album?.();}catch{}if(!al||al.rev===albumRevVisto)return;albumRevVisto=al.rev;if(!al.pages.length)return;
+  verificando=true;try{const d=await store.get([BORRADOR,ANTERIOR]);let mejor=null;
+   for(const k of [BORRADOR,ANTERIOR]){if(!d?.[k])continue;let lb;try{lb=leerProyecto(d[k]).libro.exportar();}catch{continue;}
+    const v=N.verificarPublicacion(lb,{paginas:al.pages});if(v.album.estado==='coincide'||v.album.estado==='difiere'){mejor={lb,v};break;}if(!mejor&&v.publicacion)mejor={lb,v};}
+   if(!mejor)return;let v=mejor.v;
+   if(v.album.estado==='coincide'||v.album.estado==='difiere'){const esp=N.esperadoDeLibro(mejor.lb),pg=N.paginaDe(esp,al.pages);const rgba=await compararRGBA(esp.ops,pg.pagina.ops);v=N.verificarPublicacion(mejor.lb,{paginas:al.pages,rgba});
+    if(ajustes.verificacionCompleta===true)store.set({[VERIF_DATOS]:{fecha:new Date().toISOString(),esperado:esp.ops,pagina:pg.pagina.ops}});}
+   verificacionActual={fecha:new Date().toISOString(),...v};store.set({[VERIF]:verificacionActual});}
+  finally{verificando=false;}}
+ setInterval(verificarAlbum,1500);
+ window.GLTCapas=Object.freeze({get verificacion(){return verificacionActual;},get activo(){return !!ajustes.activo},get envio(){return estadoActual();},antesDeListo(){const e=estadoActual();return e?N.antesDeListo(e):null;},get proyecto(){return vivo?{clave:vivo.clave,documento:vivo.doc.exportar(),libro:vivo.libro.exportar()}:null},get composicion(){return composicionActual();}});
 })();
