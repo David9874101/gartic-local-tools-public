@@ -808,7 +808,10 @@ function esperadoDeLibro(lb){if(!lb||typeof lb!=='object'||!Array.isArray(lb.ops
  const salidas=lb.ops.filter(o=>Number.isInteger(o.idGartic)&&Array.isArray(o.v)&&!['planificada','encolada','cancelada','no_enviada'].includes(o.estado)).sort((a,b)=>a.idGartic-b.idGartic);
  const comp=(lb.composiciones||[]).at(-1)||null,estados={};for(const o of lb.ops)estados[o.estado]=(estados[o.estado]||0)+1;
  const ops=salidas.map(o=>{const v=o.v.slice();v[1]=o.idGartic;return v;});
- return {turno:lb.turno??null,composicion:comp?{id:comp.id,total:comp.total,huellaPlan:huellaListaServidor((comp.items||[]).map(v=>JSON.parse(sinId(v))))}:null,
+ // Composición COMPLETA (EXP15, D3): todas las operaciones de su plan CONGELADO constan en el libro y salieron al socket. Liberar el
+ // sufijo pendiente (reanudación) las quita del libro, pero el plan sigue teniéndolas: nunca rebaja el total.
+ const salioLocal=new Set(salidas.map(o=>o.local)),locales=Array.isArray(comp?.locales)?comp.locales:[],pendientesPlan=comp?locales.filter(l=>!salioLocal.has(l)).length+Math.max(0,(comp.total||0)-locales.length):0;
+ return {turno:lb.turno??null,composicion:comp?{id:comp.id,total:comp.total,huellaPlan:huellaListaServidor((comp.items||[]).map(v=>JSON.parse(sinId(v)))),pendientes:pendientesPlan,completa:pendientesPlan===0}:null,
   ids:ops.map(v=>v[1]),ops,huella:huellaListaServidor(ops.map(v=>JSON.parse(sinId(v)))),total:lb.ops.length,estados};}
 // Compara lo publicado con una lista del servidor (página del álbum o lista del turno). Asociación por id; el contenido se compara sin id.
 function compararLista(esp,lista,{max=10}={}){
@@ -833,7 +836,8 @@ function paginaDe(esp,paginas){if(!esp||!Array.isArray(paginas))return null;cons
 function verificarPublicacion(lb,{paginas=null,rgba=null}={}){const esp=esperadoDeLibro(lb);
  if(!esp||!esp.ops.length)return {publicacion:null,socket:{estado:'no-verificable',motivo:'no hay operaciones publicadas en el libro'},lista:{estado:'no-verificable',motivo:'nada publicado'},album:{estado:'no-verificable',motivo:'nada publicado'},rgba:{estado:'no-verificable',motivo:'nada publicado'},veredicto:'no-verificable'};
  const e=esp.estados,escritas=(e.escrita||0)+(e.verificada||0)+(e.parcial||0)+(e.incierta||0),verificadas=e.verificada||0;
- const socket={estado:escritas===esp.total?'escrito':'parcial',escritas,total:esp.total};
+ // Completo solo si salió todo lo del libro Y, si hay composición, todo su plan congelado (D3: un sufijo liberado sigue pendiente).
+ const pendPlan=esp.composicion?esp.composicion.pendientes:0,socket={estado:escritas===esp.total&&pendPlan===0?'escrito':'parcial',escritas,total:esp.total+(esp.composicion&&esp.total<esp.composicion.total?esp.composicion.total-esp.total:0),...(pendPlan?{pendientesDelPlan:pendPlan}:{})};
  const lista=verificadas===esp.total?{estado:'confirmado',confirmadas:verificadas,total:esp.total}:verificadas>0?{estado:'parcial',confirmadas:verificadas,total:esp.total,motivo:'solo parte de la publicación consta en la lista del turno recibida'}:{estado:'no-verificable',confirmadas:0,total:esp.total,motivo:'no se ha recibido la lista del turno del servidor después de publicar (solo llega al reconectar o recargar)'};
  const pg=paginaDe(esp,paginas);let album,r;
  if(!Array.isArray(paginas)||!paginas.length)album={estado:'no-verificable',motivo:'no se ha recibido ninguna página del álbum (evento 9)'};

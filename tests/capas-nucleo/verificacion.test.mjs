@@ -3,7 +3,7 @@
 import {esperadoDeLibro,compararLista,paginaDe,verificarPublicacion} from '../../Modulos/Lienzo/capas/nucleo/verificacion.mjs';
 import {ok} from './comun.mjs';
 const op=(i,col='#E02020')=>[1,0,[col,4,10],100+i,200,3,1];
-const libro=(n,{estado='escrita',id0=5000}={})=>({turno:3,ops:Array.from({length:n},(_,i)=>({local:'m:'+i,estado,idGartic:id0+i,v:op(i)})),composiciones:[{id:'abcdef0123456789',total:n,items:Array.from({length:n},(_,i)=>op(i))}]});
+const libro=(n,{estado='escrita',id0=5000}={})=>({turno:3,ops:Array.from({length:n},(_,i)=>({local:'m:'+i,estado,idGartic:id0+i,v:op(i)})),composiciones:[{id:'abcdef0123456789',total:n,locales:Array.from({length:n},(_,i)=>'m:'+i),items:Array.from({length:n},(_,i)=>op(i))}]});
 const album=(lb,f=x=>x)=>f(lb.ops.map(o=>{const v=o.v.slice();v[1]=o.idGartic;return v;}));
 const L=libro(50),E=esperadoDeLibro(L);
 ok('V1 lista completa (mismo orden, ids y contenido): coincide',compararLista(E,album(L)).estado==='coincide');
