@@ -37,23 +37,29 @@ export function crearOptimizador(RP){
    const a=crecer(x,y,p,'x'),b=crecer(x,y,p,'y'),[w,h]=cuenta(x,y,...a)>=cuenta(x,y,...b)?a:b;
    for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++)hecho[yy*W+xx]=1;out.push([6,0,[hex(P[p*4],P[p*4+1],P[p*4+2]),1,10],x,y,x+w,y+h]);}
   return {rect:out,sucios:n};}
- // Presupuesto (EXP10): la omisión es «anytime» (cada pincel quitado ya está verificado en su región); se detiene al agotar presupuestoPruebas
- // (DETERMINISTA: misma entrada → mismo plan) y, solo como seguridad ante el límite del servicio, al agotar presupuestoMs (queda anotado).
+ // reloj: fuente de tiempo (solo las pruebas la sustituyen, para cortar de forma determinista en una fase concreta).
+ // Presupuesto (EXP10): de trabajo (pruebas de región, DETERMINISTA) y de tiempo TOTAL (presupuestoMs: omisión, reempaquetado y verificación).
+ // Si se agota cualquiera de ellos se devuelve el PLAN BASE (válido y con sus píxeles exactos), anotado en presupuestoAgotado: nunca un
+ // resultado a medias ni un cálculo que supere el límite del servicio y deje el proyecto bloqueado. La optimización es solo una mejora.
  // Cooperativo (EXP10): cede el control cada ~12 ms (setTimeout 0). Así una cancelación (cerrar el documento oculto) surte efecto enseguida y su
  // trabajo con la GPU se intercala con los fotogramas de la página. El resultado no cambia (el presupuesto es de trabajo, no de tiempo).
- async function optimizar(planBase,{maxOps=Infinity,presupuestoPruebas=Infinity,presupuestoTrabajo=Infinity,presupuestoMs=Infinity}={}){const t0=performance.now();let agotado=null,trabajo=0,respiro=performance.now();
+ async function optimizar(planBase,{maxOps=Infinity,presupuestoPruebas=Infinity,presupuestoTrabajo=Infinity,presupuestoMs=Infinity,reloj=()=>performance.now()}={}){const t0=reloj();let agotado=null,trabajo=0,respiro=reloj();
   const P=RP.pix(RP.flat(planBase)),cajas=new Map(),c=v=>{let b=cajas.get(v);if(!b){b=recorta(caja(v));cajas.set(v,b);}return b;};
   let ops=planBase.slice(),pruebas=0;
   // 1. Omisión de pinceles, de atrás hacia delante (los rectángulos base se mantienen durante esta fase).
-  for(let k=ops.length-1;k>=0;k--){if(performance.now()-respiro>12){await new Promise(r=>setTimeout(r,0));respiro=performance.now();}if(pruebas>=presupuestoPruebas){agotado='pruebas';break;}if(trabajo>=presupuestoTrabajo){agotado='trabajo';break;}if(performance.now()-t0>presupuestoMs){agotado='tiempo';break;}const v=ops[k];if(v[0]!==1)continue;const b=c(v);if(b[2]<=b[0]||b[3]<=b[1]){continue;}
+  for(let k=ops.length-1;k>=0;k--){if(reloj()-respiro>12){await new Promise(r=>setTimeout(r,0));respiro=reloj();}if(pruebas>=presupuestoPruebas){agotado='pruebas';break;}if(trabajo>=presupuestoTrabajo){agotado='trabajo';break;}if(reloj()-t0>presupuestoMs){agotado='tiempo';break;}const v=ops[k];if(v[0]!==1)continue;const b=c(v);if(b[2]<=b[0]||b[3]<=b[1]){continue;}
    const resto=ops.filter((o,i)=>i!==k&&cruzan(c(o),b));pruebas++;trabajo+=resto.length;
    if(igualRegion(P,region(resto,b),b))ops.splice(k,1);}
+  const tarde=()=>reloj()-t0>presupuestoMs;
+  const alBase=motivo=>({plan:planBase,estrategia:'base',base:planBase.length,ops:planBase.length,pincelesOmitidos:0,rectangulos:{base:planBase.filter(v=>v[0]===6).length,final:planBase.filter(v=>v[0]===6).length},
+   imagenIgual:true,verificados:[],pruebasRegion:pruebas,trabajo,presupuestoAgotado:motivo,cabe:planBase.length<=maxOps,ms:Math.round(reloj()-t0)});
+  if(agotado)return alBase(agotado);if(tarde())return alBase('tiempo');
   // 2. Reempaquetado de los parches contra P con los pinceles que quedan.
   const pinceles=ops.filter(v=>v[0]!==6),F=RP.pix(RP.flat(pinceles)),r=parches(F,P);
-  const candidatos=[{nombre:'base',plan:planBase},{nombre:'omision',plan:ops}];if(r)candidatos.push({nombre:'omision+reempaquetado',plan:pinceles.concat(r.rect)});
+  if(tarde())return alBase('tiempo');const candidatos=[{nombre:'base',plan:planBase},{nombre:'omision',plan:ops}];if(r)candidatos.push({nombre:'omision+reempaquetado',plan:pinceles.concat(r.rect)});
   // 3. Verificación completa: cada candidato debe dar EXACTAMENTE P; gana el más corto.
   let mejor={nombre:'base',plan:planBase};const verificados=[];
-  for(const x of candidatos){if(x.nombre==='base')continue;const ok=igual(P,RP.pix(RP.flat(x.plan)));verificados.push({nombre:x.nombre,ops:x.plan.length,igual:ok});if(ok&&x.plan.length<mejor.plan.length)mejor=x;}
+  for(const x of candidatos){if(x.nombre==='base')continue;if(tarde())return alBase('tiempo');await new Promise(r=>setTimeout(r,0));const ok=igual(P,RP.pix(RP.flat(x.plan)));verificados.push({nombre:x.nombre,ops:x.plan.length,igual:ok});if(ok&&x.plan.length<mejor.plan.length)mejor=x;}
   return {plan:mejor.plan,estrategia:mejor.nombre,base:planBase.length,ops:mejor.plan.length,pincelesOmitidos:planBase.filter(v=>v[0]===1).length-mejor.plan.filter(v=>v[0]===1).length,rectangulos:{base:planBase.filter(v=>v[0]===6).length,final:mejor.plan.filter(v=>v[0]===6).length},
-   imagenIgual:true,verificados,pruebasRegion:pruebas,trabajo,presupuestoAgotado:agotado,cabe:mejor.plan.length<=maxOps,ms:Math.round(performance.now()-t0)};}
+   imagenIgual:true,verificados,pruebasRegion:pruebas,trabajo,presupuestoAgotado:agotado,cabe:mejor.plan.length<=maxOps,ms:Math.round(reloj()-t0)};}
  return Object.freeze({optimizar,caja});}

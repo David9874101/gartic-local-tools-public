@@ -21,10 +21,13 @@
   // fuera idéntica se conserva el plan base. Los planes que ya caben (p. ej. el de 321 validado en real) no cambian.
   const O=window.GLTCapasOptimizador,max=N.COMPOSICION.maxOps;
   if(O&&Array.isArray(res.plan)&&res.plan.length>max){// Presupuesto DETERMINISTA de trabajo (operaciones redibujadas en las pruebas de región): 150 000 ≈ 12-14 s aquí; el proyecto real usa ≈31 000
-   // (se optimiza entero). 40 s solo como seguridad frente al límite de 60 s del servicio (si actúa, queda anotado en presupuestoAgotado).
-   const o=await O.crearOptimizador(RP).optimizar(res.plan,{maxOps:max,presupuestoTrabajo:150000,presupuestoMs:40000});
+   // (se optimiza entero). Presupuesto de TIEMPO total: lo que quede hasta 45 s desde el inicio del cálculo (el servicio corta a los 60 s). Si se
+   // agota o el optimizador falla, se publica el PLAN BASE (exacto): la optimización nunca bloquea el proyecto (EXP10).
+   const restante=45000-(performance.now()-t);let o;
+   if(restante<5000)o={ops:res.plan.length,estrategia:'base',presupuestoAgotado:'tiempo',ms:0};
+   else try{o=await O.crearOptimizador(RP).optimizar(res.plan,{maxOps:max,presupuestoTrabajo:150000,presupuestoMs:restante});}catch(e){o={ops:res.plan.length,estrategia:'base',presupuestoAgotado:'error',error:texto(e),ms:0};}
    if(o.ops<res.plan.length){res.optimizacion={base:res.plan.length,ops:o.ops,estrategia:o.estrategia,pincelesOmitidos:o.pincelesOmitidos,rectangulos:o.rectangulos,imagenIgual:true,ms:o.ms,pruebasRegion:o.pruebasRegion,trabajo:o.trabajo,presupuestoAgotado:o.presupuestoAgotado};res.planBase=res.plan;res.plan=o.plan;res.ops=o.ops;}
-   else res.optimizacion={base:res.plan.length,ops:res.plan.length,estrategia:'base',imagenIgual:true,ms:o.ms};}
+   else res.optimizacion={base:res.plan.length,ops:res.plan.length,estrategia:'base',imagenIgual:true,ms:o.ms,trabajo:o.trabajo,presupuestoAgotado:o.presupuestoAgotado||null,...(o.error?{error:o.error}:{})};}
   const despues=RP.sonda(sinB);
   return {ok:true,huella:snap.huella,res,raster:{antes,despues},ms:Math.round(performance.now()-t),oculto:document.visibilityState};}
  chrome.runtime.onMessage.addListener((m,remitente,responder)=>{
