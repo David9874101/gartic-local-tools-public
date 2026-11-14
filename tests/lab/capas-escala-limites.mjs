@@ -33,10 +33,14 @@ try{
   const t1=tramas().length;await boton('^Comprobar y reanudar$');await sleep(1500);let s=await sync();
   check('S3a la lista del servidor llegó enseguida tras el corte (< 2 s): no se reanuda, motivo explícito, nada sale',tramas().length===t1&&/llegó \d+ ms después del corte/.test(s.motivo),{motivo:s.motivo});
   // Recarga con margen: el estado llega más tarde (> 2 s desde el inicio de la página) y se concilia por contenido.
-  const rT=round();await page.cdp.send('Page.reload',{});await sleep(1500);await page.main(`window.__draw('/es/draw?${rT}')`).catch(()=>{});await sleep(400);
-  await until(()=>I('!!window.GLTStrokeProtocol?.status?.()?.socketOpen'),10000);await sleep(1200);estado({screen:5,turnNum:rT,draw:lista(f0),configs:{speed:1},elapsedTime:30000});
+  // Por estados y eventos (2026-11-14): ruta coherente con el turno como en Gartic real (/draw?N ↔ turnNum N−1; la incoherente del arnés
+  // creaba un cambio de turno fantasma tras recargar), la lista del servidor cuando el reloj de la PÁGINA pasa la barrera de 2 s, y cada
+  // pulsación de la restauración comprobada (antes se ignoraba que «Sustituir» no estuviera y el fallo aparecía después como «Nada que enviar»).
+  const rT=round();await page.cdp.send('Page.reload',{});await until(async()=>{try{return await page.main('!!window.__draw');}catch{return false;}},10000);await page.main(`window.__draw('/es/draw?${rT+1}')`);
+  await until(()=>I('!!window.GLTStrokeProtocol?.status?.()?.socketOpen'),10000);await until(()=>I('performance.now()>3000'),10000);estado({screen:5,turnNum:rT,draw:lista(f0),configs:{speed:1},elapsedTime:30000});
   await until(()=>I("window.GLTNativeCanvas?.state==='ACTIVE'"),10000);await until(()=>I("[...document.querySelectorAll('#glt-capas button')].some(b=>/Restaurar borrador/.test(b.textContent))"),10000);
-  await boton('Restaurar borrador');await sleep(150);await boton('Sustituir');await sleep(1500);await boton('^Comprobar y reanudar$');
+  if(!(await boton('Restaurar borrador')))throw Error('S3b: no se pudo pulsar «Restaurar borrador»');await until(()=>hay('¿Sustituir el actual?'),3000);if(!(await boton('Sustituir')))throw Error('S3b: no se pudo confirmar la restauración');
+  await until(async()=>(await I("[...document.querySelectorAll('#glt-capas button')].some(b=>b.textContent==='Comprobar y reanudar')")),10000);if(!(await boton('^Comprobar y reanudar$')))throw Error('S3b: sin «Comprobar y reanudar»');
   await until(async()=>(await sync())?.estado==='verificacion',90000).catch(async e=>{const q=await sync(),c=await comp();throw Error('S3b sin completar: '+JSON.stringify({motivo:q?.motivo,estado:q?.estado,cap:q?.capacidad?.motivos,calc:c?.calculo?.estado,pers:c?.calculo?.persistencia,planes:(await I('window.GLTCapas.proyecto'))?.libro?.planes?.map(p=>p.motivo)}).slice(0,700));});const L=lista(f0);
   check('S3b tras recargar con margen: concilia y completa exactamente el plan de 321, sin duplicados',igualPlan(L)&&new Set(L.map(v=>v[1])).size===L.length,{final:L.length,primerTramo:L1.length});}
  if(caso==='S5'){// 9,9 MB de relleno en el almacenamiento de la extensión (cuota de 10 MB): el proyecto con su libro ya no cabe.
