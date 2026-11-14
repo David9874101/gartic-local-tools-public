@@ -39,12 +39,16 @@ function crearOptimizador(RP){
    const a=crecer(x,y,p,'x'),b=crecer(x,y,p,'y'),[w,h]=cuenta(x,y,...a)>=cuenta(x,y,...b)?a:b;
    for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++)hecho[yy*W+xx]=1;out.push([6,0,[hex(P[p*4],P[p*4+1],P[p*4+2]),1,10],x,y,x+w,y+h]);}
   return {rect:out,sucios:n};}
- function optimizar(planBase,{maxOps=Infinity}={}){const t0=performance.now();
+ // Presupuesto (EXP10): la omisión es «anytime» (cada pincel quitado ya está verificado en su región); se detiene al agotar presupuestoPruebas
+ // (DETERMINISTA: misma entrada → mismo plan) y, solo como seguridad ante el límite del servicio, al agotar presupuestoMs (queda anotado).
+ // Cooperativo (EXP10): cede el control cada ~12 ms (setTimeout 0). Así una cancelación (cerrar el documento oculto) surte efecto enseguida y su
+ // trabajo con la GPU se intercala con los fotogramas de la página. El resultado no cambia (el presupuesto es de trabajo, no de tiempo).
+ async function optimizar(planBase,{maxOps=Infinity,presupuestoPruebas=Infinity,presupuestoTrabajo=Infinity,presupuestoMs=Infinity}={}){const t0=performance.now();let agotado=null,trabajo=0,respiro=performance.now();
   const P=RP.pix(RP.flat(planBase)),cajas=new Map(),c=v=>{let b=cajas.get(v);if(!b){b=recorta(caja(v));cajas.set(v,b);}return b;};
   let ops=planBase.slice(),pruebas=0;
   // 1. Omisión de pinceles, de atrás hacia delante (los rectángulos base se mantienen durante esta fase).
-  for(let k=ops.length-1;k>=0;k--){const v=ops[k];if(v[0]!==1)continue;const b=c(v);if(b[2]<=b[0]||b[3]<=b[1]){continue;}
-   const resto=ops.filter((o,i)=>i!==k&&cruzan(c(o),b));pruebas++;
+  for(let k=ops.length-1;k>=0;k--){if(performance.now()-respiro>12){await new Promise(r=>setTimeout(r,0));respiro=performance.now();}if(pruebas>=presupuestoPruebas){agotado='pruebas';break;}if(trabajo>=presupuestoTrabajo){agotado='trabajo';break;}if(performance.now()-t0>presupuestoMs){agotado='tiempo';break;}const v=ops[k];if(v[0]!==1)continue;const b=c(v);if(b[2]<=b[0]||b[3]<=b[1]){continue;}
+   const resto=ops.filter((o,i)=>i!==k&&cruzan(c(o),b));pruebas++;trabajo+=resto.length;
    if(igualRegion(P,region(resto,b),b))ops.splice(k,1);}
   // 2. Reempaquetado de los parches contra P con los pinceles que quedan.
   const pinceles=ops.filter(v=>v[0]!==6),F=RP.pix(RP.flat(pinceles)),r=parches(F,P);
@@ -53,7 +57,7 @@ function crearOptimizador(RP){
   let mejor={nombre:'base',plan:planBase};const verificados=[];
   for(const x of candidatos){if(x.nombre==='base')continue;const ok=igual(P,RP.pix(RP.flat(x.plan)));verificados.push({nombre:x.nombre,ops:x.plan.length,igual:ok});if(ok&&x.plan.length<mejor.plan.length)mejor=x;}
   return {plan:mejor.plan,estrategia:mejor.nombre,base:planBase.length,ops:mejor.plan.length,pincelesOmitidos:planBase.filter(v=>v[0]===1).length-mejor.plan.filter(v=>v[0]===1).length,rectangulos:{base:planBase.filter(v=>v[0]===6).length,final:mejor.plan.filter(v=>v[0]===6).length},
-   imagenIgual:true,verificados,pruebasRegion:pruebas,cabe:mejor.plan.length<=maxOps,ms:Math.round(performance.now()-t0)};}
+   imagenIgual:true,verificados,pruebasRegion:pruebas,trabajo,presupuestoAgotado:agotado,cabe:mejor.plan.length<=maxOps,ms:Math.round(performance.now()-t0)};}
  return Object.freeze({optimizar,caja});}
 window.GLTCapasOptimizador=Object.freeze({crearOptimizador});
 })();

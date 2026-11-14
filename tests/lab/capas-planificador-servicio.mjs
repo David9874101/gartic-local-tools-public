@@ -53,8 +53,10 @@ try{
   ['campo extra',plan(uuid(),'{...window.__S,url:"https://ejemplo.invalid/"}'),/campos no admitidos/],
   ['huella con forma inválida',plan(uuid(),'{...window.__S,huella:"x"}'),/huella/],
   ['capas que no son una lista',plan(uuid(),'{...window.__S,capas:{}}'),/capas/],
-  ['demasiadas operaciones',plan(uuid(),'{...window.__S,capas:[{id:"c1",opacidad:1,ops:Array.from({length:500},()=>[1,0,["#000000",2,10],1,1])}],cubre:Array.from({length:500},(_,i)=>"o"+i)}'),/demasiadas operaciones/],
-  ['demasiado grande',plan(uuid(),'{...window.__S,capas:[{id:"c1",opacidad:1,ops:Array.from({length:100},()=>[1,0,["#000000",2,10],1,1,...Array(20000).fill(0)])}],cubre:Array.from({length:100},(_,i)=>"o"+i)}'),/demasiado grande/],
+  // EXP10: ya no hay tope de operaciones; el servicio rechaza por PRESUPUESTO de números (memoria) antes de crear nada.
+  ['demasiados números (presupuesto)',plan(uuid(),'{...window.__S,capas:[{id:"c1",opacidad:1,ops:Array.from({length:210},()=>[1,0,["#000000",2,10],1,1,...Array.from({length:19998},(_,k)=>[1,0,-1,0][k%4])])}],cubre:Array.from({length:210},(_,i)=>"o"+i)}'),/demasiado grande/],
+  // EXP10: el límite de BYTES del mensaje (16 MB) con menos números que su presupuesto (199 × 20 000 ≈ 3,98 M números, ≈20 MB).
+  ['demasiado grande (bytes)',plan(uuid(),'{...window.__S,capas:[{id:"c1",opacidad:1,ops:Array.from({length:199},()=>[1,0,["#000000",2,10],1,1,...Array(19995).fill(5000)])}],cubre:Array.from({length:199},(_,i)=>"o"+i)}'),/demasiado grande \(\d+ MB > 16 MB\)/],
   ['instantánea MODIFICADA (un punto cambiado, misma huella)',plan(uuid(),'(()=>{const s=JSON.parse(JSON.stringify(window.__S));s.capas[0].ops[0][3]+=1;return s})()'),/huella no corresponde/],
   ['forma geométrica colada',plan(uuid(),'(()=>{const s=JSON.parse(JSON.stringify(window.__S));s.capas[0].ops[0]=[6,0,["#000000",1,10],1,1,9,9];return s})()'),/tipo 6 no admitido|huella/],
   ['opacidad de capa inválida',plan(uuid(),'(()=>{const s=JSON.parse(JSON.stringify(window.__S));s.capas[0].opacidad=7;return s})()'),/opacidad/]];

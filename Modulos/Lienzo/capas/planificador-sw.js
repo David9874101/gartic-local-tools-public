@@ -12,7 +12,8 @@
 //    Una respuesta solo se entrega si corresponde a la solicitud en curso (identificador y huella de la instantánea).
 (()=>{'use strict';
  const TIPO='gltCapasPlan',TIPO_OCULTO='gltCapasOculto',DOC='Modulos/Lienzo/capas/planificador-oculto.html',ORIGEN='https://garticphone.com/';
- const LIM={maxBytes:1500000,maxCapas:8,maxOps:424,maxNumerosPorOp:20005,tiempoMs:60000,inactivoMs:20000,maxCola:4};
+ // EXP10: presupuesto de BYTES del mensaje (16 MB, bajo el máximo de 64 MiB de chrome.runtime) y de números (memoria), no de operaciones.
+ const LIM={maxBytes:16000000,maxCapas:8,maxNumeros:4000000,maxNumerosPorOp:20005,tiempoMs:60000,inactivoMs:20000,maxCola:4};
  const ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,HUELLA=/^[0-9a-f]{16}$/;
  let testigo=null,actual=null,preparando=null,tInactivo=0;const cola=[],cuenta={creados:0,cerrados:0,calculos:0,rechazados:0,abortados:0};
  const texto=e=>String(e?.message||e).slice(0,200);
@@ -24,11 +25,11 @@
   if(typeof s.huella!=='string'||!HUELLA.test(s.huella))return 'huella inválida';
   if(s.turno!==null&&!Number.isInteger(s.turno))return 'turno inválido';
   if(!Array.isArray(s.capas)||!s.capas.length||s.capas.length>LIM.maxCapas||!Array.isArray(s.cubre))return 'capas fuera de rango';
-  let ops=0;for(const c of s.capas){if(!c||typeof c!=='object'||typeof c.id!=='string'||c.id.length>8||typeof c.opacidad!=='number'||!Array.isArray(c.ops))return 'capa inválida';
-   for(const v of c.ops){if(++ops>LIM.maxOps)return 'demasiadas operaciones';if(!Array.isArray(v)||v.length<5||v.length>LIM.maxNumerosPorOp)return 'operación inválida';}}
+  let ops=0,nums=0;for(const c of s.capas){if(!c||typeof c!=='object'||typeof c.id!=='string'||c.id.length>8||typeof c.opacidad!=='number'||!Array.isArray(c.ops))return 'capa inválida';
+   for(const v of c.ops){++ops;if(!Array.isArray(v)||v.length<5||v.length>LIM.maxNumerosPorOp)return 'operación inválida';if((nums+=v.length)>LIM.maxNumeros)return `instantánea demasiado grande (más de ${LIM.maxNumeros} números)`;}}
   if(s.cubre.length!==ops||s.cubre.some(l=>typeof l!=='string'||l.length>12))return 'entradas cubiertas inválidas';
   let n=0;try{n=JSON.stringify(s).length;}catch{return 'instantánea no serializable';}
-  return n>LIM.maxBytes?'instantánea demasiado grande':null;}
+  return n>LIM.maxBytes?`instantánea demasiado grande (${Math.ceil(n/1e6)} MB > ${LIM.maxBytes/1e6} MB)`:null;}
  const hayDocumento=async()=>{try{return (await chrome.runtime.getContexts({contextTypes:['OFFSCREEN_DOCUMENT']})).length>0;}catch{return false;}};
  let cerrando=null;
  function cerrar(){testigo=null;clearTimeout(tInactivo);return cerrando||(cerrando=(async()=>{try{await chrome.offscreen.closeDocument();cuenta.cerrados++;}catch{}finally{cerrando=null;}})());}

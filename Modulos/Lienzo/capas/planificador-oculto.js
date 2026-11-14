@@ -10,16 +10,20 @@
 (()=>{'use strict';
  const N=window.GLTCapasNucleo,R=window.GLTCapasRepintado,TESTIGO=location.hash.slice(1);
  const texto=e=>String(e?.message||e).slice(0,200);
- function planificar(entrada){
+ async function planificar(entrada){
   if(!N||!R||!window.GLTTurnRender)return {ok:false,error:'interno',detalle:'planificador no cargado'};
   const v=N.validarSolicitudPlan(entrada);if(!v.ok)return {ok:false,error:'entrada',detalle:v.motivo};
   const snap=v.snap,t=performance.now(),RP=R.crearRepintado(),sinB=snap.capas.flatMap(c=>c.ops.filter(o=>o[0]!==2));
-  const antes=RP.sonda(sinB),res=RP.planificar(N.documentoDe(snap),{tol:0,modo:'elegido',soloZona:'cambios'});
+  // Con muchos borradores la búsqueda de predictores (lineal en borradores, y que nunca ganó en las mediciones) se omite: el plan es igual de exacto.
+  const modo=snap.borradores>N.COMPOSICION.maxBorradoresConPredictores?'ninguno':'elegido';
+  const antes=RP.sonda(sinB),res=RP.planificar(N.documentoDe(snap),{tol:0,modo,soloZona:'cambios'});
   // Optimización EXACTA (2026-11-13) solo si el plan base supera el límite de operaciones: misma imagen RGBA, verificada entera aquí; si no
   // fuera idéntica se conserva el plan base. Los planes que ya caben (p. ej. el de 321 validado en real) no cambian.
   const O=window.GLTCapasOptimizador,max=N.COMPOSICION.maxOps;
-  if(O&&Array.isArray(res.plan)&&res.plan.length>max){const o=O.crearOptimizador(RP).optimizar(res.plan,{maxOps:max});
-   if(o.ops<res.plan.length){res.optimizacion={base:res.plan.length,ops:o.ops,estrategia:o.estrategia,pincelesOmitidos:o.pincelesOmitidos,rectangulos:o.rectangulos,imagenIgual:true,ms:o.ms,pruebasRegion:o.pruebasRegion};res.planBase=res.plan;res.plan=o.plan;res.ops=o.ops;}
+  if(O&&Array.isArray(res.plan)&&res.plan.length>max){// Presupuesto DETERMINISTA de trabajo (operaciones redibujadas en las pruebas de región): 150 000 ≈ 12-14 s aquí; el proyecto real usa ≈31 000
+   // (se optimiza entero). 40 s solo como seguridad frente al límite de 60 s del servicio (si actúa, queda anotado en presupuestoAgotado).
+   const o=await O.crearOptimizador(RP).optimizar(res.plan,{maxOps:max,presupuestoTrabajo:150000,presupuestoMs:40000});
+   if(o.ops<res.plan.length){res.optimizacion={base:res.plan.length,ops:o.ops,estrategia:o.estrategia,pincelesOmitidos:o.pincelesOmitidos,rectangulos:o.rectangulos,imagenIgual:true,ms:o.ms,pruebasRegion:o.pruebasRegion,trabajo:o.trabajo,presupuestoAgotado:o.presupuestoAgotado};res.planBase=res.plan;res.plan=o.plan;res.ops=o.ops;}
    else res.optimizacion={base:res.plan.length,ops:res.plan.length,estrategia:'base',imagenIgual:true,ms:o.ms};}
   const despues=RP.sonda(sinB);
   return {ok:true,huella:snap.huella,res,raster:{antes,despues},ms:Math.round(performance.now()-t),oculto:document.visibilityState};}
@@ -30,6 +34,6 @@
   if(m.op==='hola'){responder({ok:true,listo:!!(N&&R&&window.GLTTurnRender)});return;}
   if(m.op!=='planificar'||typeof m.solicitud!=='string'){responder({ok:false,error:'entrada',detalle:'operación no admitida'});return;}
   // Asíncrono para que el acuse del mensaje no dependa del cálculo (que es síncrono y dura segundos).
-  setTimeout(()=>{let r;try{r=planificar(m.snap);}catch(e){r={ok:false,error:'interno',detalle:texto(e)};}responder({...r,solicitud:m.solicitud});},0);
+  setTimeout(async()=>{let r;try{r=await planificar(m.snap);}catch(e){r={ok:false,error:'interno',detalle:texto(e)};}responder({...r,solicitud:m.solicitud});},0);
   return true;});
 })();
