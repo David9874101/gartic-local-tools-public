@@ -65,8 +65,30 @@ Proyecto `1283trasosconborrador.json` (SHA-256 `4a4534f3…`, intacto) a 1516×8
 - **Memoria:** un lienzo de 1516×848 (unos 4,9 MiB) solo mientras la vista está abierta.
 - **Cerrada:** no añade trabajo, solo una comprobación de `null` en el seguimiento de fotogramas y en el pulso. La fluidez se compara con EXP15 en §5.
 
-## 5. Validación y regresiones
-Ver los resultados de la batería y del perfil en el informe de entrega (se rellenan al cerrar EXP16).
+## 5. Validación y regresiones (código final, `1687ea1`)
+- **B antes y después:** idéntico.
+  - El cambio de producto es solo `capas-lienzo.js` (`git diff 4d4f9e6..HEAD -- Modulos`).
+  - El perfil confirma el estado final idéntico entre EXP15 y EXP16: instantánea, plan, imagen por capa e historial.
+  - V2: huella del plan `75877e21` sin cambios. El proyecto JSON conserva su SHA-256.
+- **Regresiones:**
+  - Node 46/46;
+  - vista 7/7, escala 5/5 (publicación de 1190), composición 17/17, detener 10/10, envío 21/21, ilimitado 11/11, locales 22/22, validación 22/22;
+  - límites S3, S5, S6 y S7;
+  - verificación A, B, D y E; recarga A, B y F;
+  - fidelidad adversaria F1, F4, F6 y F9 (capas ocultas, reordenamiento, corte en parches y visibilidad).
+- **Fallos de la batería:**
+  - `capas-envio-interrupciones`: 7/8 en la batería (K1, restauración que no llegó a ocurrir) y luego 8/8 en 3 repeticiones; EXP15 dio 8/8 en 3. Intermitente: 1 de 4 ejecuciones de EXP16, no atribuible con estas muestras. El código de EXP16 no interviene en ese flujo.
+  - `capas-recuperacion`: R1–R7 en verde y luego agota su presupuesto, igual que en EXP12–EXP15.
+- **Fluidez:** instalable contra instalable, EXP15 frente a EXP16, 4 ejecuciones alternadas por caso. Mediana [mínimo–máximo], en ms:
+
+  | Caso | Versión | Apoyo | Movimiento p50 / p95 | Levantamiento | Tareas largas al dibujar |
+  |---|---|---|---|---|---|
+  | Real (488) | EXP15 | 17,2 [7,7–18,1] | 14,7 / 15,3 | 37,2 [36,6–51,4] | 0 |
+  | Real (488) | EXP16 | 14,6 [10,9–15,2] | 14,7 / 15,4 | 36,8 [36,7–37,2] | 0 |
+  | 3000 | EXP15 | 13,5 [9,4–18,4] | 14,7 / 15,5 | 183 [138–185] | 6 |
+  | 3000 | EXP16 | 18,2 [8,7–23,0] | 14,7 / 15,4 | 146 [145–147] | 5–6 |
+
+  Los intervalos se solapan: **sin diferencia significativa** en ningún sentido. En reposo, 0 tareas largas en las dos versiones.
 
 ## 6. Hallazgo colateral (no corregido)
 La escucha `pointerdown` que EXP10 puso en el lienzo de cada capa para cancelar el cálculo de la composición al empezar a dibujar solo recibe toques reenviados desde los márgenes. Los toques directos sobre la superficie los gestiona el pintor sin ese evento del DOM: lo demostró V4 al usar el mismo enganche. Moverla al escenario cambiaría el comportamiento medido en EXP10 y requiere su propio perfil. Queda **pendiente**.
