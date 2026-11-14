@@ -155,7 +155,29 @@
   function activar(id){const m=montadas.get(id),c=doc.capa(id);for(const [k,x] of montadas){x.canvas.style.pointerEvents=k===id?'auto':'none';if(k!==id)x.painter.finishActive(false);}
    activa=id;doc.activar(id);const bloquear=c.bloqueada||!c.visible||c.estado!=='editable'||doc.tapadaPorPublicado(c);if(bloquear)m.painter.suspendInput();else if(m.painter.inputSuspended)m.painter.resolveSuspended(true);
    api.setInputTarget(m.canvas);api.setActivePainter(m.painter);apilar();}
-  function seguir(){raf=requestAnimationFrame(seguir);const s=api.surface.style;for(const el2 of [preview,...[...montadas.values()].map(m=>m.canvas)]){if(el2.style.transform!==s.transform)el2.style.transform=s.transform;if(el2.style.left!==s.left)el2.style.left=s.left;if(el2.style.top!==s.top)el2.style.top=s.top;}}
+  // ── Vista «Como se publicará» (EXP16) ── La vista por capas del editor NO puede coincidir píxel a píxel con lo que publica Gartic: el editor
+  // pinta con ráster de CPU (pintor y repintar con willReadFrequently) y compone capas transparentes, y el ráster de GPU de un trazo depende
+  // además del historial de dibujo de su lienzo (laboratorio/fidelidad/vista-*.mjs, docs/architecture/CAPAS_VISTA_EXP16.md). Lo único exacto es
+  // pintar la MISMA lista que se publica, en orden, en un solo lienzo opaco con el ráster por defecto (el validado frente al álbum real):
+  // el plan de composición si hace falta, o las capas visibles en orden si no. Solo se muestra a petición, encima del editor y sin recibir
+  // eventos; se cierra al empezar a dibujar o si el dibujo cambia. Nunca se lee, no toca capas, plan, envío ni pintor.
+  let vistaPub=null;
+  function listaPublicacion(){if(!doc)return {motivo:'sin proyecto'};const snap=N.instantanea(doc);
+   const vis=doc.capas.filter(c=>c.visible&&operaciones(c).length);if(!vis.length)return {motivo:'no hay nada visible que publicar'};
+   if(vis.some(c=>c.opacidad<1))return {motivo:'una capa visible tiene opacidad de capa distinta de 100 % (no existe en Gartic: no se publica así)'};
+   if(N.necesitaComposicion(doc)){if(comp?.estado==='lista'&&comp.snapshot===snap.huella&&Array.isArray(comp.items))return {lista:comp.items,origen:`plan de composición (${comp.items.length} operaciones)`,huella:snap.huella};
+    return {motivo:comp?.estado==='bloqueada'?'la composición no es publicable':'la composición todavía se está calculando'};}
+   const lista=vis.flatMap(c=>operaciones(c));return {lista,origen:`capas visibles en orden (${lista.length} operaciones)`,huella:snap.huella};}
+  function abrirVistaPublicacion(){const L=listaPublicacion();if(!L.lista){say('Vista «como se publicará» no disponible: '+L.motivo,3500);return;}
+   const c=document.createElement('canvas');c.width=W;c.height=H;c.className='glt-capas-publicacion';c.style.cssText=`position:absolute;width:${W}px;height:${H}px;pointer-events:none;touch-action:none;`;
+   const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);const t0=performance.now();window.GLTTurnRender.draw(x,L.lista,false);
+   api.stage.append(c);vistaPub={canvas:c,huella:L.huella,origen:L.origen,ops:L.lista.length,ms:Math.round(performance.now()-t0)};pintarPanel();
+   // Cualquier toque sobre el dibujo la cierra: se escucha en el escenario (el pintor recibe los toques directos sin que el lienzo de la capa
+   // reciba un pointerdown del DOM; solo los de los márgenes se reenvían).
+   api.stage.addEventListener('pointerdown',cerrarAlTocar,{signal:sig,capture:true,once:true});}
+  function cerrarAlTocar(){if(vistaPub)cerrarVistaPublicacion();}
+  function cerrarVistaPublicacion(silencio){if(!vistaPub)return;try{api.stage.removeEventListener('pointerdown',cerrarAlTocar,{capture:true});}catch{}vistaPub.canvas.remove();vistaPub=null;if(!silencio)pintarPanel();}
+  function seguir(){raf=requestAnimationFrame(seguir);const s=api.surface.style;for(const el2 of [preview,...[...montadas.values()].map(m=>m.canvas),...(vistaPub?[vistaPub.canvas]:[])]){if(el2.style.transform!==s.transform)el2.style.transform=s.transform;if(el2.style.left!==s.left)el2.style.left=s.left;if(el2.style.top!==s.top)el2.style.top=s.top;}}
   function adjuntar(){clave=claveTurno();const turno=window.GLTStrokeProtocol?.status?.()?.turn??null;
    if(vivo&&vivo.clave===clave){doc=vivo.doc;libro=vivo.libro;propio=vivo.propio===true;}else{doc=new N.Documento({turno});libro=new N.Libro({turno,sigRef:Math.max(sigRefGuardado,REF0)});propio=false;}
    bloqueoIncierto=[...libro.ops.values()].some(o=>o.estado==='incierta');
@@ -177,7 +199,7 @@
   function desactivarCapas(){ajustes={...ajustes,activo:false};guardarAjustes();const cb=document.querySelector('.glt-capas-addon input[name=capas]');if(cb)cb.checked=false;say('Capas desactivadas: el dibujo vuelve a enviarse',3500);NC.remountFeatures();}
   function intentar(){if(sig.aborted||doc||normal)return;modo=modoTurno();if(modo.ok===true){clearInterval(comprobar);reanudar();adjuntar();}else pintarPanel();}
   // Quita las capas del lienzo (el proyecto queda guardado). La ventana y la pausa no se tocan aquí.
-  function desmontarCapas(){cancelAnimationFrame(raf);if(envio)parar('Lienzo o las capas se desactivaron');if(doc){for(const m of montadas.values())try{m.painter.finishActive(false);}catch{}clearTimeout(guardarT);persistir();}
+  function desmontarCapas(){cerrarVistaPublicacion(true);cancelAnimationFrame(raf);if(envio)parar('Lienzo o las capas se desactivaron');if(doc){for(const m of montadas.values())try{m.painter.finishActive(false);}catch{}clearTimeout(guardarT);persistir();}
    api.setInputTarget(null);api.setActivePainter(null);for(const m of montadas.values()){try{m.painter.dispose();}catch{}m.canvas.remove();}montadas.clear();preview?.remove();preview=null;doc=null;libro=null;activa=null;comp=null;cancelarCalculo();}
   function soltar(){clearInterval(comprobar);clearInterval(vigiaTurno);desmontarCapas();reanudar();clearTimeout(guardarT);}
   // El proyecto va ligado a SU turno, sin depender de cuándo vuelva a montarse Lienzo: si la clave del turno cambia con las capas
@@ -254,7 +276,7 @@
    libro:c?{...libro.resumenComposicion(c.id),operaciones:c.locales.map((l,k)=>{const o=libro.ops.get(l);return {indice:k,estado:o?.estado??'liberada',idGartic:o?.idGartic??null,ref:o?.ref??null,v:c.items[k]};})}:null,anomalias:libro?.anomalias??[]};}
   function exportarDiagnostico(){const u=URL.createObjectURL(new Blob([JSON.stringify(diagnosticoComposicion(),null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-composicion-turno${doc?.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('Diagnóstico de la composición exportado (JSON)');}
-  composicionActual=()=>doc?{ajuste:!!ajustes.repintado,calculando:calculando?{snapshot:calculando.snapshot}:null,calculo:comp?{snapshot:comp.snapshot,estado:comp.estado,motivo:comp.motivo,operaciones:comp.operaciones??null,pinceles:comp.validacion?.pinceles??null,rectangulos:comp.validacion?.rectangulos??null,predictores:comp.validacion?.predictores??null,duracionMs:comp.duracionMs??null,fidelidad:comp.fidelidad??null,ms:comp.ms??null,origen:comp.origen??null,error:comp.error??null,optimizacion:comp.optimizacion??null,capacidad,persistencia:{bytes:comp.bytesRecuperables??null,ms:comp.medidaPersistenciaMs??null}}:null,
+  composicionActual=()=>doc?{ajuste:!!ajustes.repintado,calculando:calculando?{snapshot:calculando.snapshot}:null,calculo:comp?{snapshot:comp.snapshot,estado:comp.estado,motivo:comp.motivo,operaciones:comp.operaciones??null,pinceles:comp.validacion?.pinceles??null,rectangulos:comp.validacion?.rectangulos??null,predictores:comp.validacion?.predictores??null,duracionMs:comp.duracionMs??null,fidelidad:comp.fidelidad??null,ms:comp.ms??null,origen:comp.origen??null,error:comp.error??null,optimizacion:comp.optimizacion??null,vistaPublicacion:vistaPub?{huella:vistaPub.huella,origen:vistaPub.origen,ops:vistaPub.ops,ms:vistaPub.ms}:null,capacidad,persistencia:{bytes:comp.bytesRecuperables??null,ms:comp.medidaPersistenciaMs??null}}:null,
    raster:comp?.validacion?.raster??null,politica:sync?.composicion??null,libro:libro?.composiciones?.length?libro.resumenComposicion(libro.composiciones.at(-1).id):null,instantanea:N.instantanea(doc).huella}:null;
   sig.addEventListener('abort',()=>{composicionActual=()=>null;},{once:true});
   // Despacho del emisor (programada, escrita, cancelada…): al libro, que detecta escrituras no solicitadas (R1).
@@ -355,7 +377,7 @@
   // Prioridad del lápiz (EXP10): tras una edición la memoria se invalida y el pulso recalcula el detector de todo el proyecto; con un trazo en
   // curso y sin envío activo se pospone (como mucho 2 s seguidos). El envío en curso y sus paradas no dependen de este pulso.
   let ultimoPulso=0;
-  function tick(){if(sig.aborted||!doc||!libro||normal)return;if(!envio&&trazoEnCurso()&&Date.now()-ultimoPulso<2000)return;ultimoPulso=Date.now();syncT=Date.now();medirCuota();const rt=relojTurno(),{reloj,turnoMs}=rt;temporal=rt.temporal;relojVisto=reloj;
+  function tick(){if(sig.aborted||!doc||!libro||normal)return;if(vistaPub&&N.instantanea(doc).huella!==vistaPub.huella){cerrarVistaPublicacion();say('Vista «como se publicará» cerrada: el dibujo cambió',2500);}if(!envio&&trazoEnCurso()&&Date.now()-ultimoPulso<2000)return;ultimoPulso=Date.now();syncT=Date.now();medirCuota();const rt=relojTurno(),{reloj,turnoMs}=rt;temporal=rt.temporal;relojVisto=reloj;
    if(rechazo&&Date.now()-rechazo.t>2000)rechazo=null;const fz=forzado();
    sync=N.estadoEnvio({doc,libro,reloj,turnoMs,enCurso:envio?{capa:envio.capa,total:envio.total,escritas:envio.escritas,composicion:envio.composicion,lote:envio.lote,lotes:envio.lotes}:null,bloqueo:bloqueo||rechazo?.motivo||null,forzar:fz,automatico:!!ajustes.envio,usarComposicion:!!ajustes.repintado,composicion:comp,capacidad:(capacidad=ajustes.repintado?capacidadActual():null)});
    sync.temporal=temporal;const a=sync.accion;
@@ -490,6 +512,8 @@
     const bs=[];if(sync.pendientes&&!envio&&(sync.estado==='local'||sync.sinReloj)&&!(C&&(sync.sinReloj||sync.noCabe||C.estado!=='lista'||ultimaEdicion>=syncT)))bs.push(el('button',{type:'button',onclick:enviarAhora,title:'Opcional: empieza a enviar ya (lo enviado no se puede retirar)'},['Enviar ahora']));
     if(envio&&!envio.parada)bs.push(el('button',{type:'button','data-accion':'detener',onclick:detenerEnvio,title:'Deja de enviar lo que falta. Lo ya escrito sigue en Gartic: detener no lo retira'},['Detener envío']));
     if((bloqueo&&/lista del servidor|Conexión perdida|incierto|Publicación interrumpida/.test(bloqueo))||(!envio&&C?.estado==='parcial'))bs.push(el('button',{type:'button',onclick:comprobarYReanudar,title:'Concilia con la lista del servidor y reanuda solo si no hay duplicados ni desorden'},['Comprobar y reanudar']));
+    bs.push(el('button',{type:'button','data-accion':'vista-publicacion',onclick:()=>vistaPub?cerrarVistaPublicacion():abrirVistaPublicacion(),title:'Muestra, encima de las capas, exactamente lo que se publicará en Gartic (el plan, con el ráster validado). Solo lectura: se cierra al dibujar'},[vistaPub?'Volver a las capas':'Ver como se publicará']));
+    if(vistaPub)caja.append(el('div',{class:'glt-capas-sub glt-capas-vista-publicacion',text:`Viendo cómo se publicará: ${vistaPub.origen}, pintado con el ráster de este navegador. No se puede dibujar en esta vista; al dibujar se vuelve a las capas.`}));
     if(bs.length)caja.append(el('div',{class:'glt-capas-mas'},bs));caja.setAttribute('data-extra','');cuerpo.append(caja);}
    const filaEnvio=new Map((sync?.filas||[]).map(f=>[f.id,f]));
    const cA=doc.capa(activa),m=montadas.get(activa),iA=doc.capas.indexOf(cA),borrar=confirmar?.k==='del:'+activa;
