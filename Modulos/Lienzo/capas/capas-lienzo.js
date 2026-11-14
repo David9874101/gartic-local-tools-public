@@ -171,10 +171,26 @@
   function abrirVistaPublicacion(){const L=listaPublicacion();if(!L.lista){say('Vista «como se publicará» no disponible: '+L.motivo,3500);return;}
    const c=document.createElement('canvas');c.width=W;c.height=H;c.className='glt-capas-publicacion';c.style.cssText=`position:absolute;width:${W}px;height:${H}px;pointer-events:none;touch-action:none;`;
    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);const t0=performance.now();window.GLTTurnRender.draw(x,L.lista,false);
-   api.stage.append(c);vistaPub={canvas:c,huella:L.huella,origen:L.origen,ops:L.lista.length,ms:Math.round(performance.now()-t0)};pintarPanel();
-   // Cualquier toque sobre el dibujo la cierra: se escucha en el escenario (el pintor recibe los toques directos sin que el lienzo de la capa
-   // reciba un pointerdown del DOM; solo los de los márgenes se reenvían).
-   api.stage.addEventListener('pointerdown',cerrarAlTocar,{signal:sig,capture:true,once:true});}
+   api.stage.append(c);vistaPub={canvas:c,huella:L.huella,origen:L.origen,ops:L.lista.length,ms:Math.round(performance.now()-t0),verificacion:'pendiente',corregida:false,msVerificacion:null};pintarPanel();
+   // Cualquier toque sobre el escenario la cierra (también sobre la superficie, si la capa activa está oculta o bloqueada).
+   api.stage.addEventListener('pointerdown',cerrarAlTocar,{signal:sig,capture:true,once:true});verificarVista(vistaPub,L.lista);}
+  // Verificación (EXP17). Medido: la PRIMERA pintura de la lista tras cargar la página difiere a veces en 1 px (±1 a ±14) de pintarla después
+  // (6 de 22 aperturas, en píxeles distintos); las pinturas posteriores coinciden siempre entre sí y con el álbum real de 1190. El ráster de GPU
+  // depende del estado previo de la página y no hay forma de fijarlo, así que la vista NO se declara exacta sin comprobarlo: se pinta la misma
+  // lista en un lienzo nuevo e independiente y se comparan las dos, sin tolerancia. Coinciden → «verificada». Difieren → se pinta una tercera:
+  // si la segunda y la tercera coinciden, se muestra esa pintura (la que se repite) y queda «verificada»; si no, «no verificada». No es un
+  // repintado a ciegas: solo se sustituye lo que se ha demostrado distinto, por una pintura confirmada por otra independiente. Cada paso va en
+  // su propia tarea (pintar, leer, comparar), las lecturas son copias a un lienzo de CPU y se abandona si la vista se cierra o se reabre.
+  async function verificarVista(v,lista){const t0=performance.now(),paso=f=>new Promise(r=>setTimeout(()=>r(vistaPub===v&&!sig.aborted?f():null),0));
+   const nuevo=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);window.GLTTurnRender.draw(x,lista,false);return c;};
+   const leer=c=>{const l=document.createElement('canvas');l.width=W;l.height=H;const x=l.getContext('2d',{willReadFrequently:true});x.drawImage(c,0,0);return new Uint32Array(x.getImageData(0,0,W,H).data.buffer);};
+   const iguales=(a,b)=>{if(!a||!b||a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true;};
+   const fin=(estado,c2)=>{if(vistaPub!==v)return;if(c2){c2.className=v.canvas.className;c2.style.cssText=v.canvas.style.cssText;v.canvas.replaceWith(c2);v.canvas=c2;v.corregida=true;}v.verificacion=estado;v.msVerificacion=Math.round(performance.now()-t0);pintarPanel();};
+   try{const c2=await paso(nuevo);if(!c2)return;const A=await paso(()=>leer(v.canvas));if(!A)return;const B=await paso(()=>leer(c2));if(!B)return;
+    if(iguales(A,B))return fin('verificada');
+    const c3=await paso(nuevo);if(!c3)return;const C=await paso(()=>leer(c3));if(!C)return;
+    return iguales(B,C)?fin('verificada',c2):fin('no-verificada');}
+   catch{fin('no-verificada');}}
   function cerrarAlTocar(){if(vistaPub)cerrarVistaPublicacion();}
   function cerrarVistaPublicacion(silencio){if(!vistaPub)return;try{api.stage.removeEventListener('pointerdown',cerrarAlTocar,{capture:true});}catch{}vistaPub.canvas.remove();vistaPub=null;if(!silencio)pintarPanel();}
   function seguir(){raf=requestAnimationFrame(seguir);const s=api.surface.style;for(const el2 of [preview,...[...montadas.values()].map(m=>m.canvas),...(vistaPub?[vistaPub.canvas]:[])]){if(el2.style.transform!==s.transform)el2.style.transform=s.transform;if(el2.style.left!==s.left)el2.style.left=s.left;if(el2.style.top!==s.top)el2.style.top=s.top;}}
@@ -276,7 +292,9 @@
    libro:c?{...libro.resumenComposicion(c.id),operaciones:c.locales.map((l,k)=>{const o=libro.ops.get(l);return {indice:k,estado:o?.estado??'liberada',idGartic:o?.idGartic??null,ref:o?.ref??null,v:c.items[k]};})}:null,anomalias:libro?.anomalias??[]};}
   function exportarDiagnostico(){const u=URL.createObjectURL(new Blob([JSON.stringify(diagnosticoComposicion(),null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-composicion-turno${doc?.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('Diagnóstico de la composición exportado (JSON)');}
-  composicionActual=()=>doc?{ajuste:!!ajustes.repintado,calculando:calculando?{snapshot:calculando.snapshot}:null,calculo:comp?{snapshot:comp.snapshot,estado:comp.estado,motivo:comp.motivo,operaciones:comp.operaciones??null,pinceles:comp.validacion?.pinceles??null,rectangulos:comp.validacion?.rectangulos??null,predictores:comp.validacion?.predictores??null,duracionMs:comp.duracionMs??null,fidelidad:comp.fidelidad??null,ms:comp.ms??null,origen:comp.origen??null,error:comp.error??null,optimizacion:comp.optimizacion??null,vistaPublicacion:vistaPub?{huella:vistaPub.huella,origen:vistaPub.origen,ops:vistaPub.ops,ms:vistaPub.ms}:null,capacidad,persistencia:{bytes:comp.bytesRecuperables??null,ms:comp.medidaPersistenciaMs??null}}:null,
+  // Estado de la vista «Como se publicará» (también sin composición, p. ej. capas sin borradores entre sí).
+  const estadoVista=()=>vistaPub?{huella:vistaPub.huella,origen:vistaPub.origen,ops:vistaPub.ops,ms:vistaPub.ms,verificacion:vistaPub.verificacion,corregida:vistaPub.corregida,msVerificacion:vistaPub.msVerificacion}:null;
+  composicionActual=()=>doc?{ajuste:!!ajustes.repintado,vista:estadoVista(),calculando:calculando?{snapshot:calculando.snapshot}:null,calculo:comp?{snapshot:comp.snapshot,estado:comp.estado,motivo:comp.motivo,operaciones:comp.operaciones??null,pinceles:comp.validacion?.pinceles??null,rectangulos:comp.validacion?.rectangulos??null,predictores:comp.validacion?.predictores??null,duracionMs:comp.duracionMs??null,fidelidad:comp.fidelidad??null,ms:comp.ms??null,origen:comp.origen??null,error:comp.error??null,optimizacion:comp.optimizacion??null,vistaPublicacion:estadoVista(),capacidad,persistencia:{bytes:comp.bytesRecuperables??null,ms:comp.medidaPersistenciaMs??null}}:null,
    raster:comp?.validacion?.raster??null,politica:sync?.composicion??null,libro:libro?.composiciones?.length?libro.resumenComposicion(libro.composiciones.at(-1).id):null,instantanea:N.instantanea(doc).huella}:null;
   sig.addEventListener('abort',()=>{composicionActual=()=>null;},{once:true});
   // Despacho del emisor (programada, escrita, cancelada…): al libro, que detecta escrituras no solicitadas (R1).
@@ -513,7 +531,7 @@
     if(envio&&!envio.parada)bs.push(el('button',{type:'button','data-accion':'detener',onclick:detenerEnvio,title:'Deja de enviar lo que falta. Lo ya escrito sigue en Gartic: detener no lo retira'},['Detener envío']));
     if((bloqueo&&/lista del servidor|Conexión perdida|incierto|Publicación interrumpida/.test(bloqueo))||(!envio&&C?.estado==='parcial'))bs.push(el('button',{type:'button',onclick:comprobarYReanudar,title:'Concilia con la lista del servidor y reanuda solo si no hay duplicados ni desorden'},['Comprobar y reanudar']));
     bs.push(el('button',{type:'button','data-accion':'vista-publicacion',onclick:()=>vistaPub?cerrarVistaPublicacion():abrirVistaPublicacion(),title:'Muestra, encima de las capas, exactamente lo que se publicará en Gartic (el plan, con el ráster validado). Solo lectura: se cierra al dibujar'},[vistaPub?'Volver a las capas':'Ver como se publicará']));
-    if(vistaPub)caja.append(el('div',{class:'glt-capas-sub glt-capas-vista-publicacion',text:`Viendo cómo se publicará: ${vistaPub.origen}, pintado con el ráster de este navegador. No se puede dibujar en esta vista; al dibujar se vuelve a las capas.`}));
+    if(vistaPub)caja.append(el('div',{class:'glt-capas-sub glt-capas-vista-publicacion',text:`Viendo cómo se publicará: ${vistaPub.origen}, pintado con el ráster de este navegador. ${vistaPub.verificacion==='verificada'?'Verificada: otra pintura independiente da exactamente los mismos píxeles.':vistaPub.verificacion==='no-verificada'?'Vista previa no verificada: dos pinturas de la misma lista no coinciden en este navegador; puede diferir en algún píxel de lo que se publique.':'Comprobando la vista…'} No se puede dibujar en esta vista; al dibujar se vuelve a las capas.`}));
     if(bs.length)caja.append(el('div',{class:'glt-capas-mas'},bs));caja.setAttribute('data-extra','');cuerpo.append(caja);}
    const filaEnvio=new Map((sync?.filas||[]).map(f=>[f.id,f]));
    const cA=doc.capa(activa),m=montadas.get(activa),iA=doc.capas.indexOf(cA),borrar=confirmar?.k==='del:'+activa;

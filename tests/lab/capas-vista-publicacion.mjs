@@ -6,6 +6,12 @@
 //  V3 la capa oculta no participa (ninguna de sus 67 operaciones en la lista de la vista) y la vista por capas del editor sigue igual.
 //  V4 empezar a dibujar cierra la vista (no recibe eventos y quedaría desfasada).
 //  V5 proyecto SIN composición (sin borradores entre capas, con una capa oculta): la vista = las capas visibles en orden, exacta.
+//  V1b (EXP17) PRIMERA apertura tras cargar la página: la vista se verifica sola (otra pintura independiente) y, una vez «verificada», es
+//      exacta (0 canales) frente al plan y al álbum real. Antes (EXP16) 4/10 primeras aperturas tenían 1 px distinto.
+//  V6 (EXP17, control negativo) si las pinturas de la lista no se repiten (se sustituye GLTTurnRender por uno que marca un píxel distinto en
+//     cada llamada, solo en la prueba), la vista queda «no verificada» y el panel lo dice: nunca se declara exacta.
+//  V7 (EXP17) si SOLO la primera pintura difiere, la vista se sustituye por la pintura confirmada por otra independiente: «verificada»,
+//     «corregida» y exacta frente a las capas visibles.
 // node tests/lab/capas-vista-publicacion.mjs [--glt CARPETA] [--out ARCHIVO]
 import fs from 'node:fs';import crypto from 'node:crypto';import {arnes} from './capas-envio-comun.mjs';
 const RUTA='C:/GarticPhoneMod/1283trasosconborrador.json',sha=()=>crypto.createHash('sha256').update(fs.readFileSync(RUTA)).digest('hex'),SHA0=sha();
@@ -41,7 +47,9 @@ try{
  const vp=(await comp()).calculo.vistaPublicacion;evid.vista=vp;
  // Primera apertura tras cargar la página: se REGISTRA tal cual (medido: 1 px a ±1 frente a pintar la misma lista después; el ráster de GPU
  // de la primera pintura depende del estado de la GPU de la página). No es una tolerancia: la comprobación estricta es V1, en reapertura.
- const r0=await comparar({plan,album:ALBUM});evid.primeraApertura=r0;
+ await until(async()=>(await comp())?.calculo?.vistaPublicacion?.verificacion!=='pendiente',10000);const vp0=(await comp()).calculo.vistaPublicacion;
+ const r0=await comparar({plan,album:ALBUM});evid.primeraApertura={...r0,verificacion:vp0.verificacion,corregida:vp0.corregida,msVerificacion:vp0.msVerificacion};
+ check('V1b PRIMERA apertura tras cargar: la vista se declara «verificada» y lo es (0 canales frente al plan y al álbum REAL de 1190)',vp0.verificacion==='verificada'&&r0.plan.px===0&&r0.album.px===0,evid.primeraApertura);
  await boton('^Volver a las capas$');await until(async()=>!(await comp())?.calculo?.vistaPublicacion,5000);await boton('^Ver como se publicará$');await until(async()=>!!(await comp())?.calculo?.vistaPublicacion,5000);
  const r=await comparar({plan,album:ALBUM});evid.v1=r;
  check('V1 la vista «como se publicará» (reabierta) = el plan (1190) pintado aparte = la página del álbum REAL de 1190: 0 canales distintos en 1516×848 (sin tolerancia)',plan.length===1190&&vp.ops===1190&&r.plan.px===0&&r.album.px===0,{plan:r.plan,album:r.album,primeraApertura:{plan:r0.plan,album:r0.album},editorPorCapas:r.editorPorCapas,msPintar:vp.ms});
@@ -69,6 +77,18 @@ try{
  if(!(await boton('^Ver como se publicará$')))throw Error('V5: sin botón');await until(async()=>!!(await comp())?.calculo?.vistaPublicacion||!!(await I("!!document.querySelector('canvas.glt-capas-publicacion')")),5000);
  const visibles=doc.capas.filter(c=>c.visible).flatMap(c=>c.historial.map(e=>e.v)),r5=await comparar({visibles,conOculta:doc.capas.flatMap(c=>c.historial.map(e=>e.v))});
  check('V5 proyecto sin composición: la vista = las capas visibles en orden (exacta, 0 canales); la capa oculta no participa (con ella sí diferiría)',r5&&r5.visibles.px===0&&r5.conOculta.px>0,r5);
+ await boton('^Volver a las capas$');await until(async()=>!(await comp())?.vista,5000);
+ // ═══ V6/V7: render sustituido SOLO en la prueba (mundo aislado de GLT); se restaura siempre ═══
+ const sustituir=modo=>I(`(()=>{const R=window.GLTTurnRender;window.__renderOriginal=R;let n=0;window.GLTTurnRender={...R,draw(x,l,...m){const r=R.draw(x,l,...m);n++;if(${JSON.stringify(modo)}==='siempre'||n===1){x.fillStyle='rgb('+(n*37%256)+',7,9)';x.fillRect(5+n,5,1,1);}return r;}};return true})()`);
+ const restaurar=()=>I('(()=>{if(window.__renderOriginal)window.GLTTurnRender=window.__renderOriginal;delete window.__renderOriginal;return true})()');
+ const abrirYEsperar=async()=>{await boton('^Ver como se publicará$');await until(async()=>{const v=(await comp())?.vista;return !!v&&v.verificacion!=='pendiente';},10000);return (await comp()).vista;};
+ const textoPanel=()=>I("document.querySelector('#glt-capas .glt-capas-vista-publicacion')?.textContent||''");
+ try{await sustituir('siempre');const v6=await abrirYEsperar(),t6=await textoPanel();await restaurar();
+  check('V6 control negativo: pinturas que no se repiten → «no verificada» y el panel lo dice (nunca se declara exacta)',v6.verificacion==='no-verificada'&&!v6.corregida&&/no verificada/i.test(t6),{v6,t6:t6.slice(0,200)});
+  await boton('^Volver a las capas$');await until(async()=>!(await comp())?.vista,5000);
+  await sustituir('primera');const v7=await abrirYEsperar();await restaurar();const r7=await comparar({visibles});
+  check('V7 solo la primera pintura difiere → se sustituye por la confirmada: «verificada», «corregida» y exacta (0 canales)',v7.verificacion==='verificada'&&v7.corregida===true&&r7.visibles.px===0,{v7,r7:r7.visibles});}
+ finally{await restaurar();}
  check('Z ningún «listo» (15)',listos().length===0,{listos:listos().length});
 }catch(e){check('ejecución',false,{error:String(e?.stack||e).slice(0,500)});}
 check('Z2 el proyecto de referencia sigue intacto (SHA-256)',sha()===SHA0);
