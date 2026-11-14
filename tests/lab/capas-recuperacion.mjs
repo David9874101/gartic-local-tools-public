@@ -5,8 +5,10 @@
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {arnes} from './capas-envio-comun.mjs';
 // EXP17: R1–R7 y R8 no caben juntos en el presupuesto de un proceso (295 s; cada batería ≤ 5 min por norma del proyecto): sin --solo se
-// ejecutan R1–R7 y R8 va en su propia invocación (--solo R8). Medido: R8 aislado pasa 3/3 en ≈60 s; no es un fallo del producto.
-const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..'),args=process.argv.slice(2),solo=args.includes('--solo')?args[args.indexOf('--solo')+1].split(','):['R1','R3','R4','R5','R6','R7'],quiero=x=>solo.includes(x);
+// ejecutan R1–R7 y R8 va en su propia invocación (--solo R8). Medido: R8 aislado pasa en ≈60 s en todas sus ejecuciones (3 antes de EXP17 y 2 después); no es un fallo del producto.
+const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..'),args=process.argv.slice(2),solo=args.includes('--solo')?args[args.indexOf('--solo')+1].split(','):['R1','R3','R4','R5','R6','R7'],quiero=x=>solo.includes(x)||(x==='R1'&&solo.includes('R2'));
+// R2 es la continuación de R1 (mismo bloque). Un nombre desconocido se rechaza: antes «--solo R2» no ejecutaba nada y daba éxito (revisión EXP17).
+const CASOS=['R1','R2','R3','R4','R5','R6','R7','R8'];if(solo.some(x=>!CASOS.includes(x))){console.error('caso desconocido en --solo: '+solo.filter(x=>!CASOS.includes(x)).join(','));process.exit(2);}
 const PLAN=JSON.parse(fs.readFileSync(path.join(repo,'laboratorio/multicapa/planes/speedpaintFail-raster-album-321.json'),'utf8')),PROY=JSON.parse(fs.readFileSync('C:/GarticPhoneMod/speedpaintFail.json','utf8'));
 const h=await arnes('capas-recuperacion',{presupuestoMs:295000});const {page,I,check,evid,sleep,until,tramas,listos,lista,estado,turno,sync,boton,proyecto,round}=h;
 const LENTO={configs:{speed:1}},comp=()=>I('window.GLTCapas.composicion');

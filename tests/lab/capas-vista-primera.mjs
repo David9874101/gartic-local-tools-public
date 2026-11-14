@@ -37,12 +37,14 @@ try{
  const f0=tramas().length;
  if(!(await boton('^Ver como se publicará$')))throw Error('sin botón «Ver como se publicará»');await until(async()=>!!(await comp())?.calculo?.vistaPublicacion,5000);
  // Estado declarado: se espera a que la vista termine su verificación (si la tiene) antes de medir.
+ // La verificación debe TERMINAR (revisión EXP17: una vista que se quedara «pendiente» pasaba P1b sin decir nada).
  await until(async()=>{const v=(await comp()).calculo.vistaPublicacion;return !('verificacion' in v)||v.verificacion!=='pendiente';},10000).catch(()=>{});
  const vp=(await comp()).calculo.vistaPublicacion;evid.vista=vp;
  if(!NS)await I(`(()=>{window.__vistaLista=${JSON.stringify(ALBUM)};return true})()`);
  const r=await comparar();evid.primera=r;
  check('P1a la referencia es estable: el plan pintado dos veces en lienzos nuevos da 0 px',r.r1r2.px===0,r.r1r2);
  // Nunca se declara «verificada» una vista que no coincide exactamente con el plan.
+ check('P1t la verificación termina: «verificada» o «no verificada», nunca «pendiente»',vp.verificacion==='verificada'||vp.verificacion==='no-verificada',{verificacion:vp.verificacion??'(sin estado)',pasosMs:vp.pasosMs});
  check('P1b coherencia del estado declarado: «verificada» ⇒ 0 px frente al plan y al álbum real',vp.verificacion!=='verificada'||(r.vistaR1.px===0&&(NS||r.vistaAlbum.px===0)),{verificacion:vp.verificacion??'(sin estado)',vistaR1:r.vistaR1,vistaAlbum:r.vistaAlbum});
  check('Z nada sale a Gartic al abrir la vista y ningún «listo» (15)',tramas().length===f0&&listos().length===0);
 }catch(e){check('ejecución',false,{error:String(e?.stack||e).slice(0,500)});}
