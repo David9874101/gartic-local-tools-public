@@ -181,16 +181,23 @@
   // si la segunda y la tercera coinciden, se muestra esa pintura (la que se repite) y queda «verificada»; si no, «no verificada». No es un
   // repintado a ciegas: solo se sustituye lo que se ha demostrado distinto, por una pintura confirmada por otra independiente. Cada paso va en
   // su propia tarea (pintar, leer, comparar), las lecturas son copias a un lienzo de CPU y se abandona si la vista se cierra o se reabre.
-  async function verificarVista(v,lista){const t0=performance.now(),paso=f=>new Promise(r=>setTimeout(()=>r(vistaPub===v&&!sig.aborted?f():null),0));
+  async function verificarVista(v,lista){const t0=performance.now(),pasos=v.pasosMs=[],paso=f=>new Promise(r=>setTimeout(()=>{if(vistaPub!==v||sig.aborted)return r(null);const t=performance.now(),x=f();pasos.push(Math.round(performance.now()-t));r(x);},0));
    const nuevo=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);window.GLTTurnRender.draw(x,lista,false);return c;};
    const leer=c=>{const l=document.createElement('canvas');l.width=W;l.height=H;const x=l.getContext('2d',{willReadFrequently:true});x.drawImage(c,0,0);return new Uint32Array(x.getImageData(0,0,W,H).data.buffer);};
+   // Leer un lienzo cuya lista la GPU aún no ha rasterizado bloquea el hilo hasta que termina (medido con 3316 operaciones: 120–250 ms; con
+   // createImageBitmap o dos fotogramas, igual). Se coloca un momento DEBAJO de la vista (tapado por ella, sin eventos) para que el compositor
+   // lo rasterice fuera del hilo, y se lee tras unos fotogramas proporcionales a la lista (≈ 1 por cada 250 operaciones; 3316 → 16, y la
+   // lectura baja a ≈ 14 ms). La espera NO decide el resultado: si no basta, la lectura solo tarda más; la exactitud la da la comparación.
+   const fotogramas=n=>new Promise(r=>{const t=setTimeout(r,n*40);let k=0;const f=()=>{if(++k>=n){clearTimeout(t);r();}else requestAnimationFrame(f);};requestAnimationFrame(f);});
+   const temporales=[],rasterizar=async c=>{temporales.push(c);c.className='glt-capas-publicacion-verificacion';c.style.cssText=v.canvas.style.cssText;v.canvas.before(c);await fotogramas(2+Math.ceil(lista.length/250));return vistaPub===v&&!sig.aborted;};
    const iguales=(a,b)=>{if(!a||!b||a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true;};
    const fin=(estado,c2)=>{if(vistaPub!==v)return;if(c2){c2.className=v.canvas.className;c2.style.cssText=v.canvas.style.cssText;v.canvas.replaceWith(c2);v.canvas=c2;v.corregida=true;}v.verificacion=estado;v.msVerificacion=Math.round(performance.now()-t0);pintarPanel();};
-   try{const c2=await paso(nuevo);if(!c2)return;const A=await paso(()=>leer(v.canvas));if(!A)return;const B=await paso(()=>leer(c2));if(!B)return;
+   try{const c2=await paso(nuevo);if(!c2||!(await rasterizar(c2)))return;const B=await paso(()=>leer(c2));if(!B)return;const A=await paso(()=>leer(v.canvas));if(!A)return;
     if(iguales(A,B))return fin('verificada');
-    const c3=await paso(nuevo);if(!c3)return;const C=await paso(()=>leer(c3));if(!C)return;
+    const c3=await paso(nuevo);if(!c3||!(await rasterizar(c3)))return;const C=await paso(()=>leer(c3));if(!C)return;
     return iguales(B,C)?fin('verificada',c2):fin('no-verificada');}
-   catch{fin('no-verificada');}}
+   catch{fin('no-verificada');}
+   finally{for(const c of temporales)if(c!==vistaPub?.canvas)c.remove();}}
   function cerrarAlTocar(){if(vistaPub)cerrarVistaPublicacion();}
   function cerrarVistaPublicacion(silencio){if(!vistaPub)return;try{api.stage.removeEventListener('pointerdown',cerrarAlTocar,{capture:true});}catch{}vistaPub.canvas.remove();vistaPub=null;if(!silencio)pintarPanel();}
   function seguir(){raf=requestAnimationFrame(seguir);const s=api.surface.style;for(const el2 of [preview,...[...montadas.values()].map(m=>m.canvas),...(vistaPub?[vistaPub.canvas]:[])]){if(el2.style.transform!==s.transform)el2.style.transform=s.transform;if(el2.style.left!==s.left)el2.style.left=s.left;if(el2.style.top!==s.top)el2.style.top=s.top;}}
@@ -293,7 +300,7 @@
   function exportarDiagnostico(){const u=URL.createObjectURL(new Blob([JSON.stringify(diagnosticoComposicion(),null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-composicion-turno${doc?.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('Diagnóstico de la composición exportado (JSON)');}
   // Estado de la vista «Como se publicará» (también sin composición, p. ej. capas sin borradores entre sí).
-  const estadoVista=()=>vistaPub?{huella:vistaPub.huella,origen:vistaPub.origen,ops:vistaPub.ops,ms:vistaPub.ms,verificacion:vistaPub.verificacion,corregida:vistaPub.corregida,msVerificacion:vistaPub.msVerificacion}:null;
+  const estadoVista=()=>vistaPub?{huella:vistaPub.huella,origen:vistaPub.origen,ops:vistaPub.ops,ms:vistaPub.ms,verificacion:vistaPub.verificacion,corregida:vistaPub.corregida,msVerificacion:vistaPub.msVerificacion,pasosMs:vistaPub.pasosMs?[...vistaPub.pasosMs]:null}:null;
   composicionActual=()=>doc?{ajuste:!!ajustes.repintado,vista:estadoVista(),calculando:calculando?{snapshot:calculando.snapshot}:null,calculo:comp?{snapshot:comp.snapshot,estado:comp.estado,motivo:comp.motivo,operaciones:comp.operaciones??null,pinceles:comp.validacion?.pinceles??null,rectangulos:comp.validacion?.rectangulos??null,predictores:comp.validacion?.predictores??null,duracionMs:comp.duracionMs??null,fidelidad:comp.fidelidad??null,ms:comp.ms??null,origen:comp.origen??null,error:comp.error??null,optimizacion:comp.optimizacion??null,vistaPublicacion:estadoVista(),capacidad,persistencia:{bytes:comp.bytesRecuperables??null,ms:comp.medidaPersistenciaMs??null}}:null,
    raster:comp?.validacion?.raster??null,politica:sync?.composicion??null,libro:libro?.composiciones?.length?libro.resumenComposicion(libro.composiciones.at(-1).id):null,instantanea:N.instantanea(doc).huella}:null;
   sig.addEventListener('abort',()=>{composicionActual=()=>null;},{once:true});
