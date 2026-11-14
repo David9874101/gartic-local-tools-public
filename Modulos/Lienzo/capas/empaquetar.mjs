@@ -5,7 +5,7 @@
 // window.GLTCapasRepintado, con el mismo método (sin importaciones; solo se quita «export»).
 // Uso: node Modulos/Lienzo/capas/empaquetar.mjs [--comprobar]   (--comprobar: falla si algún archivo generado no está al día)
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
-const AQUI=path.dirname(fileURLToPath(import.meta.url)),ORDEN=['geometria','reloj','documento','captura','libro','planificador','sincronizar','composicion','envio'];
+const AQUI=path.dirname(fileURLToPath(import.meta.url)),ORDEN=['geometria','reloj','documento','captura','libro','planificador','sincronizar','composicion','envio','verificacion'];
 export function empaquetar(){const partes=[],todas=[];
  for(const m of ORDEN){let s=fs.readFileSync(path.join(AQUI,'nucleo',m+'.mjs'),'utf8');const exp=[];
   s=s.replace(/^import\s*\{([^}]*)\}\s*from\s*'\.\/(\w+)\.mjs';?/gm,(_,n,de)=>{if(!ORDEN.includes(de)||ORDEN.indexOf(de)>=ORDEN.indexOf(m))throw Error(`${m}: importación no admitida de ${de}`);return `const {${n}}=M.${de};`;});

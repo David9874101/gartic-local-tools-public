@@ -3,8 +3,8 @@
 const {execFileSync} = require('child_process'), path = require('path'), fs = require('fs'), vm = require('vm'), assert = require('assert'), {pathToFileURL} = require('url');
 const R = path.join(__dirname, '..');
 const out = execFileSync(process.execPath, [path.join(__dirname, 'capas-nucleo', 'todas.mjs')], { encoding: 'utf8' });
-assert(/TODO PASS · 234\/234/.test(out), 'núcleo: ' + out.split('\n').filter(l => /FAIL|FALLOS|TODO/.test(l)).join(' | '));
-console.log('PASS núcleo 234/234');
+assert(/TODO PASS · 250\/250/.test(out), 'núcleo: ' + out.split('\n').filter(l => /FAIL|FALLOS|TODO/.test(l)).join(' | '));
+console.log('PASS núcleo 250/250');
 execFileSync(process.execPath, [path.join(R, 'Modulos/Lienzo/capas/empaquetar.mjs'), '--comprobar'], { stdio: 'pipe' });
 console.log('PASS capas-nucleo.js al día con nucleo/*.mjs');
 (async () => {
