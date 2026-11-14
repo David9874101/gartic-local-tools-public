@@ -131,6 +131,40 @@ Mismo navegador y máquina, ejecuciones alternadas, 3 apoyos y 72 movimientos po
 - **HIPÓTESIS:** la dispersión del apoyo se debe a que coincide con el cálculo del documento oculto (lectura de la GPU en `getImageData`). Con 3 muestras no se puede atribuir una diferencia.
 - **Estado final:** idéntico (instantánea, imagen por capa e historial). Con 3000 acciones el plan pasa de 3220 a 3351 operaciones, por diseño: plan base al agotar el presupuesto.
 
+### 3d. EXP12 · Fallo intermitente S3b y restauración tras recargar (2026-11-14)
+Batería nueva `tests/lab/capas-recarga.mjs` (casos A–F), sincronizada por estados y eventos: botones presentes, estado del lienzo, reloj de la página para la barrera de 2 s y registro de transiciones en la página. No usa esperas fijas.
+
+**HECHOS:**
+1. **Ruta y turno en Gartic real:** `/draw?N` corresponde a `turnNum` N−1. Evidencia: `research-tools/results/fidelity/real/e24-turnos-listo`, «/memory?2» con turnNum 1. El emisor (`urlTurn`) lo interpreta así.
+2. **El arnés común no lo respeta:** usa `/draw?N` con `turnNum` N. Tras **cada** recarga, el emisor ve un cambio de turno fantasma N−1 → N (casos C, D y E: `turnos 1>2` en 19 de 19 recargas).
+3. **Fallo de S3b capturado con registro:**
+   - Capas se montó **dos veces** entre las dos pulsaciones de la restauración, sin remontaje del lienzo nativo.
+   - La confirmación «¿Sustituir el actual?» desapareció y `boton('Sustituir')` devolvió `false`, cosa que el test no comprobaba.
+   - No hubo restauración, y el fallo apareció 90 s después como «Nada que enviar».
+4. **Con la ruta coherente (caso A):**
+   - un solo montaje y ningún remontaje desde la recarga hasta terminar;
+   - una sola restauración;
+   - «Comprobar y reanudar» completa exactamente las 321;
+   - S3 corregido: 5 de 5, y 2 de 2 en la batería final.
+5. **Defecto del producto demostrado (caso B, reproducible siempre):**
+   - Tras recargar sin restaurar, dibujar un trazo en el proyecto nuevo **sobrescribía el borrador guardado** (130 → 1 entradas). Con otra recarga, el dibujo se perdía.
+   - En `exp11` B2 y B3 fallan; con la corrección pasan.
+
+**HIPÓTESIS, no demostradas y sin cambio en el producto:**
+- El segundo montaje viene del cambio de turno fantasma (remontaje por el vigía del turno o por el ciclo de vida del lienzo). No se reprodujo de forma aislada: en 13 recargas por eventos, 0 dobles montajes; con la instrumentación fina, S3 pasó 6 de 6.
+- El emisor no publica su estado tras un mensaje de estado (`return` antes de `publish()`), pero el desfase medido entre `turnLog()` y `status()` fue de 0 ms (caso E). No se toca el emisor.
+
+**Cambios:**
+- **Producto (`capas-lienzo.js`):** si lo guardado es OTRO proyecto (no restaurado), la primera escritura lo conserva como `gltCapas:borrador-anterior`, en la misma operación. El panel ofrece «Restaurar borrador anterior»; al restaurarlo se intercambian, sin perder ninguno.
+- **Pruebas:**
+  - S3 usa la ruta coherente, condiciones de estado y comprueba cada pulsación;
+  - `capas-recarga` cubre:
+    - A: recarga y restauración únicas;
+    - B: el dibujo no se borra;
+    - C y D: controles con la ruta incoherente;
+    - E: desfase medido;
+    - F: cambio de turno legítimo con el borrador sin restaurar.
+
 ## 4. Protocolo de validación real progresiva (PENDIENTE DE AUTORIZACIÓN)
 Partidas individuales en sala propia, un participante comprobado antes de START, con la guarda del laboratorio (1 partida, 1 envío, 0 READY):
 1. **N = 400** (NORMAL, SLOW): álbum = plan en los 4 canales; lista del evento 9 completa.
