@@ -81,3 +81,23 @@ Evidencia: `research-tools/results/fidelity/real/exp14-verificador-20261114-1014
 **Sin probar en real:**
 - la confirmación por lista del turno (necesita una reconexión);
 - planes mayores, como el de 1190, que requiere otra autorización.
+
+## 6. Validación real de 1190 operaciones (2026-11-14, autorizada: 1 partida)
+Evidencia: `research-tools/results/fidelity/real/exp14-1190-20261114-112914/RESULTADO.md`, más `verificacion-exp14.json`, `comparacion-independiente.json`, `album-turnos.json`, `seguimiento.jsonl` y `sesion.jsonl`. Instalable exp14 (`8bd8d70`), OBRA MAESTRA, ILIMITADO_CONFIRMADO, sala 1/14, envío automático desactivado, permiso para más de 400 y un solo «Enviar ahora».
+
+**HECHOS:**
+- **Plan:** instantánea `ec33174046e3e041`; 1283 → **1190** (385 pinceles + 805 rectángulos, 24 omitidos); ráster `0745481a`.
+- **Envío:** 1190 tramas, IDs 116976–118165 consecutivos y únicos, ≈172 s, sin incidencias de socket, turno ni reloj.
+- **Álbum real (evento 9):** 1190 operaciones.
+  - Verificador: álbum «coincide» (0 faltan, distintas, duplicadas y ajenas), píxeles «idéntico» (0 px, máximo 0).
+  - `real-album.mjs`: IDÉNTICA 1190/1190.
+  - Reconstrucción independiente:
+    - **C = B (0 px)**;
+    - C frente a A: 1082 px fuera de la zona (la diferencia conocida) y **0 dentro de la zona de los borradores**;
+    - capa oculta: 0/67 operaciones en el álbum.
+- **Privacidad:** sin el apodo ni `user` en el almacenamiento de la extensión.
+- **Incidencia:** el «Listo» lo pulsó una entrada física de ratón (no las herramientas del laboratorio): «Listo (GLT)» más la confirmación de GLT, tras el envío completo. Una trama 15; ninguna automática.
+
+**VEREDICTO:** PASS. Fidelidad exacta en real (RGBA, 0 px) para 1190 operaciones en esta máquina.
+
+**Pendiente de decisión (no aplicado):** registrar esta validación en `VALIDACIONES_REALES` subiría el límite de seguridad a 1190 (`limiteSeguridadDe`). Es un cambio del producto: necesita un commit revisado y un instalable nuevo.
