@@ -38,7 +38,9 @@
    const items=d.items.map(x=>{if(!x||(x.o!=='g'&&x.o!=='n'&&x.o!=='s'))throw Error('registro: elemento');return {o:x.o,v:op(x.v)};});
    // Base del turno según el servidor: fondo (hasta 20 000 operaciones), marcas [11] y cuántos elementos son dibujo heredado.
    let base=null;if(d.base!=null){const b=d.base;if(typeof b!=='object'||typeof b.overflow!=='boolean'||!isInt(b.marks)||!isInt(b.floor)||b.floor<0||b.floor>items.length||!isArr(b.background)||b.background.length>20000)throw Error('registro: base');
-    total=0;base={overflow:b.overflow,marks:b.marks,floor:b.floor,background:b.background.map(op)};}
+    // EXP10: instante en que se aprendió la lista, último cierre de socket (ms de época o null) y capacidad del registro; solo lectura.
+    const ms=x=>x==null?null:isInt(x)&&x>=0?x:(()=>{throw Error('registro: tiempo')})();if(b.max!=null&&(!isInt(b.max)||b.max<0))throw Error('registro: capacidad');
+    total=0;base={overflow:b.overflow,marks:b.marks,floor:b.floor,background:b.background.map(op),at:ms(b.at),cierre:ms(b.cierre),max:b.max??null};}
    return {requestId:d.requestId,turn:d.turn??null,rev:d.rev,overflow:d.overflow,same:d.same,items,base};},
   history(d){if(!d||typeof d!=='object'||d.stage!=='written'||(d.kind!=='undo'&&d.kind!=='redo')||typeof d.key!=='string'||d.key.length>64||!isInt(d.packetId)||!optInt(d.actionId)||!optInt(d.sourceStrokeId))throw Error('historial no válido');
    return {stage:'written',kind:d.kind,key:d.key,packetId:d.packetId,actionId:d.actionId??null,sourceStrokeId:d.sourceStrokeId??null};},

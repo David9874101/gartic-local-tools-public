@@ -112,7 +112,7 @@
  const READY_CODE=15;const readyState={value:false,requested:0,sent:0,lastSentAt:0,turn:null,lastAck:null,lastError:''};
  // Lo que el servidor debería tener de GLT en este turno (último v de cada id, en orden, y si está deshecho). Se anota
  // aunque el socket esté caído, para recuperar tras reconectar lo que no llegó. Solo datos del propio usuario.
- const TURNLOG_MAX=4000;let turnLog=[],turnLogRev=0,turnLogOverflow=false;
+ const TURNLOG_MAX=4000;let turnLog=[],turnLogRev=0,turnLogOverflow=false,lastSocketCloseAt=null;
  // Modelo de la lista del servidor del turno: la última lista draw recibida del servidor (origen s; lo propio que ya estaba conserva
  // g/n) y, después, las escrituras propias (d:1 añade, d:3 sustituye, d:2 retira por id). turnFloor: elementos anteriores a la
  // última marca [11,id] (dibujo heredado), que ni el deshacer nativo ni GLT pueden retirar.
@@ -133,7 +133,7 @@
  // Solo el primer estado con listas del turno en cada socket (inicio, reconexión o recarga): otro posterior por la misma conexión
  // no sustituye la lista (podría no incluir escrituras en vuelo).
  function learnBase(st,turn,ws){const lists=Array.isArray(st.draw)||Array.isArray(st.background);if(turnBase?.turn===turn&&(!lists||(turnBase.ws===ws&&turnBase.lists)))return;
-  const background=baseOps(st.background),bgOver=background.length>BASE_MAX;turnBase={turn,ws,lists,overflow:bgOver,marks:0,background:bgOver?[]:background};
+  const background=baseOps(st.background),bgOver=background.length>BASE_MAX;turnBase={turn,ws,lists,overflow:bgOver,marks:0,background:bgOver?[]:background,at:Date.now()};
   if(Array.isArray(st.draw)){const draw=st.draw;let cut=-1;for(let i=draw.length-1;i>=0;i--)if(Array.isArray(draw[i])&&draw[i][0]===11){cut=i;break;}
    const floor=baseOps(draw.slice(0,Math.max(0,cut))).length,list=baseOps(draw);turnBase.marks=draw.filter(v=>Array.isArray(v)&&v[0]===11).length;
    if(list.length>TURNLOG_MAX){turnLogOverflow=true;turnBase.overflow=true;}
@@ -232,7 +232,7 @@
   constructor(...args){super(...args);sockets.add(this);if(/\/socket\.io\//.test(String(args[0]))){turnClock.speed=null;turnClock.speedVisto=null;turnClock.speedFuente='socket nuevo: ajustes no observados';}
    // El estado (socketOpen) se publica al cerrarse o abrirse el socket, no solo con la cola: el mundo aislado pausa el dibujo
    // mientras Gartic se reconecta (T1).
-   this.addEventListener('close',()=>publish());this.addEventListener('open',()=>publish());this.addEventListener('message',e=>{if(typeof e.data!=='string')return;noteConfig(e.data,'in');learnServerState(this,e.data);const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
+   this.addEventListener('close',()=>publish());this.addEventListener('open',()=>publish());this.addEventListener('message',e=>{if(typeof e.data!=='string')return;noteConfig(e.data,'in');learnServerState(this,e.data);const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{lastSocketCloseAt=Date.now();sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
   send(data){noteConfig(data,'out');onOutbound(this,data);return super.send(data)}
  }
  Object.setPrototypeOf(TrackedWebSocket,Native);window.WebSocket=TrackedWebSocket;
@@ -400,7 +400,8 @@
   if(op.kind==='mode')return false;
   // Consulta de solo lectura del registro del turno. rev permite no repetir la copia si nada cambió.
   if(op.kind==='turnlog'){if(typeof op.requestId!=='string'||!/^[\w-]{1,64}$/.test(op.requestId))return false;const same=Number.isInteger(op.rev)&&op.rev===turnLogRev;
-   const base=!same&&turnBase&&turnBase.turn===observed?.turn?{overflow:turnBase.overflow,marks:turnBase.marks,floor:turnFloor,background:turnBase.background.map(v=>v.slice())}:null;
+   // at: cuándo se aprendió la lista del servidor; cierre: último cierre de socket observado; max: capacidad del registro (EXP10, solo lectura).
+   const base=!same&&turnBase&&turnBase.turn===observed?.turn?{overflow:turnBase.overflow,marks:turnBase.marks,floor:turnFloor,background:turnBase.background.map(v=>v.slice()),at:turnBase.at??null,cierre:lastSocketCloseAt,max:TURNLOG_MAX}:null;
    toIso('turnlog',{requestId:op.requestId,turn:observed?.turn??null,rev:turnLogRev,overflow:turnLogOverflow,same,items:same?[]:turnLog.map(x=>({o:x.o,v:x.v.slice()})),base});return true;}
  // Tamaño del lienzo local que emite los puntos (laboratorio 800×480 o lienzo integrado). Solo con la cola vacía.
  if(op.kind==='space'){const w=Number(op.w),h=Number(op.h);if(!Number.isInteger(w)||!Number.isInteger(h)||w<100||h<100||w>4096||h>4096||queued||live.size)return false;
