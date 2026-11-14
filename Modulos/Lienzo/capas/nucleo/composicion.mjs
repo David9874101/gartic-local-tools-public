@@ -13,7 +13,10 @@ import {planificar,RITMO_MS} from './planificador.mjs';
 // solo se midieron 321/353): por encima, solo si el usuario lo permite explícitamente, y siempre bajo los límites de capacidad (capacidadPublicacion).
 // También es el umbral a partir del cual se aplica el optimizador exacto. maxBorradoresConPredictores: con más borradores la búsqueda de
 // predictores (que nunca ganó en las mediciones) se omite; el plan sigue siendo exacto. Ya no hay tope de borradores.
-export const COMPOSICION=Object.freeze({maxOps:400,verificadoReal:353,maxBorradoresConPredictores:24,maxPredictoresPorBorrador:12,W:1516,H:848});
+// EXP15: maxOps (400) es el UMBRAL DEL OPTIMIZADOR y de la regla de prueba de validarComposicion (no cambia: cambiaría los planes) y el
+// prudencial INICIAL del límite de seguridad. El límite de seguridad vigente y el volumen validado los deriva envio.mjs del registro
+// VALIDACIONES_REALES; verificadoReal queda solo como dato informativo, igual al máximo registrado.
+export const COMPOSICION=Object.freeze({maxOps:400,verificadoReal:1190,maxBorradoresConPredictores:24,maxPredictoresPorBorrador:12,W:1516,H:848});
 // Ráster validado en el álbum real (plan de 321, 0 px): huella de la sonda de repintado.mjs en Chrome 157 con el lienzo 2D acelerado
 // por Ganesh (D3D11, NVIDIA) del laboratorio. Medido 2026-11-13: sin acelerar → d8324fc3 (plan de 353); Skia Graphite → ea432544 y no
 // siempre determinista. Solo se acepta un plan calculado con este ráster, estable antes y después del cálculo.
