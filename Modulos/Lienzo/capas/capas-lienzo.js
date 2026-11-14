@@ -21,7 +21,7 @@
 // cambio invalida el plan y se recalcula. Una parada deja la composición parcial y solo se continúa con la lista del servidor.
 (()=>{'use strict';
  const NC=window.GLTNativeCanvas,N=window.GLTCapasNucleo;if(!NC?.registerFeature||!N)return;
- const AJUSTES='gltCapas',BORRADOR='gltCapas:borrador',REFS='gltCapas:refs',FORMATO=1,MAX_CAPAS=8,REF0=7000000,MAX_IMPORT=5*1024*1024;
+ const AJUSTES='gltCapas',BORRADOR='gltCapas:borrador',ANTERIOR='gltCapas:borrador-anterior',REFS='gltCapas:refs',FORMATO=1,MAX_CAPAS=8,REF0=7000000,MAX_IMPORT=5*1024*1024;
  const store={get:k=>new Promise(r=>{try{chrome.storage.local.get(k,d=>r(d||{}));}catch{r({});}}),
   set:(o,cb)=>{try{chrome.storage.local.set(o,()=>{const e=chrome.runtime?.lastError;cb?.(e?String(e.message||e):null);});}catch(e){cb?.(String(e?.message||e));}}};
  // Guardado: hasta 8 MB (bajo la cuota de 10 MB de chrome.storage.local); la capacidad comprueba además lo libre de verdad (EXP10).
@@ -94,7 +94,7 @@
  NC.registerFeature({id:'capas',mount(api){
   if(!ajustes.activo)return null;
   estilo(true);const sig=api.signal,W=api.W,H=api.H,say=(t,ms=2500)=>api.say?.(t,ms);
-  let doc=null,libro=null,clave=null,montadas=new Map(),activa=null,preview=null,raf=0,guardarT=0,comprobar=0,confirmar=null,borradorGuardado=null,modo={ok:null,motivo:'Comprobando el modo del turno…'},bloqueoIncierto=false,pausa=null,normal=false,errorGuardado=null,borradorDanado=null;
+  let doc=null,libro=null,clave=null,montadas=new Map(),activa=null,preview=null,raf=0,guardarT=0,comprobar=0,confirmar=null,borradorGuardado=null,borradorAnterior=null,almacenado=null,propio=false,modo={ok:null,motivo:'Comprobando el modo del turno…'},bloqueoIncierto=false,pausa=null,normal=false,errorGuardado=null,borradorDanado=null;
   // ── Ventana del gestor central de Core: posición, compactación, minimización y colisiones las decide Core. ──
   const WM=window.GLTCore?.windows;
   // Regiones protegidas: el lienzo visible (ninguna ventana se coloca encima por sí sola) y los controles nativos (críticos).
@@ -109,10 +109,13 @@
    // turno sin tocar nada borraba el trabajo guardado (tests/lab/capas-borrador-turnos.mjs). Tampoco se anota como proyecto vivo: si no,
    // un nuevo montaje en el mismo turno (p. ej. justo tras recargar) dejaba de ofrecer el borrador guardado (K1 intermitente).
    if(borradorGuardado&&!libro.ops.size&&doc.capas.every(c=>!c.historial.length)){if(vivo?.doc===doc)vivo=null;store.set({[REFS]:sigRefGuardado});return;}
-   vivo={clave,doc,libro};
+   vivo={clave,doc,libro,propio};
    const t0g=performance.now(),p=empaquetarProyecto(doc,libro),n=JSON.stringify(p).length;tamProyecto=n;costeGuardado=performance.now()-t0g;
    if(n>MAX_GUARDADO){errorGuardado=`El proyecto (${Math.round(n/1e6)} MB) supera el límite de guardado: sigue en memoria; exporta el JSON`;store.set({[REFS]:sigRefGuardado});pintarPanel();return;}
-   store.set({[BORRADOR]:p,[REFS]:sigRefGuardado},e=>{const antes=errorGuardado;errorGuardado=e?'No se pudo guardar el borrador: '+e:null;if(!e)guardadosOk++;if(antes!==errorGuardado)pintarPanel();});};
+   // Recargar no puede borrar un dibujo (2026-11-14): si lo guardado es OTRO proyecto (no restaurado: p. ej. se dibuja en el proyecto nuevo
+   // tras recargar sin restaurar), la primera escritura lo conserva como «borrador anterior» (restaurable) en la misma operación.
+   const o={[BORRADOR]:p,[REFS]:sigRefGuardado};if(!propio&&almacenado)o[ANTERIOR]=almacenado;const D0=doc;
+   store.set(o,e=>{const antes=errorGuardado;errorGuardado=e?'No se pudo guardar el borrador: '+e:null;if(!e){guardadosOk++;almacenado=p;if(doc===D0){propio=true;if(vivo?.doc===D0)vivo.propio=true;}}if(antes!==errorGuardado)pintarPanel();});};
   let guardadosOk=0;
   // El guardado (serializar y escribir todo el proyecto) no se hace en mitad de un trazo: se pospone mientras dure, como mucho 3 s.
   let ultimaEdicion=0,guardarDesde=0,costeGuardado=0;const guardarCuando=()=>{if(trazoEnCurso()&&Date.now()-guardarDesde<3000){guardarT=setTimeout(guardarCuando,150);return;}guardarDesde=0;persistir();};
@@ -151,11 +154,11 @@
    api.setInputTarget(m.canvas);api.setActivePainter(m.painter);apilar();}
   function seguir(){raf=requestAnimationFrame(seguir);const s=api.surface.style;for(const el2 of [preview,...[...montadas.values()].map(m=>m.canvas)]){if(el2.style.transform!==s.transform)el2.style.transform=s.transform;if(el2.style.left!==s.left)el2.style.left=s.left;if(el2.style.top!==s.top)el2.style.top=s.top;}}
   function adjuntar(){clave=claveTurno();const turno=window.GLTStrokeProtocol?.status?.()?.turn??null;
-   if(vivo&&vivo.clave===clave){doc=vivo.doc;libro=vivo.libro;}else{doc=new N.Documento({turno});libro=new N.Libro({turno,sigRef:Math.max(sigRefGuardado,REF0)});}
+   if(vivo&&vivo.clave===clave){doc=vivo.doc;libro=vivo.libro;propio=vivo.propio===true;}else{doc=new N.Documento({turno});libro=new N.Libro({turno,sigRef:Math.max(sigRefGuardado,REF0)});propio=false;}
    bloqueoIncierto=[...libro.ops.values()].some(o=>o.estado==='incierta');
    if(!doc.capas.length)doc.crear('Capa 1');
    preview=lienzo();preview.classList.add('glt-capas-preview');api.stage.append(preview);
-   for(const c of doc.capas)montarCapa(c);activar(doc.activa||doc.capas.at(-1).id);seguir();vivo={clave,doc,libro};
+   for(const c of doc.capas)montarCapa(c);activar(doc.activa||doc.capas.at(-1).id);seguir();vivo={clave,doc,libro,propio};
    say(ajustes.envio?'Capas: se envían a Gartic de abajo arriba cuando el turno lo exige (lo enviado no se puede retirar)':'Capas: envío automático desactivado; lo que dibujas no se envía',4000);
    reanudarSiSeguro();pintarPanel();}
   // ── Pausa: ni capas ni envío. Una capa sobre el escenario recibe el puntero (también el reenviado desde los márgenes) y un pintor
@@ -410,7 +413,10 @@
    libro=mismoTurno&&id.ok?r.libro:new N.Libro({turno,sigRef:sigRefGuardado});
    // Lo enviado en OTRO turno no está en el álbum de este: se restaura como local (editable y por enviar).
    if(libro!==r.libro)for(const c of doc.capas)for(const e of c.historial){e.publicada=false;delete e.idGartic;}bloqueoIncierto=[...libro.ops.values()].some(o=>o.estado==='incierta');
-   if(!doc.capas.length)doc.crear('Capa 1');for(const c of doc.capas)montarCapa(c);activar(doc.activa||doc.capas.at(-1).id);vivo={clave,doc,libro};persistir();say(id?.otra?`Capas: ${origen} restaurado como dibujo local sin enviar: ${id.motivo}`:`Capas: ${origen} restaurado`,id?.otra?6000:3000);pintarPanel();}
+   // El proyecto restaurado es «propio» del almacenamiento solo si viene del borrador guardado; si no (anterior, importado, el del turno
+   // previo), la primera escritura conserva lo guardado como borrador anterior.
+   propio=r.almacenado===true;if(origen==='borrador anterior')borradorAnterior=null;
+   if(!doc.capas.length)doc.crear('Capa 1');for(const c of doc.capas)montarCapa(c);activar(doc.activa||doc.capas.at(-1).id);vivo={clave,doc,libro,propio};persistir();say(id?.otra?`Capas: ${origen} restaurado como dibujo local sin enviar: ${id.motivo}`:`Capas: ${origen} restaurado`,id?.otra?6000:3000);pintarPanel();}
   const dosPasos=(k,fn)=>{if(confirmar?.k===k&&Date.now()-confirmar.t<4000){confirmar=null;fn();}else{confirmar={k,t:Date.now()};pintarPanel();}};
   const archivo=el('input',{type:'file',accept:'.json,application/json'});archivo.hidden=true;let importado=null;
   archivo.addEventListener('change',async()=>{const f=archivo.files[0];archivo.value='';try{if(!f)return;if(f.size>MAX_IMPORT)throw Error('El archivo supera 5 MB');importado=leerProyecto(JSON.parse(await f.text()));say('Proyecto válido: pulsa «Usar importado» para sustituir el actual',3500);}catch(e){importado=null;say('No se puede importar: '+e.message,4000);}pintarPanel();},{signal:sig});
@@ -504,11 +510,13 @@
    const masB=mas.lastChild;if(abiertoMas)mas.open=true;mas.addEventListener('toggle',()=>{abiertoMas=mas.open;});
    if(importado){masB.append(el('button',{type:'button',onclick:()=>dosPasos('imp',()=>{const r=importado;importado=null;sustituir(r,'proyecto importado');})},[confirmar?.k==='imp'?'¿Sustituir el actual?':'Usar importado']));mas.open=true;}
    if(borradorGuardado&&borradorGuardado.clave!==clave){masB.append(el('button',{type:'button',title:`Turno ${borradorGuardado.turno}, ${new Date(borradorGuardado.guardado).toLocaleTimeString()}`,onclick:()=>dosPasos('bor',()=>{const r=borradorGuardado.r;borradorGuardado=null;sustituir(r,'borrador');})},[confirmar?.k==='bor'?'¿Sustituir el actual?':'Restaurar borrador guardado']));mas.open=true;}
+   if(borradorAnterior){masB.append(el('button',{type:'button',title:`Turno ${borradorAnterior.turno}, ${new Date(borradorAnterior.guardado).toLocaleTimeString()} · el proyecto actual pasará a ser el borrador anterior`,onclick:()=>dosPasos('ant',()=>{const r=borradorAnterior.r;sustituir(r,'borrador anterior');})},[confirmar?.k==='ant'?'¿Sustituir el actual?':'Restaurar borrador anterior']));mas.open=true;}
    mas.setAttribute('data-extra','');cuerpo.append(barra,lista,mas);}
   // ── Arranque: borrador guardado (para restaurar SOLO a petición) y comprobación del modo del turno ──
   if(normalTurnos.has(claveTurno()??'sin-turno')){normal=true;clave=claveTurno();}else pausar();
-  store.get([BORRADOR,REFS]).then(d=>{if(sig.aborted)return;sigRefGuardado=Math.max(sigRefGuardado,Number(d?.[REFS])||REF0);
-   try{if(d?.[BORRADOR]){const r=leerProyecto(d[BORRADOR]);sigRefGuardado=Math.max(sigRefGuardado,r.sigRef);if(!vivo||vivo.clave!==claveTurno())borradorGuardado={turno:r.turno,guardado:r.guardado,clave:null,r};}}catch(e){borradorDanado=String(e?.message||e).slice(0,160);}
+  store.get([BORRADOR,ANTERIOR,REFS]).then(d=>{if(sig.aborted)return;sigRefGuardado=Math.max(sigRefGuardado,Number(d?.[REFS])||REF0);almacenado=d?.[BORRADOR]||null;
+   try{if(d?.[BORRADOR]){const r=leerProyecto(d[BORRADOR]);r.almacenado=true;sigRefGuardado=Math.max(sigRefGuardado,r.sigRef);if(!vivo||vivo.clave!==claveTurno())borradorGuardado={turno:r.turno,guardado:r.guardado,clave:null,r};}}catch(e){borradorDanado=String(e?.message||e).slice(0,160);}
+   try{if(d?.[ANTERIOR]){const r=leerProyecto(d[ANTERIOR]);sigRefGuardado=Math.max(sigRefGuardado,r.sigRef);borradorAnterior={turno:r.turno,guardado:r.guardado,r};}}catch{}
    if(!normal){comprobar=setInterval(intentar,400);intentar();}else pintarPanel();});
   pintarPanel();
   return()=>{soltar();win?.close();};}});
