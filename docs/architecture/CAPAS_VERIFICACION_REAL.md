@@ -59,3 +59,25 @@ GLT comprueba una publicación con lo que Gartic **ya** entrega. No hace solicit
 ## 4. Lo que esto NO demuestra
 - Que el álbum **real** de Gartic entregue la página igual que el servidor falso. El formato está medido en real (2026-11-01, 2026-11-05), pero esta captura no se ha ejecutado contra Gartic real. Hace falta autorizar una partida: el paso 3 (1190) de `CAPAS_RUTA_VALIDACION_REAL.md` sirve, y con esta función la comparación queda automática.
 - La «lista del turno» sigue sin llegar en una publicación sin cortes (comportamiento del servidor). La confirmación por lista solo existe tras reconectar o recargar.
+
+## 5. Validación real controlada (2026-11-14, autorizada: 1 partida, 1 publicación)
+Evidencia: `research-tools/results/fidelity/real/exp14-verificador-20261114-101447/` (`RESULTADO.md`, `verificacion-exp14.json`, `album-turnos.json`, `sesion.jsonl`). Instalable exp14 (`8bd8d70`), Chrome 157 del laboratorio, sala privada 1/14 jugadores, SLOW, SOLO DRAWING, envío automático desactivado, una pulsación de «Enviar ahora», sin recarga y sin «Listo» (el turno acabó por tiempo).
+
+**HECHOS:**
+- Publicación de 321 operaciones (instantánea `294b3172a5476848`, IDs 109726–110046).
+- Evento 9 real: un marcador `load` y la página con 321 operaciones.
+- Verificador:
+  - socket «escrito» 321/321;
+  - lista del turno «no-verificable» (no hubo reconexión);
+  - álbum «coincide» (0 faltan, distintas, duplicadas, ajenas y desorden; huellas `adb45b92:321` iguales);
+  - píxeles «idéntico» (0 canales, 0 px, máximo 0, en 1516×848).
+- Comprobación independiente con `real-album.mjs`: turno 0 IDÉNTICO, 321/321.
+- Privacidad y envíos:
+  - ni el apodo ni ningún `user` aparecen en todo el almacenamiento de la extensión;
+  - tras mostrar el álbum, la única trama saliente fue la del juego (código 23); 0 «Listo».
+
+**VEREDICTO:** PASS de la verificación real de EXP14 con un plan de 321 operaciones en esta máquina.
+
+**Sin probar en real:**
+- la confirmación por lista del turno (necesita una reconexión);
+- planes mayores, como el de 1190, que requiere otra autorización.
