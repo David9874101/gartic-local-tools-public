@@ -101,3 +101,33 @@ Evidencia: `research-tools/results/fidelity/real/exp14-1190-20261114-112914/RESU
 **VEREDICTO:** PASS. Fidelidad exacta en real (RGBA, 0 px) para 1190 operaciones en esta máquina.
 
 **Pendiente de decisión (no aplicado):** registrar esta validación en `VALIDACIONES_REALES` subiría el límite de seguridad a 1190 (`limiteSeguridadDe`). Es un cambio del producto: necesita un commit revisado y un instalable nuevo.
+
+## 7. EXP15: registro de la validación de 1190 y límite de seguridad 400 → 1190 (2026-11-14)
+- **Registro (`nucleo/envio.mjs`, `VALIDACIONES_REALES`):** tres entradas trazables (321, 353 y 1190), cada una con:
+  - origen `gartic-real` y alcance `publicacion`;
+  - commit probado y carpeta de evidencia del laboratorio real;
+  - método y resultado exactos (álbum coincidente, 0 px, 0 faltan, 0 duplicadas, sin «Listo» automático).
+
+  La de 1190 apunta a `research-tools/results/fidelity/real/exp14-1190-20261114-112914` (commit `8bd8d70`).
+- **Límite de seguridad derivado:** es el mayor entre el prudencial inicial (400) y las validaciones **admisibles**, es decir, **1190**. Por encima de 1190 sigue haciendo falta el permiso experimental; 2000 y 3000 siguen siendo experimentales.
+- **Sin cambios:**
+  - `COMPOSICION.maxOps` (400), que es el umbral del optimizador y de su regla de prueba: no cambian los planes;
+  - el límite técnico (4000), la persistencia, el tiempo, «Enviar ahora», «Detener envío» y «Listo».
+- **Admisión estricta** (tras la revisión de Codex, `974794d`):
+  - cada valor se lee una vez como propiedad de datos propia de un objeto congelado (sin getters ni herencia);
+  - enteros seguros y fecha válida;
+  - evidencia con sello `nombre-AAAAMMDD-HHMMSS` (sin `.` ni `..`);
+  - método y resultado explícitos.
+
+  Las entradas simuladas, de recuperación, con diferencias o malformadas no cuentan. El registro es una constante congelada: un volumen mayor solo puede subir el límite con un commit revisado, nunca de forma automática. La prueba Node K19 exige que cada carpeta de evidencia exista; el filtro puro no ve el disco.
+- **Recuperación:** separada y **no validada** en real (`RECUPERACION_REAL`).
+- **Veredicto:** «verificada» solo con el plan completo, álbum coincidente y RGBA idéntico. Una composición incompleta, aunque se libere su sufijo, es «parcial» (`bdccd37`).
+- **Interfaz:**
+  - el panel muestra «Límite de seguridad: 1190» y «Validado en Gartic real: 1190 operaciones (2026-11-14)»;
+  - la línea de verificación termina con su resultado;
+  - el aviso del permiso experimental aparece en cuanto se activa (`2c3c6d9`).
+- **Pruebas:**
+  - núcleo 259/259 (K1–K19 y V18–V19) y regresiones de la revisión 9/9;
+  - Node 46/46;
+  - laboratorio: escala 5/5 (1190 sin permiso, publicación completa), ruta 400 y 600, S3, S5, S6 y S7, composición 17/17, detener 10/10, envío 21/21, interrupciones 8/8, ilimitado 11/11, verificación A, C y E, y recarga A y B.
+- **Revisión independiente:** `exp/glt-capas-exp15-revision`, `ed9d4eb` (informe de Codex con tres defectos reproducidos) y `801af1c` (seguimiento).
