@@ -1,0 +1,73 @@
+// Capas · EXP17, cancelación del cálculo de la composición al empezar a dibujar (2026-11-14). Extensión real + Gartic simulado (solo
+// loopback, sin red ni partidas). Entrada de ratón real por CDP. Un caso por invocación.
+//  C1 trazo en el CENTRO del dibujo con el cálculo en curso: el cálculo se invalida en el mismo toque, el trazo llega entero (una entrada
+//     nueva con todos sus puntos), ningún resultado de la huella anterior se aplica y se calcula el plan nuevo.
+//  Resultado EXP17: la escucha de EXP10 en el lienzo de la capa activa ya cumple C1–C5 (EXP16 da lo mismo). El «hallazgo colateral» de EXP16
+//  (§6) venía de que la capa activa del proyecto de referencia (c1) está oculta y bloqueada: ahí el toque cae en la superficie, pero tampoco
+//  dibuja. Por eso aquí se activa antes una capa visible y desbloqueada.
+//  C2 trazo que empieza en un MARGEN (vista girada 45°; native-canvas lo reenvía al lienzo de la capa) y entra en el dibujo: igual que C1.
+//  C3 toque sobre el panel de Capas (no es un trazo): el cálculo NO se cancela y no se dibuja nada.
+//  C4 borrador en el centro durante el cálculo: se cancela y la entrada es un borrador (tipo 2) completo.
+//  C5 3000 acciones: trazo durante la OPTIMIZACIÓN (el documento oculto ya optimiza): se cancela y no se aplica el resultado viejo.
+// node tests/lab/capas-cancelacion.mjs --caso C1|C2|C3|C4|C5 [--glt CARPETA] [--out ARCHIVO]
+import fs from 'node:fs';import crypto from 'node:crypto';import {arnes} from './capas-envio-comun.mjs';
+const args=process.argv.slice(2),caso=args.includes('--caso')?args[args.indexOf('--caso')+1]:'C1';
+const RUTA='C:/GarticPhoneMod/1283trasosconborrador.json',sha=()=>crypto.createHash('sha256').update(fs.readFileSync(RUTA)).digest('hex'),SHA0=sha(),REAL=JSON.parse(fs.readFileSync(RUTA,'utf8'));
+const canon=v=>Array.isArray(v)?'['+v.map(canon).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}':JSON.stringify(v)??'null';
+const fnv=s=>{let hi=0xcbf29ce4,lo=0x84222325;for(let i=0;i<s.length;i++){lo=(lo^s.charCodeAt(i))>>>0;const pl=lo*0x1b3,ph=hi*0x1b3+Math.floor(pl/4294967296)+((lo<<8)>>>0);lo=pl>>>0;hi=ph>>>0;}return hi.toString(16).padStart(8,'0')+lo.toString(16).padStart(8,'0');};
+function sintetico(n){const p=JSON.parse(JSON.stringify(REAL)),todas=p.documento.capas.flatMap(c=>c.historial.filter(e=>e.v).map(e=>({c:c.id,e})));let sec=0;
+ for(const c of p.documento.capas){c.historial=[];c.rehacer=[];}const porId=Object.fromEntries(p.documento.capas.map(c=>[c.id,c]));
+ for(let i=0;i<n;i++){const x=todas[i%todas.length],e=JSON.parse(JSON.stringify(x.e));e.local='o'+(++sec);delete e.publicada;porId[x.c].historial.push(e);}
+ if(p.documento.sec!==undefined)p.documento.sec=sec;const {schema,integridad,...c}=p;return {schema,...c,integridad:fnv(canon(c))};}
+const h=await arnes('capas-cancelacion-'+caso,{presupuestoMs:240000});const {page,I,M,check,evid,until,tramas,listos,turno,boton,sleep,filaClic}=h;
+const hay=re=>I(`[...document.querySelectorAll('#glt-capas button')].some(b=>new RegExp(${JSON.stringify(re)}).test(b.textContent))`);
+const comp=()=>I('window.GLTCapas.composicion'),entradas=()=>I("(()=>{const p=window.GLTCapas.proyecto;return p?p.documento.capas.reduce((k,c)=>k+c.historial.length,0):null})()");
+// La entrada NUEVA se identifica por diferencia de identificadores locales (no por el mayor número).
+const ids=()=>I("window.GLTCapas.proyecto.documento.capas.flatMap(c=>c.historial.map(e=>c.id+'/'+e.local))");
+const nueva=async antes=>{const a=new Set(antes);return I(`(()=>{const a=new Set(${JSON.stringify([...a])});const out=[];for(const c of window.GLTCapas.proyecto.documento.capas)for(const e of c.historial)if(!a.has(c.id+'/'+e.local))out.push({capa:c.id,local:e.local,v:e.v});return out})()`);};
+// Punto libre: dentro del escenario y fuera de cualquier ventana (centro), o en el margen (el elemento bajo el puntero es el host, no el escenario).
+const punto=tipo=>I(`(()=>{const st=document.querySelector('.glt-native-stage'),host=st.parentElement,r=st.getBoundingClientRect(),hr=host.getBoundingClientRect();
+ if(${JSON.stringify(tipo)}==='centro'){for(const fy of [0.5,0.4,0.6,0.3,0.7])for(const fx of [0.35,0.45,0.25,0.55,0.15]){const x=r.left+r.width*fx,y=r.top+r.height*fy,e=document.elementFromPoint(x,y);if(e&&st.contains(e))return [x,y];}return null;}
+ if(${JSON.stringify(tipo)}==='margen'){const H=document.getElementById('glt-native-canvas'),R=H.getBoundingClientRect();for(let fy=0.02;fy<1;fy+=0.04)for(let fx=0.02;fx<1;fx+=0.04){const x=R.left+R.width*fx,y=R.top+R.height*fy;const e=document.elementFromPoint(x,y);if(e===H||e===st)return [x,y];}return null;}
+ const b=[...document.querySelectorAll('#glt-capas .glt-capas-barra button')][0]||document.querySelector('#glt-capas');const q=b.getBoundingClientRect();return [q.left+q.width/2,q.top+q.height/2];})()`);
+// Trazo de ratón por CDP: pulsar, 12 movimientos, soltar. Se mide cuánto tarda el cálculo en desaparecer tras pulsar.
+const trazo=async([x,y],{dx=60,dy=8}={})=>{await M({type:'mouseMoved',x,y});const t0=Date.now();await M({type:'mousePressed',x,y,button:'left',buttons:1,clickCount:1});
+ const tras=await comp();const cancelado=!tras?.calculando;for(let k=1;k<=12;k++)await M({type:'mouseMoved',x:x+dx*k/12,y:y+dy*k/12,button:'left',buttons:1});
+ await M({type:'mouseReleased',x:x+dx,y:y+dy,button:'left',buttons:0,clickCount:1});return {canceladoAlPulsar:cancelado,ms:Date.now()-t0};};
+try{
+ const P=caso==='C5'?sintetico(3000):REAL;
+ const w=()=>I(`new Promise(r=>chrome.storage.local.set({'gltCapas:borrador':${JSON.stringify(P)},gltCapas:{activo:true,envio:false,repintado:true,sinVerificar:true}},()=>r(true)))`);
+ await w();await turno({extra:{configs:{speed:7}}});await w();await turno({extra:{configs:{speed:7}}});
+ await page.main("(()=>{const d=document.createElement('div');d.id='gartic-time-sim';d.className='time lock';d.style.cssText='position:fixed;left:4px;top:4px;width:60px;height:60px';document.body.append(d);return true})()");
+ await until(()=>hay('Restaurar borrador'),10000);if(!(await boton('Restaurar borrador')))throw Error('sin Restaurar');await until(()=>hay('Sustituir el actual'),3000);if(!(await boton('Sustituir')))throw Error('sin confirmar');
+ await until(async()=>(await entradas())===P.documento.capas.reduce((k,c)=>k+c.historial.length,0),15000);
+ // La capa activa del proyecto de referencia (c1) está oculta y bloqueada: se activa una visible y desbloqueada (no cambia la huella).
+ const util=()=>I("(()=>{const d=window.GLTCapas.proyecto.documento,c=d.capas.find(x=>x.id===d.activa);return !!c&&c.visible&&!c.bloqueada})()");
+ for(let i=0;i<8&&!(await util());i++){await filaClic(i,'Activar');await sleep(120);}if(!(await util()))throw Error('no hay capa visible y desbloqueada activable');
+ // Esperar a que el cálculo esté EN CURSO (y en C5, en la optimización: el plan base ya está y se optimiza ≈20–30 s).
+ await until(async()=>!!(await comp())?.calculando,30000);const viejo=(await comp()).calculando.snapshot;if(caso==='C5')await sleep(6000);
+ const n0=await entradas(),f0=tramas().length,ids0=await ids();evid.huellaVieja=viejo;
+ if(caso==='C4')await page.cdp.send('Input.dispatchKeyEvent',{type:'rawKeyDown',code:'KeyE',key:'e',windowsVirtualKeyCode:69}).then(()=>page.cdp.send('Input.dispatchKeyEvent',{type:'keyUp',code:'KeyE',key:'e',windowsVirtualKeyCode:69}));
+ // El atajo E sincroniza la herramienta nativa en diferido (≈30 ms): se espera a que el pintor la tenga antes de trazar; cambiar de
+ // herramienta A MITAD de un trazo lo termina (comportamiento previo, igual en EXP16), y eso no es lo que se mide aquí.
+ if(caso==='C4'){await until(()=>I("window.__a.activePainter.tool==='eraser'"),3000);await sleep(250);}
+ // C2: girar la vista 45° (atajo Q ×3; la vista no se puede alejar por debajo del ajuste) para que las esquinas del escenario queden
+ // fuera del dibujo: un toque ahí lo recibe el escenario y native-canvas lo reenvía al lienzo (el pintor recorta al borde).
+ if(caso==='C2')for(let k=0;k<3;k++){await page.cdp.send('Input.dispatchKeyEvent',{type:'rawKeyDown',code:'KeyQ',key:'q',windowsVirtualKeyCode:81});await page.cdp.send('Input.dispatchKeyEvent',{type:'keyUp',code:'KeyQ',key:'q',windowsVirtualKeyCode:81});await sleep(80);}
+ const pt=await punto(caso==='C2'?'margen':caso==='C3'?'panel':'centro');if(!pt)throw Error('no se encontró un punto '+caso);
+ if(!(await I('!!window.GLTCapas.composicion.calculando')))throw Error('el cálculo terminó antes del toque (no se puede medir la cancelación)');
+ // C2: el trazo empieza en el margen y entra en el dibujo hacia el centro del escenario (si no entra, el pintor no dibuja nada).
+ const destino=caso==='C2'?await I("(()=>{const r=document.querySelector('.glt-native-stage').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()"):null;
+ evid.punto={pt,el:await I(`String(document.elementFromPoint(${pt[0]},${pt[1]})?.className)`)};
+ const t=await trazo(pt,destino?{dx:destino[0]-pt[0],dy:destino[1]-pt[1]}:{});evid.toque=t;
+ if(caso==='C3'){await sleep(300);const c=await comp();check('C3 toque sobre el panel (no es un trazo): el cálculo NO se cancela y no se dibuja nada',!t.canceladoAlPulsar&&!!c.calculando&&(await entradas())===n0,{t,calculando:!!c.calculando});}
+ else{await until(async()=>(await entradas())===n0+1,5000).catch(()=>{});const nv=await nueva(ids0),u=nv[0],nPts=u?.v?Math.max(0,(u.v.length-5)/2):0;evid.ultima={v:JSON.stringify(u?.v).slice(0,200),nuevas:nv.length,tipo:u?.v?.[0],puntos:nPts,herramienta:await I('window.__a.activePainter.tool')};
+  check(`${caso}a el cálculo se invalida en el MISMO toque (${caso==='C2'?'desde el margen':'en el centro del dibujo'}${caso==='C5'?', durante la optimización':''})`,t.canceladoAlPulsar===true,t);
+  check(`${caso}b el trazo llega entero: una entrada nueva${caso==='C4'?' de BORRADOR (tipo 2)':''} con sus puntos (no se pierden pointerdown/move/up)`,nv.length===1&&(await entradas())===n0+1&&nPts>=6&&(caso!=='C4'||u.v[0]===2)&&(caso==='C4'||u.v[0]===1),evid.ultima);
+  // Ningún resultado de la huella vieja se aplica; se calcula el plan de la nueva.
+  await until(async()=>{const c=await comp();return c?.calculo?.estado&&c.calculo.snapshot===c.instantanea;},caso==='C5'?120000:60000);const c=await comp();
+  check(`${caso}c el resultado viejo nunca se aplica: el plan vigente es el de la huella NUEVA`,c.calculo.snapshot!==viejo&&c.calculo.snapshot===c.instantanea&&tramas().length===f0,{viejo,nuevo:c.calculo.snapshot,estado:c.calculo.estado});}
+ check('Z ningún «listo» (15)',listos().length===0,{listos:listos().length});
+}catch(e){check('ejecución',false,{error:String(e?.stack||e).slice(0,500)});}
+check('Z2 el proyecto de referencia sigue intacto (SHA-256)',sha()===SHA0);
+await h.fin();
