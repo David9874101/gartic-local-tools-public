@@ -1,0 +1,61 @@
+# Verificación automática de publicaciones con la lista del turno y el álbum (2026-11-14)
+
+Rama `exp/glt-capas-escalable`, sobre EXP12/EXP13. Solo Gartic simulado: **0 partidas reales**.
+
+GLT comprueba una publicación con lo que Gartic **ya** entrega. No hace solicitudes artificiales, no modifica el protocolo, no envía nada durante la verificación y no altera el motor de dibujo ni las operaciones nativas.
+
+## 1. Auditoría: cómo llegaban los datos (antes de este cambio)
+- **Lista del turno:** el emisor (`ws-protocol-main.js`, mundo de la página) aprende el estado del servidor (evento 2/11, `turnNum` + `draw`) en `learnServerState` → `learnBase`. Capas la lee con la orden de solo lectura `turnlog` y la concilia en el libro (EXP9). Una operación pasa a «verificada» cuando consta en esa lista. **Límite:** el servidor solo envía la lista del turno al entrar en él o al reconectar (recarga), no tras cada trazo. En una publicación sin cortes, nada llega a «verificada».
+- **Álbum (evento 9):** **nadie lo leía.** Cada página llega como `42[2,9,{load?,type,user,data}]`: primero un marcador `load` y después la página con la lista `data` (medido en real: `gartic-servidor-real`, `research-tools/fidelity/real-album.mjs`). El diagnóstico decía «GLT no lee el álbum».
+
+## 2. Diseño
+| Pieza | Qué hace | Commit |
+|---|---|---|
+| Emisor | `learnAlbum`: captura **pasiva** del evento 9 entrante. Solo copia `data` (operaciones de dibujo válidas). Nunca copia `user` ni otros campos. Ignora las páginas `load`. Máximo 16 páginas y 4 M de números. Orden de solo lectura `album` con `rev` | `54bf4ab` |
+| Contrato y adaptador | Validador de operaciones compartido con `turnlog`; `GLTStrokeProtocol.album()` | `54bf4ab` |
+| Núcleo `verificacion.mjs` (puro) | `esperadoDeLibro`: lo publicado (operaciones con su id de Gartic, en orden), asociado a la instantánea y a la huella del plan. `compararLista`: cantidad, orden, contenido sin id, ausentes, duplicadas y ajenas. `paginaDe`: asociación por ids. `verificarPublicacion`: estados separados | `526dc24`, `009909f` |
+| Documento oculto | `comparar`: pinta en plano sobre blanco, con el ráster validado del álbum y a 1516×848, la predicción del plan y la página. Devuelve solo recuentos (canales, píxeles, máximo). No hay trabajo pesado en la página | `0b53cec` |
+| Capas | Verificador **fuera del lienzo**, cada 1,5 s y solo si hay una página nueva (`rev`). Usa el libro **guardado** (borrador y borrador anterior), así que funciona en el álbum, tras cambiar de turno y tras recargar. Guarda `gltCapas:verificacion` (compacto) y muestra la línea en el panel y en el diagnóstico exportado. Sin álbum, «No verificable» explícito | `263380e`, `7864719` |
+
+### Estados (nunca se mezclan)
+| Estado | Valores | Evidencia |
+|---|---|---|
+| Socket | `escrito` / `parcial` | Salió por el socket (transporte); no prueba que el servidor lo guardara |
+| Lista | `confirmado` / `parcial` / `no-verificable` | Consta en la lista del turno del servidor (conciliación) |
+| Álbum | `coincide` / `difiere` / `no-verificable` | Página del evento 9 asociada por ids |
+| Píxeles | `identico` / `difiere` / `no-verificable` | RGBA a resolución nativa, sin tolerancia, frente a la predicción del plan |
+
+**«No verificable» en lugar de un aprobado** cuando:
+- no hay lista o no hay álbum;
+- la página no contiene operaciones de esta publicación (otro jugador);
+- la página trae elementos ilegibles;
+- la página es demasiado grande;
+- la comparación de píxeles no se pudo hacer.
+
+### Diagnóstico y privacidad
+- **Compacto (siempre):** huellas de lo esperado y de lo recibido, recuentos y hasta 10 ids de ejemplo por categoría.
+- **Completo (opcional, depuración):** `gltCapas.verificacionCompleta: true` guarda las dos listas en `gltCapas:verificacion-datos`.
+- **Nunca se guardan:** `user` (nombre, avatar, id) ni campos extra de la página, cookies, tokens o identificadores de sala. Comprobado en `capas-verificacion` (todos los casos) y en V11 (campos `user` y `tk`, también con la depuración activada).
+
+## 3. Pruebas (Gartic simulado)
+- **Núcleo `verificacion.test.mjs`, V1–V17:** completa, incompleta, duplicada, contenido distinto con id correcto, ajena, desorden, sin coincidencias, sin álbum, página ajena más la propia, RGBA de un canal, RGBA pendiente, lista confirmada, nada publicado, página demasiado grande, publicación parcial, asociación por ids y elementos ilegibles. Núcleo 251/251.
+- **Integración `tests/lab/capas-verificacion.mjs` A–E** (publicación real de 321 en la extensión y álbum entregado por el servidor falso como Gartic, con `load` y `user` señuelo):
+
+  | Caso | Escenario | Resultado |
+  |---|---|---|
+  | A | Álbum completo | Socket 321/321, álbum «coincide», RGBA «idéntico» (0 canales) |
+  | B | 5 ausentes | «Difiere» (faltan 5); píxeles «difiere» |
+  | C | Un canal en la última operación | «Difiere» (1 distinta); píxeles «difiere» (1 canal, 1 px, máximo 1) |
+  | D | Recarga antes del álbum | Verifica desde el libro guardado: «coincide» |
+  | E | Álbum de otro jugador | «No verificable» |
+
+  En todos: sin «user» en lo guardado, ninguna trama enviada durante la verificación y 0 «listo».
+- **Batería adversaria independiente (Codex)** `tests/lab/capas-verificacion-adversaria.mjs`, rama `exp/glt-capas-verificacion-revision` (`61aa23a` original, `f0b98be` correcciones del test): **V1–V12 en verde**. Cubre: lista completa e incompleta, duplicadas, contenido incorrecto, un canal visible y tapado (la lista difiere y los píxeles son idénticos), ausentes y ajenas, cambio de turno, evento 9 tardío, recarga antes del álbum y en la pantalla del álbum, sin álbum o ajeno, privacidad y páginas malformadas o enormes (más de 16 páginas, listas gigantes, `null`).
+
+**Defectos hallados y corregidos (demostrados):**
+1. Una página con entradas ilegibles daba «coincide» y «RGBA idéntico», un aprobado falso. Lo señaló Codex leyendo el código; se reprodujo en el núcleo (V17) y se corrigió en `009909f`.
+2. Sin álbum no se mostraba ningún estado (V10). Corregido en `7864719`: «No verificable» explícito, y solo para la verificación de esta publicación.
+
+## 4. Lo que esto NO demuestra
+- Que el álbum **real** de Gartic entregue la página igual que el servidor falso. El formato está medido en real (2026-11-01, 2026-11-05), pero esta captura no se ha ejecutado contra Gartic real. Hace falta autorizar una partida: el paso 3 (1190) de `CAPAS_RUTA_VALIDACION_REAL.md` sirve, y con esta función la comparación queda automática.
+- La «lista del turno» sigue sin llegar en una publicación sin cortes (comportamiento del servidor). La confirmación por lista solo existe tras reconectar o recargar.
