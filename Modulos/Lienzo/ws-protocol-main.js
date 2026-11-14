@@ -13,7 +13,7 @@
  const GAME_SCREENS=new Set(['','book','draw','lobby','memory','mod','rank','redirecting','reply','start','waiting','write']);
  const gameRoute=p=>{const m=/^(?:\/([a-z]{2}(?:-[a-z]{2})?))?(?:\/([a-z]*))?\/?$/i.exec(String(p||'')),screen=(m?.[2]||'').toLowerCase(),known=!!m&&GAME_SCREENS.has(screen);return {locale:m?.[1]||null,screen:known?screen:null,kind:!known?'unknown':screen==='draw'||screen==='memory'?'round':'other'};};
  const CONTRACT={V:1,EVENTS:{offer:'glt-protocol:offer',hello:'glt-protocol:hello',toMain:'glt-protocol:to-main',toIso:'glt-protocol:to-iso'},
-  COMMANDS:new Set(['start','move','end','lasso','fill','shape','bootstrap','enable','ready','space','scheduler','snapshot','remote-undo','remote-redo','cancel-pending','mode','turnlog'])};
+  COMMANDS:new Set(['start','move','end','lasso','fill','shape','bootstrap','enable','ready','space','scheduler','snapshot','remote-undo','remote-redo','cancel-pending','mode','turnlog','album'])};
  const isIntC=Number.isInteger,isArrC=Array.isArray,optIntC=x=>x===null||x===undefined||isIntC(x),reqIdC=/^[\w-]{1,64}$/;
  // Sobre (versión, secuencia creciente y tipo) y cabecera de la orden; los campos de cada orden los valida command().
  const envelopeIn=m=>!!m&&typeof m==='object'&&m.v===CONTRACT.V&&isIntC(m.seq)&&m.seq>inSeq&&(m.kind==='command'||m.kind==='query');
@@ -113,6 +113,18 @@
  // Lo que el servidor debería tener de GLT en este turno (último v de cada id, en orden, y si está deshecho). Se anota
  // aunque el socket esté caído, para recuperar tras reconectar lo que no llegó. Solo datos del propio usuario.
  const TURNLOG_MAX=4000;let turnLog=[],turnLogRev=0,turnLogOverflow=false,lastSocketCloseAt=null;
+ // Páginas del álbum (evento 9 ENTRANTE, 2026-11-14): captura pasiva y de solo lectura para verificar publicaciones. De cada página solo
+ // se copia la lista de operaciones de dibujo («data»); nunca «user» ni ningún otro campo (nombres, avatares). Las páginas «load»
+ // (marcador del cliente) y las que no traen lista se ignoran. Acotado: 16 páginas y 4 M de números; no se envía nada.
+ const ALBUM_PAGINAS=16,ALBUM_NUMEROS=4000000;let albumPages=[],albumRev=0;
+ function learnAlbum(raw){if(typeof raw!=='string'||!raw.startsWith('42[2,9,'))return;let d;try{d=JSON.parse(raw.slice(2));}catch{return;}
+  const p=Array.isArray(d)?d[2]:null;if(!p||typeof p!=='object'||p.load||!Array.isArray(p.data))return;
+  const fin=x=>typeof x==='number'&&Number.isFinite(x),ops=[];let nums=0,omitidas=0,overflow=false;
+  for(const v of p.data){if(!Array.isArray(v)||v.length<3||v.length>40000||!Number.isInteger(v[0])||(v[0]<1||v[0]>8)&&v[0]!==10||!Number.isInteger(v[1])){omitidas++;continue;}
+   const c=v[2];let cfg;if(Array.isArray(c)&&c.length<=4&&c.every(y=>typeof y==='string'?/^#[0-9a-f]{6}$/i.test(y):fin(y)))cfg=c.slice();else if(fin(c))cfg=c;else if(c===null&&v[0]===10)cfg=null;else{omitidas++;continue;}
+   let ok=true;const o=[v[0],v[1],cfg];for(let i=3;i<v.length;i++){if(!fin(v[i])){ok=false;break;}o.push(v[i]);}if(!ok){omitidas++;continue;}
+   if((nums+=o.length)>ALBUM_NUMEROS){overflow=true;break;}ops.push(o);}
+  albumPages.push({at:Date.now(),n:p.data.length,omitidas,overflow,ops:overflow?null:ops});if(albumPages.length>ALBUM_PAGINAS)albumPages.shift();albumRev++;}
  // Modelo de la lista del servidor del turno: la última lista draw recibida del servidor (origen s; lo propio que ya estaba conserva
  // g/n) y, después, las escrituras propias (d:1 añade, d:3 sustituye, d:2 retira por id). turnFloor: elementos anteriores a la
  // última marca [11,id] (dibujo heredado), que ni el deshacer nativo ni GLT pueden retirar.
@@ -232,7 +244,7 @@
   constructor(...args){super(...args);sockets.add(this);if(/\/socket\.io\//.test(String(args[0]))){turnClock.speed=null;turnClock.speedVisto=null;turnClock.speedFuente='socket nuevo: ajustes no observados';}
    // El estado (socketOpen) se publica al cerrarse o abrirse el socket, no solo con la cola: el mundo aislado pausa el dibujo
    // mientras Gartic se reconecta (T1).
-   this.addEventListener('close',()=>publish());this.addEventListener('open',()=>publish());this.addEventListener('message',e=>{if(typeof e.data!=='string')return;noteConfig(e.data,'in');learnServerState(this,e.data);const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{lastSocketCloseAt=Date.now();sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
+   this.addEventListener('close',()=>publish());this.addEventListener('open',()=>publish());this.addEventListener('message',e=>{if(typeof e.data!=='string')return;noteConfig(e.data,'in');learnServerState(this,e.data);learnAlbum(e.data);const frame=parseFrame(e.data);if(!frame)return;reverseCount++;if(reverseSamples.length<24){const v=frame.payload.v;reverseSamples.push({direction:'incoming',prefixLength:frame.prefix.length,event:frame.packet[1],t:frame.payload.t,d:frame.payload.d,tool:v[0],fieldTypes:v.slice(0,9).map(x=>Array.isArray(x)?'array':typeof x),valueCount:v.length,coordinatesPreview:v.slice(3,7).map(x=>typeof x==='number'?Math.round(x*100)/100:typeof x)});}publish();});this.addEventListener('close',()=>{lastSocketCloseAt=Date.now();sockets.delete(this);if(selected===this){selected=null;observed=null;enabled=false;publish();}});}
   send(data){noteConfig(data,'out');onOutbound(this,data);return super.send(data)}
  }
  Object.setPrototypeOf(TrackedWebSocket,Native);window.WebSocket=TrackedWebSocket;
@@ -403,6 +415,9 @@
    // at: cuándo se aprendió la lista del servidor; cierre: último cierre de socket observado; max: capacidad del registro (EXP10, solo lectura).
    const base=!same&&turnBase&&turnBase.turn===observed?.turn?{overflow:turnBase.overflow,marks:turnBase.marks,floor:turnFloor,background:turnBase.background.map(v=>v.slice()),at:turnBase.at??null,cierre:lastSocketCloseAt,max:TURNLOG_MAX}:null;
    toIso('turnlog',{requestId:op.requestId,turn:observed?.turn??null,rev:turnLogRev,overflow:turnLogOverflow,same,items:same?[]:turnLog.map(x=>({o:x.o,v:x.v.slice()})),base});return true;}
+  // Consulta de solo lectura de las páginas del álbum capturadas (rev evita repetir la copia si no llegó ninguna nueva).
+  if(op.kind==='album'){if(typeof op.requestId!=='string'||!/^[\w-]{1,64}$/.test(op.requestId))return false;const same=Number.isInteger(op.rev)&&op.rev===albumRev;
+   toIso('album',{requestId:op.requestId,rev:albumRev,same,pages:same?[]:albumPages.map(p=>({at:p.at,n:p.n,omitidas:p.omitidas,overflow:p.overflow,ops:p.ops?p.ops.map(v=>v.slice()):null}))});return true;}
  // Tamaño del lienzo local que emite los puntos (laboratorio 800×480 o lienzo integrado). Solo con la cola vacía.
  if(op.kind==='space'){const w=Number(op.w),h=Number(op.h);if(!Number.isInteger(w)||!Number.isInteger(h)||w<100||h<100||w>4096||h>4096||queued||live.size)return false;
   // game: tamaño intrínseco del canvas de juego medido en la página (1516×848, 848×848 o 1272×848 según el modo).

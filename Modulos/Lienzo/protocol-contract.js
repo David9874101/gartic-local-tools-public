@@ -19,6 +19,12 @@
   return walk(value,0);}
  const STAGES=new Set(['scheduled','coalesced','written','cancelled','error']);
  // Validación de lo que llega DEL MUNDO PRINCIPAL. Devuelve una copia nueva o lanza.
+ // Operación del protocolo de dibujo (registro del turno y páginas del álbum): herramientas 1–8 y la nota (10) del modo animación
+ // (trazo libre con configuración null, medido en real), id entero, configuración acotada y coordenadas finitas. Copia solo eso.
+ const opDibujo=v=>{if(!isArr(v)||v.length<3||v.length>40000)throw Error('registro: elemento');
+  if(!isInt(v[0])||(v[0]<1||v[0]>8)&&v[0]!==10||!isInt(v[1]))throw Error('registro: herramienta');
+  const c=v[2];let cfg;if(isArr(c)){if(c.length>4)throw Error('registro: config');cfg=c.map(y=>typeof y==='string'?(/^#[0-9a-f]{6}$/i.test(y)?y:(()=>{throw Error('registro: color')})()):fin(y)?y:(()=>{throw Error('registro: config')})());}else if(fin(c))cfg=c;else if(c===null&&v[0]===10)cfg=null;else throw Error('registro: config');
+  const out=[v[0],v[1],cfg];for(let i=3;i<v.length;i++){if(!fin(v[i]))throw Error('registro: coordenada');out.push(v[i]);}return out;};
  const fromMain={
   status(d){const s=plain(d,{nodes:20000,depth:8,str:1000,arr:2000});if(!s||typeof s!=='object'||isArr(s))throw Error('estado no válido');
    for(const k of ['observed','enabled','socketOpen'])if(typeof s[k]!=='boolean')throw Error('estado: '+k);
@@ -27,13 +33,15 @@
   result(d){if(!d||typeof d!=='object'||typeof d.requestId!=='string'||!/^[\w-]{1,64}$/.test(d.requestId)||typeof d.ok!=='boolean')throw Error('resultado no válido');return {requestId:d.requestId,ok:d.ok};},
   dispatch(d){if(!d||typeof d!=='object'||!STAGES.has(d.stage)||!isInt(d.packetId)||!isInt(d.d)||!optInt(d.sourceStrokeId)||!optInt(d.actionId))throw Error('envío no válido');
    return {stage:d.stage,d:d.d,tool:isInt(d.tool)?d.tool:null,packetId:d.packetId,sourceStrokeId:d.sourceStrokeId??null,actionId:d.actionId??null};},
+  // Páginas del álbum (evento 9) capturadas de forma pasiva: solo listas de operaciones de dibujo, sin ningún otro campo.
+  album(d){if(!d||typeof d!=='object'||typeof d.requestId!=='string'||!/^[\w-]{1,64}$/.test(d.requestId)||!isInt(d.rev)||typeof d.same!=='boolean'||!isArr(d.pages)||d.pages.length>16)throw Error('álbum no válido');
+   let total=0;const pages=d.pages.map(p=>{if(!p||typeof p!=='object'||!isInt(p.at)||!isInt(p.n)||p.n<0||!isInt(p.omitidas)||p.omitidas<0||typeof p.overflow!=='boolean'||(p.ops!==null&&(!isArr(p.ops)||p.ops.length>p.n)))throw Error('álbum: página');
+    const ops=p.ops===null?null:p.ops.map(v=>{total+=isArr(v)?v.length:0;if(total>4000000)throw Error('álbum demasiado grande');return opDibujo(v);});
+    return {at:p.at,n:p.n,omitidas:p.omitidas,overflow:p.overflow,ops};});
+   return {requestId:d.requestId,rev:d.rev,same:d.same,pages};},
   // Registro del turno para la reconstrucción visual: operaciones del protocolo de dibujo, sin otros campos.
   turnlog(d){if(!d||typeof d!=='object'||typeof d.requestId!=='string'||!/^[\w-]{1,64}$/.test(d.requestId)||!optInt(d.turn)||!isInt(d.rev)||typeof d.overflow!=='boolean'||typeof d.same!=='boolean'||!isArr(d.items)||d.items.length>4000)throw Error('registro no válido');
-   let total=0;const op=v=>{if(!isArr(v)||v.length<3||v.length>40000)throw Error('registro: elemento');
-    // Herramientas 1–8 y la nota (10) del modo animación: trazo libre con configuración null (medido en real; el servidor la guarda).
-    if(!isInt(v[0])||(v[0]<1||v[0]>8)&&v[0]!==10||!isInt(v[1]))throw Error('registro: herramienta');total+=v.length;if(total>2000000)throw Error('registro demasiado grande');
-    const c=v[2];let cfg;if(isArr(c)){if(c.length>4)throw Error('registro: config');cfg=c.map(y=>typeof y==='string'?(/^#[0-9a-f]{6}$/i.test(y)?y:(()=>{throw Error('registro: color')})()):fin(y)?y:(()=>{throw Error('registro: config')})());}else if(fin(c))cfg=c;else if(c===null&&v[0]===10)cfg=null;else throw Error('registro: config');
-    const out=[v[0],v[1],cfg];for(let i=3;i<v.length;i++){if(!fin(v[i]))throw Error('registro: coordenada');out.push(v[i]);}return out;};
+   let total=0;const op=v=>{total+=isArr(v)?v.length:0;if(total>2000000)throw Error('registro demasiado grande');return opDibujo(v);};
    // Origen: g (GLT), n (cliente nativo) o s (lista del servidor: dibujo heredado o anterior a una recarga).
    const items=d.items.map(x=>{if(!x||(x.o!=='g'&&x.o!=='n'&&x.o!=='s'))throw Error('registro: elemento');return {o:x.o,v:op(x.v)};});
    // Base del turno según el servidor: fondo (hasta 20 000 operaciones), marcas [11] y cuántos elementos son dibujo heredado.
@@ -47,7 +55,7 @@
  };
  // Validación de cabecera de lo que llega DEL MUNDO AISLADO al principal. Los campos de cada orden los valida además
  // command() en ws-protocol-main.js (rangos de coordenadas, tamaños, colores, límites de puntos y tramos).
- const COMMANDS=new Set(['start','move','end','lasso','fill','shape','bootstrap','enable','ready','space','scheduler','snapshot','remote-undo','remote-redo','cancel-pending','mode','turnlog']);
+ const COMMANDS=new Set(['start','move','end','lasso','fill','shape','bootstrap','enable','ready','space','scheduler','snapshot','remote-undo','remote-redo','cancel-pending','mode','turnlog','album']);
  function toMain(op){if(!op||typeof op!=='object'||isArr(op)||!COMMANDS.has(op.kind))throw Error('orden no válida');
   for(const k of ['strokeId','sourceStrokeId','actionId','expectedWritten'])if(k in op&&!optInt(op[k]))throw Error('orden: '+k);
   if('capas' in op&&typeof op.capas!=='boolean')throw Error('orden: capas');
@@ -64,6 +72,6 @@
  const gameRoute=p=>{const m=/^(?:\/([a-z]{2}(?:-[a-z]{2})?))?(?:\/([a-z]*))?\/?$/i.exec(String(p||'')),screen=(m?.[2]||'').toLowerCase(),known=!!m&&GAME_SCREENS.has(screen);return {locale:m?.[1]||null,screen:known?screen:null,kind:!known?'unknown':screen==='draw'||screen==='memory'?'round':'other'};};
  const contract=freeze({V,plain,gameRoute,fromMain:freeze(fromMain),toMain,envelope,
   EVENTS:freeze({offer:'glt-protocol:offer',hello:'glt-protocol:hello',toMain:'glt-protocol:to-main',toIso:'glt-protocol:to-iso'}),
-  FROM_MAIN:freeze(new Set(['status','result','dispatch','history','turnlog'])),TO_MAIN:freeze(new Set(['command','query']))});
+  FROM_MAIN:freeze(new Set(['status','result','dispatch','history','turnlog','album'])),TO_MAIN:freeze(new Set(['command','query']))});
  Object.defineProperty(window,'GLTProtocolContract',{value:contract,configurable:false,writable:false,enumerable:false});
 })();
