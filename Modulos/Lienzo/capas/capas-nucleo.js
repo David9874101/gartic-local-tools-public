@@ -421,7 +421,7 @@ const {planificar,RITMO_MS}=M.planificador;
 // solo se midieron 321/353): por encima, solo si el usuario lo permite explícitamente, y siempre bajo los límites de capacidad (capacidadPublicacion).
 // También es el umbral a partir del cual se aplica el optimizador exacto. maxBorradoresConPredictores: con más borradores la búsqueda de
 // predictores (que nunca ganó en las mediciones) se omite; el plan sigue siendo exacto. Ya no hay tope de borradores.
-const COMPOSICION=Object.freeze({maxOps:400,verificadoReal:321,maxBorradoresConPredictores:24,maxPredictoresPorBorrador:12,W:1516,H:848});
+const COMPOSICION=Object.freeze({maxOps:400,verificadoReal:353,maxBorradoresConPredictores:24,maxPredictoresPorBorrador:12,W:1516,H:848});
 // Ráster validado en el álbum real (plan de 321, 0 px): huella de la sonda de repintado.mjs en Chrome 157 con el lienzo 2D acelerado
 // por Ganesh (D3D11, NVIDIA) del laboratorio. Medido 2026-11-13: sin acelerar → d8324fc3 (plan de 353); Skia Graphite → ea432544 y no
 // siempre determinista. Solo se acepta un plan calculado con este ráster, estable antes y después del cálculo.
@@ -625,20 +625,28 @@ const duracionDe=n=>n?(n-1)*RITMO_MS:0;
 // ({capa,total,escritas}); bloqueo: motivo de pausa del integrador (socket, turno, anomalía…); forzar: «Enviar ahora» (opcional).
 // Margen de arranque de la composición (cada tick es de 400 ms) y holgura mínima para no empezar algo que no cabe.
 const ARRANQUE_COMPOSICION_MS=1500;
-// Capacidad de publicación (EXP10): sin tope fijo de operaciones; cada límite sale de algo comprobable. Devuelve todos los límites evaluados.
-//  · compuerta: más de COMPOSICION.maxOps sin verificación en Gartic real, solo con permiso explícito del usuario (permitirSinVerificar).
-//  · recuperación: base + plan deben caber en el registro de la lista del turno del emisor (listaMax); si no, tras un corte no se podría
-//    conciliar con el servidor y la publicación no sería recuperable.
-//  · persistencia: proyecto + libro deben caber en el almacenamiento libre; sin checkpoint no hay recuperación.
-//  · tiempo: lo decide decidirComposicion con el reloj (limitado: que quepa; ilimitado: aviso del arranque del reloj; desconocido: bloqueado).
+// Capacidad de publicación (EXP10). Dos cosas DISTINTAS que no se mezclan:
+//  A. Capacidad TÉCNICA (clase 'tecnica'): lo que este navegador y este turno permiten publicar y RECUPERAR, calculado, no supuesto.
+//   · recuperación: base + plan deben caber en el registro de la lista del turno del emisor (listaMax); si no, tras un corte no se podría
+//     conciliar con el servidor y la publicación no sería recuperable.
+//   · persistencia: el estado recuperable MEDIDO (proyecto + libro con el plan abierto + registro de despacho) debe caber en el almacenamiento
+//     libre medido; sin checkpoint no hay recuperación.
+//   · tiempo: lo decide decidirComposicion con el reloj (limitado: que quepa; ilimitado: aviso del arranque del reloj; desconocido: bloqueado).
+//  B. Volumen VALIDADO en Gartic real (clase 'validacion'): un HECHO con su evidencia (VALIDADO_REAL), no una capacidad. Que la técnica admita
+//   miles de operaciones no las convierte en probadas. El límite prudencial (COMPOSICION.maxOps = 400) se mantiene: por encima solo con
+//   permiso explícito del usuario, y el estado dice siempre si el plan está dentro de lo validado o no.
+const VALIDADO_REAL=Object.freeze({ops:COMPOSICION.verificadoReal,fecha:'2026-11-12',evidencia:'partida individual SLOW: plan multicapa de 353 operaciones, álbum idéntico byte a byte (research-tools/results/fidelity/real/multicapa-plan353-20261112-194044)'});
 const RELOJ_ARRANCADO_MS=37500;
 function capacidadPublicacion({ops,permitirSinVerificar=false,listaMax=null,baseN=0,bytesNecesarios=null,bytesDisponibles=null}={}){const limites=[],motivos=[];
- const lim=(nombre,ok,valor,maximo,fuente,motivo)=>{limites.push({nombre,ok,valor,maximo,fuente});if(!ok)motivos.push(motivo);};
- lim('verificacion-real',ops<=COMPOSICION.maxOps||permitirSinVerificar,ops,permitirSinVerificar?null:COMPOSICION.maxOps,`política: sin verificación en Gartic real por encima (medido en real: ${COMPOSICION.verificadoReal})`,
-  `${ops} operaciones superan lo que se publica sin verificación en Gartic real (${COMPOSICION.maxOps}; medido en real: ${COMPOSICION.verificadoReal}). Solo para pruebas: activa «Permitir publicaciones mayores que lo verificado en Gartic real»`);
- if(listaMax!=null)lim('recuperacion',baseN+ops<=listaMax,baseN+ops,listaMax,'registro de la lista del turno del emisor',`la lista del turno quedaría en ${baseN+ops} elementos y el registro de recuperación admite ${listaMax}: tras un corte no se podría comprobar con el servidor`);
- if(bytesNecesarios!=null&&bytesDisponibles!=null)lim('persistencia',bytesNecesarios<=bytesDisponibles,bytesNecesarios,bytesDisponibles,'almacenamiento de la extensión',`el proyecto con su libro (${(bytesNecesarios/1e6).toFixed(1)} MB) no cabe en el almacenamiento libre (${(bytesDisponibles/1e6).toFixed(1)} MB): el progreso no sería recuperable`);
- return {ok:!motivos.length,limites,motivos};}
+ const lim=(clase,nombre,ok,valor,maximo,fuente,motivo)=>{limites.push({nombre,clase,ok,valor,maximo,fuente});if(!ok)motivos.push(motivo);};
+ if(listaMax!=null)lim('tecnica','recuperacion',baseN+ops<=listaMax,baseN+ops,listaMax,'registro de la lista del turno del emisor',`la lista del turno quedaría en ${baseN+ops} elementos y el registro de recuperación admite ${listaMax}: tras un corte no se podría comprobar con el servidor`);
+ if(bytesNecesarios!=null&&bytesDisponibles!=null)lim('tecnica','persistencia',bytesNecesarios<=bytesDisponibles,bytesNecesarios,bytesDisponibles,'almacenamiento de la extensión',`el proyecto con su libro (${(bytesNecesarios/1e6).toFixed(1)} MB) no cabe en el almacenamiento libre (${(bytesDisponibles/1e6).toFixed(1)} MB): el progreso no sería recuperable`);
+ lim('validacion','verificacion-real',ops<=COMPOSICION.maxOps||permitirSinVerificar,ops,permitirSinVerificar?null:COMPOSICION.maxOps,`límite prudencial ${COMPOSICION.maxOps}; validado en Gartic real: ${VALIDADO_REAL.ops} (${VALIDADO_REAL.fecha})`,
+  `${ops} operaciones superan lo que se publica sin verificación en Gartic real (límite prudencial ${COMPOSICION.maxOps}; validado en real: ${VALIDADO_REAL.ops}). Solo para pruebas: activa «Permitir publicaciones mayores que lo verificado en Gartic real»`);
+ const tec=limites.filter(l=>l.clase==='tecnica');
+ const estado=ops<=VALIDADO_REAL.ops?'dentro-de-lo-validado':ops<=COMPOSICION.maxOps?'sobre-lo-validado-dentro-del-limite':permitirSinVerificar?'sin-validar-con-permiso':'sin-validar-bloqueado';
+ return {ok:!motivos.length,limites,motivos,tecnica:{ok:tec.every(l=>l.ok),limites:tec},
+  validacion:{ops,validadoReal:VALIDADO_REAL.ops,fecha:VALIDADO_REAL.fecha,evidencia:VALIDADO_REAL.evidencia,limitePrudencial:COMPOSICION.maxOps,estado,probado:estado==='dentro-de-lo-validado'}};}
 const cabeComposicion=(dur,reloj,turnoMs)=>{const margen=Math.max(5000,.1*(turnoMs||0));return {margen,necesario:dur*1.5+3000+margen,minimo:dur*1.2+3000+margen,envioEnMs:reloj.ms-(dur*1.5+3000+margen)};};
 // Decisión de la composición (turno vacío). composicion: lo que el integrador calculó ({snapshot,estado:'lista'|'bloqueada',motivo,duracionMs,…}).
 function decidirComposicion(base,{doc,libro,reloj,turnoMs,forzar,automatico,modo,composicion,capacidad=null}){
@@ -728,6 +736,6 @@ function reanudable(doc,libro,{conLista=false}={}){const ops=[...libro.ops.value
 function antesDeListo(est){if(!est)return null;const r=[];if(est.estado==='enviando')r.push(est.motivo);if(est.pendientes)r.push(`${est.pendientes} operación(es) sin enviar`);
  if(est.sinReloj)r.push('el envío automático no está disponible (tiempo del turno desconocido)');else if(est.estado==='pausado'||est.estado==='error')r.push('envío detenido: '+est.motivo.replace(/\.$/,''));const ex=est.filas.filter(f=>f.tipo==='excluida').reduce((a,f)=>a+f.pendientes,0);if(ex)r.push(`${ex} operación(es) que no se enviarán (debajo de lo enviado)`);
  return r.length?{motivos:r,enviando:est.estado==='enviando',pendientes:est.pendientes}:null;}
-return {enLibro,pendientesDe,enviadasDe,frontera,planDe,duracionDe,ARRANQUE_COMPOSICION_MS,RELOJ_ARRANCADO_MS,capacidadPublicacion,estadoEnvio,marcarEnviadas,reanudable,antesDeListo};})();
+return {enLibro,pendientesDe,enviadasDe,frontera,planDe,duracionDe,ARRANQUE_COMPOSICION_MS,VALIDADO_REAL,RELOJ_ARRANCADO_MS,capacidadPublicacion,estadoEnvio,marcarEnviadas,reanudable,antesDeListo};})();
 window.GLTCapasNucleo=Object.freeze({...M.geometria,...M.reloj,...M.documento,...M.captura,...M.libro,...M.planificador,...M.sincronizar,...M.composicion,...M.envio});
 })();

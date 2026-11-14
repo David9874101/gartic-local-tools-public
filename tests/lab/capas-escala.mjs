@@ -20,13 +20,16 @@ try{
  await until(async()=>{const c=await comp();return c?.calculo?.estado&&c.calculo.snapshot===c.instantanea;},90000);await sleep(1200);
  // ═══ S1. Sin el permiso explícito: la compuerta bloquea, con su motivo ═══
  let c=await comp(),s=await sync();const f0=tramas().length;evid.s1={calculo:c.calculo,motivo:s.motivo,temporal:s.temporal};
+ const panel1=await I("document.querySelector('#glt-capas .glt-capas-envio')?.textContent||''");
  check('S1 1190 operaciones en turno sin límite, sin permiso explícito: bloqueado por la compuerta «sin verificación en Gartic real», sin «Enviar ahora», nada sale',
   c.calculo.estado==='lista'&&c.calculo.operaciones===1190&&s.temporal==='ILIMITADO_CONFIRMADO'&&/sin verificación en Gartic real/.test(s.motivo)&&!(await I("[...document.querySelectorAll('#glt-capas button')].some(b=>b.textContent==='Enviar ahora')"))&&tramas().length===f0,{ops:c.calculo.operaciones,motivo:s.motivo,temporal:s.temporal});
+ check('S1b capacidad técnica y volumen validado POR SEPARADO: técnica publicable y recuperable, validado en real 353, este plan SIN VALIDAR y bloqueado',
+  /Capacidad técnica: publicable y recuperable/.test(panel1)&&/Validado en Gartic real: 353 operaciones/.test(panel1)&&/1190 → SIN VALIDAR en Gartic real: bloqueado/.test(panel1)&&s.capacidad?.tecnica?.ok===true&&s.capacidad?.validacion?.estado==='sin-validar-bloqueado',{panel:panel1.slice(0,600)});
  // ═══ S2. Con el permiso: capacidad comprobada, publicación completa por lotes, álbum idéntico al plan base ═══
  await ajustes({sinVerificar:true});await sleep(1500);s=await sync();
  const panel=await I("document.querySelector('#glt-capas .glt-capas-envio')?.textContent||''");
  check('S2a con el permiso: capacidad comprobada (recuperación y almacenamiento), aviso visible del modo experimental y del arranque del reloj',
-  s.estado==='local'&&s.capacidad?.ok===true&&s.capacidad.limites.some(l=>l.nombre==='recuperacion'&&l.ok)&&s.capacidad.limites.some(l=>l.nombre==='persistencia'&&l.ok)&&/PERMITIDAS/.test(panel)&&s.avisos.some(a=>/arranca el reloj/.test(a)),{motivo:s.motivo,limites:s.capacidad?.limites,avisos:s.avisos});
+  s.estado==='local'&&s.capacidad?.ok===true&&s.capacidad.limites.some(l=>l.nombre==='recuperacion'&&l.ok)&&s.capacidad.limites.some(l=>l.nombre==='persistencia'&&l.ok)&&/PERMITIDAS/.test(panel)&&/SIN VALIDAR en Gartic real \(permitido por ti/.test(panel)&&s.capacidad.validacion?.probado===false&&s.avisos.some(a=>/arranca el reloj/.test(a)),{motivo:s.motivo,limites:s.capacidad?.limites,avisos:s.avisos});
  const dg=await diag(),plan=dg?.calculo?.plan,base=dg?.calculo?.planBase;
  await boton('^Enviar ahora$');await until(async()=>(await sync())?.estado==='enviando',8000);const lotes=new Set();const t0=Date.now();
  await until(async()=>{const q=await sync();const m=/lote (\d+)\/(\d+)/.exec(q?.motivo||'');if(m)lotes.add(m[1]+'/'+m[2]);return q?.estado==='verificacion';},260000);const ms=Date.now()-t0;
