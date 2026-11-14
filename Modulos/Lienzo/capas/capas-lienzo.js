@@ -133,6 +133,10 @@
    p.redo=()=>{if(p.inputSuspended)return false;p.finishActive(false);let ok=false;try{ok=doc.rehacer(c.id);}catch(e){say(e.message);}if(ok){repintar(c.id);guardar();pintarPanel();}return ok;};
    // Lazo y relleno no tienen conversión fiel al protocolo todavía: en capas no se usan (no se degradan en silencio).
    const setTool=p.setTool.bind(p);let avisado=0;p.setTool=t=>{if(t==='lasso'||t==='fill'){if(Date.now()-avisado>3000){avisado=Date.now();say('Capas: lazo y relleno no están disponibles (sin conversión fiel)',2500);}return false;}return setTool(t);};
+   // Empezar a dibujar invalida el cálculo de composición en curso (su instantánea dejará de ser la actual): se cancela en el acto para que el
+   // documento oculto deje de ocupar la GPU mientras se dibuja (EXP10, medido: con 3000 acciones el cálculo dura ~20 s y sus lecturas de la GPU
+   // coincidían con picos de 90-230 ms en los fotogramas del lápiz). Se recalcula en reposo, como siempre.
+   canvas.addEventListener('pointerdown',()=>{if(calculando)cancelarCalculo();},{signal:sig,capture:true});
    montadas.set(c.id,{canvas,painter:p,cap});repintar(c.id);}
   // Dibujar o editar después de «Enviar ahora» anula la orden: lo nuevo no sale sin otra acción explícita.
   function alCapturar(id,e){if(e.tipo==='deshacer'||e.tipo==='rehacer')return;forzar=null;
@@ -212,8 +216,9 @@
   const servicio=m=>new Promise(r=>{try{chrome.runtime.sendMessage({type:'gltCapasPlan',...m},x=>{const e=chrome.runtime.lastError;r(e?{ok:false,error:'canal',detalle:String(e.message||e).slice(0,160)}:x&&typeof x==='object'?x:{ok:false,error:'canal',detalle:'sin respuesta del servicio'});});}catch(e){r({ok:false,error:'canal',detalle:String(e?.message||e).slice(0,160)});}});
   function cancelarCalculo(){if(!calculando)return;const c=calculando;calculando=null;clearTimeout(c.reloj);servicio({op:'cancelar',solicitud:c.solicitud});}
   const DEFINITIVOS={'sin-offscreen':()=>'este navegador no ofrece documentos ocultos de extensión (chrome.offscreen): la composición no se puede calcular con lecturas fiables',entrada:d=>'el servicio de planificación rechazó la instantánea ('+d+')',tiempo:d=>'el cálculo de la composición superó el límite de tiempo ('+d+'): proyecto demasiado costoso para el planificador experimental'};
-  function calcularComposicion(urgente){if(!doc||envio||trazoEnCurso())return;if(!urgente&&Date.now()-ultimaEdicion<900)return;
-   const snap=N.instantanea(doc);if(comp?.snapshot===snap.huella)return;
+  // Reposo antes de calcular: 0,9 s hasta 500 operaciones (como antes) y 1 ms más por operación adicional (EXP10). El planificador validado es
+  // síncrono y usa la GPU (≈1,5 s con 3000 acciones): si un trazo empieza durante él, sus fotogramas lo notan; con proyectos grandes se espera más.
+  function calcularComposicion(urgente){if(!doc||envio||trazoEnCurso())return;const snap=N.instantanea(doc);if(!urgente&&Date.now()-ultimaEdicion<900+Math.max(0,snap.operaciones-500))return;if(comp?.snapshot===snap.huella)return;
    if(calculando){if(calculando.snapshot===snap.huella&&calculando.doc===doc)return;cancelarCalculo();}
    if(fallos.huella!==snap.huella)fallos={huella:snap.huella,n:0,hasta:0};if(Date.now()<fallos.hasta)return;
    const D=doc,t=performance.now(),solicitud=crypto.randomUUID(),c=calculando={solicitud,snapshot:snap.huella,doc:D,reloj:0};
@@ -326,14 +331,19 @@
    return N.capacidadPublicacion({ops:comp.items.length,permitirSinVerificar:ajustes.sinVerificar===true,listaMax:tl?.base?.max??null,baseN:tl?.items?.length??0,
     bytesNecesarios:cuota.libre==null?null:tamProyecto+comp.bytesLibro,bytesDisponibles:cuota.libre});}
   let temporal='DESCONOCIDO',relojVisto=null,syncT=0,capacidad=null;
-  function tick(){if(sig.aborted||!doc||!libro||normal)return;syncT=Date.now();const rt=relojTurno(),{reloj,turnoMs}=rt;temporal=rt.temporal;relojVisto=reloj;
+  // Prioridad del lápiz (EXP10): tras una edición la memoria se invalida y el pulso recalcula el detector de todo el proyecto; con un trazo en
+  // curso y sin envío activo se pospone (como mucho 2 s seguidos). El envío en curso y sus paradas no dependen de este pulso.
+  let ultimoPulso=0;
+  function tick(){if(sig.aborted||!doc||!libro||normal)return;if(!envio&&trazoEnCurso()&&Date.now()-ultimoPulso<2000)return;ultimoPulso=Date.now();syncT=Date.now();const rt=relojTurno(),{reloj,turnoMs}=rt;temporal=rt.temporal;relojVisto=reloj;
    if(rechazo&&Date.now()-rechazo.t>2000)rechazo=null;const fz=forzado();
    sync=N.estadoEnvio({doc,libro,reloj,turnoMs,enCurso:envio?{capa:envio.capa,total:envio.total,escritas:envio.escritas,composicion:envio.composicion,lote:envio.lote,lotes:envio.lotes}:null,bloqueo:bloqueo||rechazo?.motivo||null,forzar:fz,automatico:!!ajustes.envio,usarComposicion:!!ajustes.repintado,composicion:comp,capacidad:(capacidad=ajustes.repintado?capacidadActual():null)});
    sync.temporal=temporal;const a=sync.accion;
    if(envio&&!envio.relojArranco&&envio.temporal0==='ILIMITADO_CONFIRMADO'&&temporal!=='ILIMITADO_CONFIRMADO'){envio.relojArranco=new Date().toISOString();say('El reloj del turno ha arrancado durante el envío: quedan ≈37 s; lo que no quepa quedará sin enviar (no se reenvía nada)',6000);}
    // Origen de cada inicio de envío (diagnóstico): orden explícita o decisión automática, con el ajuste y el estado temporal.
    const origen={manual:fz,motivo:a?.motivo||a?.tipo||null,ajusteEnvio:!!ajustes.envio,temporal};
-   if(a&&!envio){if(a.tipo==='calcular-composicion'){const urgente=Number.isFinite(reloj?.ms)&&reloj.ms<((comp?.duracionMs??45000)*1.5+45000);calcularComposicion(urgente);}
+   if(a&&!envio){if(a.tipo==='calcular-composicion'){// Urgente solo con una cuenta atrás CONFIRMADA (EXP10): con el tiempo desconocido la composición no se puede enviar y una
+     // cifra estimada (p. ej. 37,5 s de las velocidades de reloj detenido) lanzaba cálculos sin esperar al reposo mientras se dibujaba.
+     const urgente=temporal==='LIMITADO_CONFIRMADO'&&Number.isFinite(reloj?.ms)&&reloj.ms<((comp?.duracionMs??45000)*1.5+45000);calcularComposicion(urgente);}
     else if(a.tipo==='enviar-composicion'){const snap=N.instantanea(doc);if(comp?.estado==='lista'&&comp.snapshot===snap.huella&&a.snapshot===snap.huella)enviarPlan(N.planComposicion(snap,comp.items,{sal:'s'+salSeq}),origen);}
     else if(a.tipo==='continuar-composicion'){let plan=null;try{plan=N.continuacionComposicion(libro,{sal:'s'+salSeq});}catch(e){bloqueo='No se continúa la composición: '+e.message;}if(plan)enviarPlan(plan,origen);}
     else{const plan=N.planDe(doc,libro,a.capa,{sal:'s'+salSeq});enviarPlan(plan,origen);}}

@@ -35,7 +35,7 @@ const sinId=v=>{const w=copia(v);w[1]=0;return w;};
 const conContenido=(doc,c)=>doc.efectivas(c).some(e=>e.v||e.sinConversion);
 // Instantánea INMUTABLE de lo que se publicaría: capas visibles (de abajo arriba) con su opacidad y sus operaciones efectivas (id 0), las
 // entradas locales que cubre y una huella que cambia con cualquier edición (contenido, orden, visibilidad, opacidad o entradas).
-export function instantanea(doc){const capas=[],cubre=[];
+function instantaneaDirecta(doc){const capas=[],cubre=[];
  for(const c of doc.capas){if(!c.visible)continue;const ef=doc.efectivas(c).filter(e=>e.v);capas.push({id:c.id,opacidad:c.opacidad,ops:ef.map(e=>sinId(e.v))});for(const e of ef)cubre.push(e.local);}
  const tope=capas.filter(c=>c.ops.length).at(-1)?.id??null;
  const huella=huellaInstantanea({turno:doc.turno,capas,cubre});
@@ -47,6 +47,20 @@ export function instantanea(doc){const capas=[],cubre=[];
 // Entrada del planificador por PRESUPUESTO, no por número de acciones (EXP10): maxNumeros acota la memoria de la instantánea en el documento
 // oculto (4 M números, unos 32 MB como Float64: unas 25 000 acciones como las del proyecto real); el servicio acota además los bytes del mensaje.
 export const SOLICITUD=Object.freeze({maxCapas:8,maxNumerosPorOp:20005,maxNumeros:4000000,margen:4096});
+// Memoria por firma del documento (EXP10): el pulso de la política (cada 400 ms) recalculaba la instantánea, el plan del detector y la
+// elegibilidad de todo el proyecto aunque nada hubiera cambiado; con miles de acciones saturaba la página. Las entradas del documento son
+// inmutables y cada adición recibe un local creciente (sec); deshacer/rehacer solo mueven entradas entre historial y rehacer. La firma (turno,
+// sec, fondo/heredado y, por capa: orden, visibilidad, opacidad, estado, longitud, última entrada, publicadas y rehacer) cambia con cualquier
+// mutación que afecte al resultado; si cambia, se recalcula. Mismo resultado que sin memoria.
+const MEMO=new WeakMap();
+export function firmaDocumento(doc){let s=doc.turno+'|'+doc.sec+'|'+(doc.fondo?.length||0)+'|'+(doc.heredado?.length||0)+'|';
+ for(const c of doc.capas){let pub=0;for(const e of c.historial)if(e.publicada)pub++;s+=c.id+','+c.visible+','+c.opacidad+','+c.estado+','+c.historial.length+','+(c.historial.at(-1)?.local||'')+','+pub+','+(c.rehacer?.length||0)+';';}
+ return s;}
+const memo=(doc,clave,fn)=>{if(!doc||typeof doc!=='object')return fn();const f=firmaDocumento(doc);let m=MEMO.get(doc);if(!m||m.f!==f){m={f,v:new Map()};MEMO.set(doc,m);}
+ if(!m.v.has(clave))m.v.set(clave,fn());return m.v.get(clave);};
+export function instantanea(doc){return memo(doc,'instantanea',()=>instantaneaDirecta(doc));}
+export function necesitaComposicion(doc,{modo='estandar'}={}){return memo(doc,'necesita:'+modo,()=>necesitaComposicionDirecta(doc,{modo}));}
+export function elegible(doc,libro,{modo='estandar'}={}){const kl=libro?libro.ops.size+','+libro.planes.length+','+(libro.composiciones?.length||0):'-';return memo(doc,'elegible:'+modo+':'+kl,()=>elegibleDirecto(doc,libro,{modo}));}
 export const huellaInstantanea=({turno,capas,cubre})=>fnv(JSON.stringify({turno,capas:capas.map(c=>[c.id,c.opacidad,c.ops]),cubre}));
 export const solicitudDe=snap=>({huella:snap.huella,turno:snap.turno,capas:snap.capas.map(c=>({id:c.id,opacidad:c.opacidad,ops:copia(c.ops)})),cubre:[...snap.cubre]});
 export function validarSolicitudPlan(s){const no=motivo=>({ok:false,motivo}),L=SOLICITUD,{W,H}=COMPOSICION;
@@ -83,11 +97,11 @@ export function validarSolicitudPlan(s){const no=motivo=>({ok:false,motivo}),L=S
 // Forma que espera repintado.mjs (la misma que un documento: capas visibles con historial de entradas {v}).
 export const documentoDe=snap=>({capas:snap.capas.map(c=>({visible:true,opacidad:c.opacidad,historial:c.ops.map(v=>({v:copia(v)}))}))});
 // ¿Hace falta? Solo si el plan ordinario de todo el documento (hasta la capa visible más alta con contenido) choca por borrador entre capas.
-export function necesitaComposicion(doc,{modo='estandar'}={}){const tope=[...doc.capas].reverse().find(c=>c.visible&&conContenido(doc,c));if(!tope)return null;
+function necesitaComposicionDirecta(doc,{modo='estandar'}={}){const tope=[...doc.capas].reverse().find(c=>c.visible&&conContenido(doc,c));if(!tope)return null;
  const p=planificar(doc,{hasta:tope.id,modo}),g=p.incidencias.filter(i=>i.grave);
  return g.some(i=>i.tipo==='borrador-entre-capas')?{tope:tope.id,incidencias:g}:null;}
 // ¿Se puede publicar como composición? Motivos concretos si no (se conserva el bloqueo). avisos: no bloquean.
-export function elegible(doc,libro,{modo='estandar'}={}){const m=[],avisos=[];
+function elegibleDirecto(doc,libro,{modo='estandar'}={}){const m=[],avisos=[];
  if(modo!=='estandar')m.push(`modo ${modo} sin validar para la composición`);
  if(doc.heredado?.length||doc.fondo?.length)m.push('el turno trae dibujo heredado o fondo (la composición parte de un lienzo en blanco)');
  if(libro&&(libro.ops.size||libro.planes.length||libro.composiciones?.length))m.push('ya se envió o intentó algo en este turno (la composición solo se publica entera desde un turno vacío)');
@@ -118,7 +132,10 @@ export function validarComposicion(snap,res,{raster=null}={}){const m=[],plan=re
  const orig=snap.capas.flatMap(c=>c.ops.filter(v=>v[0]!==2)).map(v=>JSON.stringify(v)),txt=plan.map(v=>JSON.stringify(v));let j=0,primerRect=plan.findIndex(v=>v[0]===6);if(primerRect<0)primerRect=plan.length;
  // Emparejamiento en orden: cada pincel del plan es el siguiente original que coincide (saltando los omitidos) o un predictor; j cuenta
  // los originales emparejados. Sin optimización, los saltos no se admiten (j tiene que llegar a todos).
- let desde=0;for(let k=0;k<primerRect;k++){const x=orig.indexOf(txt[k],desde);if(x>=0){j++;desde=x+1;}}
+ // Índice de posiciones de cada original (en orden) y búsqueda binaria de la primera ≥ desde: el mismo emparejamiento que indexOf(·,desde),
+ // en O(m log n) en vez de O(n·m) (con miles de operaciones, la validación en la página llegaba a cientos de ms; EXP10).
+ const pos=new Map();orig.forEach((x,i)=>{const a=pos.get(x);a?a.push(i):pos.set(x,[i]);});
+ let desde=0;for(let k=0;k<primerRect;k++){const a=pos.get(txt[k]);if(!a)continue;let lo=0,hi=a.length;while(lo<hi){const mi=(lo+hi)>>1;if(a[mi]<desde)lo=mi+1;else hi=mi;}if(lo<a.length){j++;desde=a[lo]+1;}}
  // Optimización exacta (2026-11-13): solo si el plan base superaba el límite, el documento oculto verificó la MISMA imagen RGBA completa y
  // el plan es una subsecuencia ordenada del plan base (no inventa pinceles). Entonces pueden faltar originales (redundantes: no cambian ni
  // un píxel). Sin esa prueba, faltar un original sigue bloqueando.

@@ -18,7 +18,7 @@ const firmar=p=>{const {schema,integridad,...c}=p;return {schema,...c,integridad
 // Sintético de n acciones: las entradas del proyecto real repartidas en sus mismas capas (proporción), en orden, sin rehacer.
 function sintetico(n){const p=JSON.parse(JSON.stringify(REAL)),todas=p.documento.capas.flatMap(c=>c.historial.filter(e=>e.v).map(e=>({c:c.id,e})));let sec=0;
  for(const c of p.documento.capas){c.historial=[];c.rehacer=[];}const porId=Object.fromEntries(p.documento.capas.map(c=>[c.id,c]));
- for(let i=0;i<n;i++){const x=todas[i%todas.length],e=JSON.parse(JSON.stringify(x.e));e.local=++sec;delete e.publicada;porId[x.c].historial.push(e);}
+ for(let i=0;i<n;i++){const x=todas[i%todas.length],e=JSON.parse(JSON.stringify(x.e));e.local='o'+(++sec);delete e.publicada;porId[x.c].historial.push(e);}
  if(p.documento.sec!==undefined)p.documento.sec=sec;return firmar(p);}
 const h=await arnes('capas-perfil-lienzo',{presupuestoMs:295000});const {page,I,check,evid,sleep,until,turno,sync,boton,proyecto,chrome,filaClic}=h;
 const cdp=page.cdp,comp=()=>I('window.GLTCapas.composicion');
@@ -42,7 +42,7 @@ const perfil=p=>{const id=new Map(p.nodes.map(n=>[n.id,n])),self=new Map();const
  return [...self].sort((a,b)=>b[1]-a[1]).slice(0,18).map(([k,v])=>[k,+v.toFixed(1)]);};
 const imagenCapas=()=>I("(()=>{const out=[];for(const c of [...document.querySelectorAll('canvas.glt-capas-lienzo')].filter(c=>!c.classList.contains('glt-capas-preview')).sort((a,b)=>a.style.zIndex-b.style.zIndex)){const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let h=2166136261;for(let i=0;i<d.length;i+=1){h^=d[i];h=Math.imul(h,16777619)>>>0;}out.push(h.toString(16));}return out})()");
 async function medir(nombre,proy){
- await I(`new Promise(r=>chrome.storage.local.set({'gltCapas:borrador':${JSON.stringify(proy)},gltCapas:{activo:true,envio:false,repintado:true}},()=>r(true)))`);
+ await I(`new Promise(r=>chrome.storage.local.set({'gltCapas:borrador':${JSON.stringify(proy)},gltCapas:{activo:true,envio:false,repintado:${process.env.GLT_PERFIL_SIN_REPINTADO==='1'?'false':'true'}}},()=>r(true)))`);
  await turno({transcurrido:0,extra:OBRA});await until(()=>I("[...document.querySelectorAll('#glt-capas button')].some(b=>/Restaurar borrador/.test(b.textContent))"),8000);
  const n0=proy.documento.capas.reduce((n,c)=>n+c.historial.length,0);const tR=performance.now();
  await boton('Restaurar borrador');await sleep(150);await boton('Sustituir');await until(async()=>((await proyecto())?.documento.capas.reduce((n,c)=>n+c.historial.length,0)||0)===n0,15000);const msRestaurar=Math.round(performance.now()-tR);
@@ -60,7 +60,7 @@ async function medir(nombre,proy){
  await until(async()=>{const c=await comp();return c?.calculo?.estado&&c.calculo.snapshot===c.instantanea;},40000).catch(()=>{});
  const c1=await comp(),p1=await proyecto();
  const res={nombre,acciones:n0,msRestaurar,plan0:{estado:c0?.calculo?.estado,ops:c0?.calculo?.operaciones,msPlan:c0?.calculo?.ms},reposo,
-  dibujo:{ms:msDibujo,down:est(lat.down),move:est(lat.move),up:est(lat.up),frames:est(r.frames),fotogramasLentos:r.frames.filter(x=>x>50).length,largas:r.largas.length,largasMs:r.largas.reduce((a,b)=>a+b,0),largasMax:Math.max(0,...r.largas),
+  dibujo:{ms:msDibujo,movesBrutos:lat.move.map(x=>Math.round(x)),down:est(lat.down),move:est(lat.move),up:est(lat.up),frames:est(r.frames),fotogramasLentos:r.frames.filter(x=>x>50).length,largas:r.largas.length,largasMs:r.largas.reduce((a,b)=>a+b,0),largasMax:Math.max(0,...r.largas),
    scriptMs:Math.round((m1.script-m0.script)*1000),heapAntes:m0.heapMB,heapDespues:m1.heapMB,calculosServicio:sw0&&sw1?sw1.calculos-sw0.calculos:null,top:perfil(pr)},
   trazosRegistrados:p1.documento.capas.reduce((n,c)=>n+c.historial.length,0)-n0,
   final:{instantanea:c1?.instantanea,ops:c1?.calculo?.operaciones,estado:c1?.calculo?.estado,entradas:p1.documento.capas.map(c=>c.historial.length),imagen:await imagenCapas(),
@@ -70,9 +70,9 @@ async function medir(nombre,proy){
  console.log('  CPU reposo:',JSON.stringify(reposo.top.slice(0,6)));console.log('  CPU dibujo:',JSON.stringify(res.dibujo.top.slice(0,12)));
  return res;}
 try{
- await I("new Promise(r=>chrome.storage.local.set({gltCapas:{activo:true,envio:false,repintado:true}},()=>{window.GLTNativeCanvas.remountFeatures();r(true)}))");
+ await I(`new Promise(r=>chrome.storage.local.set({gltCapas:{activo:true,envio:false,repintado:${process.env.GLT_PERFIL_SIN_REPINTADO==='1'?'false':'true'}}},()=>{window.GLTNativeCanvas.remountFeatures();r(true)}))`);
  evid.casos=[];
- for(const [n,p] of [['real',REAL],['100',sintetico(100)],['400',sintetico(400)],['1000',sintetico(1000)]]){if(solo&&solo!==n)continue;evid.casos.push(await medir(n,p));}
+ for(const [n,f] of [['real',()=>REAL],['100',()=>sintetico(100)],['400',()=>sintetico(400)],['1000',()=>sintetico(1000)],['3000',()=>sintetico(3000)]]){if(solo&&solo!==n)continue;const p=f();evid.casos.push(await medir(n,p));}
  check('perfil completado',evid.casos.length>0,{casos:evid.casos.length});
 }catch(e){check('ejecución',false,{error:String(e?.stack||e).slice(0,500)});}
 await h.fin();
