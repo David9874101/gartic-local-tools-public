@@ -1,7 +1,7 @@
 // Núcleo de capas · EXP10: la capacidad TÉCNICA (recuperación, persistencia medida) y el volumen VALIDADO en Gartic real son cosas
 // distintas. El límite prudencial de 400 no cambia; la técnica puede admitir miles sin declararlas probadas; sin medida de persistencia
 // (cuando se exige) no se promete recuperación.
-import {COMPOSICION,instantanea,planComposicion} from '../../Modulos/Lienzo/capas/nucleo/composicion.mjs';import {Documento} from '../../Modulos/Lienzo/capas/nucleo/documento.mjs';import {Libro} from '../../Modulos/Lienzo/capas/nucleo/libro.mjs';import fs from 'node:fs';import {capacidadPublicacion,VALIDADO_REAL,cotaAperturaComposicion} from '../../Modulos/Lienzo/capas/nucleo/envio.mjs';
+import {COMPOSICION,instantanea,planComposicion} from '../../Modulos/Lienzo/capas/nucleo/composicion.mjs';import {Documento} from '../../Modulos/Lienzo/capas/nucleo/documento.mjs';import {Libro} from '../../Modulos/Lienzo/capas/nucleo/libro.mjs';import fs from 'node:fs';import {capacidadPublicacion,VALIDADO_REAL,cotaAperturaComposicion,VALIDACIONES_REALES,LIMITE_SEGURIDAD,limiteSeguridadDe} from '../../Modulos/Lienzo/capas/nucleo/envio.mjs';
 import {ok} from './comun.mjs';
 const T={listaMax:4000,baseN:0,bytesNecesarios:1e6,bytesDisponibles:8e6,exigirPersistencia:true};
 ok('K1 límite prudencial intacto (400) y volumen validado = evidencia real medida (353, con su evidencia)',COMPOSICION.maxOps===400&&VALIDADO_REAL.ops===353&&/353/.test(VALIDADO_REAL.evidencia),VALIDADO_REAL);
@@ -21,3 +21,8 @@ c=capacidadPublicacion({ops:300});ok('K9 sin datos técnicos ni exigencia (uso d
   for(const sig of [7000000,9999990,123]){const L=new Libro({turno:snap.turno,sigRef:sig}),antes=JSON.stringify(L.exportar()).length,pl=planComposicion(snap,items,{sal:'s1'});pl.composicion.base={n:0,huella:'0'.repeat(16)};pl.composicion.solitario=true;L.abrir(pl);
    const real=JSON.stringify(L.exportar()).length-antes,cota=cotaAperturaComposicion(snap,items,{sigRef:sig});if(cota<real||cota>real*1.15+2048)fallos.push({n,sig,real,cota});}}
  ok('K10 cota de apertura ≥ crecimiento real del libro (y ≤ 1,15× + 2 KB), 1–3300 operaciones, varios sigRef',!fallos.length,fallos);}
+// K11–K13 (EXP12): técnico, seguridad, validado y experimental, por separado.
+c=capacidadPublicacion({ops:600,...T});ok('K11 600 sin permiso: técnica OK, seguridad bloquea (400), experimental (supera lo validado: 353)',!c.ok&&c.tecnica.ok&&c.seguridad.limite===400&&c.seguridad.superado&&!c.seguridad.ok&&c.experimental.es&&c.validado.mayor===353,{seguridad:c.seguridad,experimental:c.experimental});
+c=capacidadPublicacion({ops:380,...T});ok('K12 380: dentro de seguridad pero EXPERIMENTAL (por encima de lo validado), nunca «probado»',c.ok&&c.seguridad.ok&&!c.seguridad.superado&&c.experimental.es&&!c.validacion.probado,{seguridad:c.seguridad,experimental:c.experimental});
+ok('K13 el límite de seguridad solo sube con una validación REAL registrada (registro actual: 321 y 353 → 400; con una hipotética de 600 → 600; nunca baja de 400)',
+ LIMITE_SEGURIDAD===400&&VALIDACIONES_REALES.map(v=>v.ops).join()==='321,353'&&limiteSeguridadDe([...VALIDACIONES_REALES,{ops:600}])===600&&limiteSeguridadDe([{ops:100}])===400,{LIMITE_SEGURIDAD});
