@@ -54,18 +54,31 @@ export const ARRANQUE_COMPOSICION_MS=1500;
 //     libre medido; sin checkpoint no hay recuperación. Con exigirPersistencia, sin medida no se publica (no se promete lo que no se sabe).
 //   · tiempo: lo decide decidirComposicion con el reloj (limitado: que quepa; ilimitado: aviso del arranque del reloj; desconocido: bloqueado).
 //  2. Límite de SEGURIDAD (clase 'seguridad'): por encima, solo con el permiso explícito del usuario. Es el mayor entre el prudencial inicial
-//   (COMPOSICION.maxOps = 400, sin evidencia para cambiarlo) y el mayor volumen VALIDADO en real: sube SOLO cuando se registra (por commit,
-//   revisado) una validación real mayor en VALIDACIONES_REALES. La extensión nunca lo sube por sí sola.
+//   (COMPOSICION.maxOps = 400, que además es el umbral del optimizador y NO cambia) y el mayor volumen VALIDADO en real y ADMISIBLE: sube
+//   SOLO cuando se registra (por commit revisado) una validación real mayor en VALIDACIONES_REALES. La extensión nunca lo sube sola.
 //  3. Mayor volumen VALIDADO en Gartic real: HECHOS con su evidencia (VALIDACIONES_REALES), no una capacidad.
 //  4. Volumen EXPERIMENTAL: todo lo que supera lo validado. Que la técnica lo admita (o que el simulado lo publique) no lo convierte en probado.
+// Registro de validaciones REALES (EXP15, 2026-11-14). Constante del código: solo cambia con un commit revisado; nunca desde el
+// almacenamiento, la red, el laboratorio simulado ni la propia extensión. Cada entrada es trazable (commit probado, carpeta de evidencia
+// del laboratorio real, método) y declara su resultado; solo las ADMISIBLES cuentan para el límite de seguridad (validacionAdmisible).
+// alcance 'publicacion': volumen publicado y comprobado en el álbum. La recuperación tras un corte es otra cosa (RECUPERACION_REAL).
+const R=(o)=>Object.freeze({origen:'gartic-real',alcance:'publicacion',partidas:1,...o,resultado:Object.freeze({albumCoincide:true,rgbaPx:0,faltan:0,duplicadas:0,listoAutomatico:false,...(o.resultado||{})})});
 export const VALIDACIONES_REALES=Object.freeze([
- Object.freeze({ops:321,fecha:'2026-11-12',partidas:1,evidencia:'partida individual SLOW: plan multicapa de 321 operaciones, álbum idéntico byte a byte (research-tools/results/fidelity/real/multicapa-plan321-20261112-234455)'}),
- Object.freeze({ops:353,fecha:'2026-11-12',partidas:1,evidencia:'partida individual SLOW: plan multicapa de 353 operaciones, álbum idéntico byte a byte (research-tools/results/fidelity/real/multicapa-plan353-20261112-194044)'})]);
-// Límite de seguridad derivado de las validaciones registradas (puro: lo usan las pruebas con registros hipotéticos).
-export const limiteSeguridadDe=(validaciones,prudencial=COMPOSICION.maxOps)=>Math.max(prudencial,...validaciones.map(v=>v.ops));
-const mayorValidada=VALIDACIONES_REALES.reduce((a,v)=>v.ops>a.ops?v:a);
-export const VALIDADO_REAL=Object.freeze({ops:mayorValidada.ops,fecha:mayorValidada.fecha,evidencia:mayorValidada.evidencia});
+ R({ops:321,fecha:'2026-11-12',commit:'777c529',evidencia:'research-tools/results/fidelity/real/multicapa-plan321-20261112-234455',metodo:'lista del evento 9 igual byte a byte; ráster del álbum (lienzo nativo) frente a la predicción: 0 px',modo:'NORMAL SLOW SOLO DRAWING'}),
+ R({ops:353,fecha:'2026-11-12',commit:'de4a6db',evidencia:'research-tools/results/fidelity/real/multicapa-plan353-20261112-194044',metodo:'lista del evento 9 igual byte a byte; ráster del álbum frente a GLTTurnRender en contexto por defecto: 0 px',modo:'NORMAL SLOW SOLO DRAWING'}),
+ R({ops:1190,fecha:'2026-11-14',commit:'8bd8d70',evidencia:'research-tools/results/fidelity/real/exp14-1190-20261114-112914',metodo:'verificador EXP14 (álbum «coincide» 1190/1190, RGBA 1516×848 idéntico) + real-album.mjs IDÉNTICA + reconstrucción independiente C=B 0 px; instantánea ec33174046e3e041; ids 116976–118165',modo:'OBRA MAESTRA (reloj detenido)'})]);
+// Una validación solo eleva el límite si es REAL, de PUBLICACIÓN, con evidencia del laboratorio real y resultado exacto. Cualquier otra
+// (simulada, de recuperación, con diferencias, sin evidencia o con «Listo» automático) se ignora: no puede inflar el límite.
+export function validacionAdmisible(v){const r=v?.resultado;return !!v&&typeof v==='object'&&v.origen==='gartic-real'&&v.alcance==='publicacion'&&Number.isInteger(v.ops)&&v.ops>0&&Number.isInteger(v.partidas)&&v.partidas>=1
+ &&typeof v.fecha==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.fecha)&&typeof v.commit==='string'&&/^[0-9a-f]{7,40}$/.test(v.commit)&&typeof v.evidencia==='string'&&/^research-tools\/results\/fidelity\/real\/[\w.-]+$/.test(v.evidencia)
+ &&!!r&&r.albumCoincide===true&&r.rgbaPx===0&&r.faltan===0&&r.duplicadas===0&&r.listoAutomatico===false;}
+// Límite de seguridad derivado de las validaciones ADMISIBLES (puro: lo usan las pruebas con registros hipotéticos).
+export const limiteSeguridadDe=(validaciones,prudencial=COMPOSICION.maxOps)=>Math.max(prudencial,...(validaciones||[]).filter(validacionAdmisible).map(v=>v.ops));
+const admisibles=VALIDACIONES_REALES.filter(validacionAdmisible),mayorValidada=admisibles.reduce((a,v)=>v.ops>a.ops?v:a);
+export const VALIDADO_REAL=Object.freeze({ops:mayorValidada.ops,fecha:mayorValidada.fecha,evidencia:mayorValidada.evidencia,commit:mayorValidada.commit});
 export const LIMITE_SEGURIDAD=limiteSeguridadDe(VALIDACIONES_REALES);
+// Recuperación tras un corte o una recarga: capacidad SEPARADA del volumen publicado. No probada en Gartic real (solo simulado).
+export const RECUPERACION_REAL=Object.freeze({validada:false,motivo:'la reanudación tras un corte o una recarga no se ha probado en Gartic real (solo en Gartic simulado)'});
 export const RELOJ_ARRANCADO_MS=37500;
 // Cota SUPERIOR de lo que crece el libro serializado al ABRIR una composición (Libro.abrir con planComposicion): un registro por operación
 // (local, capa, v, ref, estado, idGartic, paquetes, composicion, indice), la composición congelada (items, locales, cubre) y el plan
@@ -87,7 +100,7 @@ export function capacidadPublicacion({ops,permitirSinVerificar=false,listaMax=nu
  const experimental=ops>VALIDADO_REAL.ops;
  return {ok:!motivos.length,limites,motivos,tecnica:{ok:tec.every(l=>l.ok),limites:tec},
   seguridad:{limite:LIMITE_SEGURIDAD,prudencialInicial:COMPOSICION.maxOps,ok:ops<=LIMITE_SEGURIDAD||permitirSinVerificar,superado:ops>LIMITE_SEGURIDAD,permiso:permitirSinVerificar===true},
-  validado:{mayor:VALIDADO_REAL.ops,fecha:VALIDADO_REAL.fecha,validaciones:VALIDACIONES_REALES.map(v=>({ops:v.ops,fecha:v.fecha,partidas:v.partidas}))},
+  validado:{mayor:VALIDADO_REAL.ops,fecha:VALIDADO_REAL.fecha,validaciones:admisibles.map(v=>({ops:v.ops,fecha:v.fecha,partidas:v.partidas,commit:v.commit})),recuperacion:{...RECUPERACION_REAL}},
   experimental:{es:experimental,ops:experimental?ops:0,sinValidarEnReal:experimental},
   validacion:{ops,validadoReal:VALIDADO_REAL.ops,fecha:VALIDADO_REAL.fecha,evidencia:VALIDADO_REAL.evidencia,limitePrudencial:LIMITE_SEGURIDAD,estado,probado:estado==='dentro-de-lo-validado'}};}
 const cabeComposicion=(dur,reloj,turnoMs)=>{const margen=Math.max(5000,.1*(turnoMs||0));return {margen,necesario:dur*1.5+3000+margen,minimo:dur*1.2+3000+margen,envioEnMs:reloj.ms-(dur*1.5+3000+margen)};};

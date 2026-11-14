@@ -32,10 +32,9 @@ try{
  await until(async()=>(await sync())?.capacidad?.tecnica?.limites?.some(l=>l.nombre==='persistencia'&&l.ok),15000);
  let c=await comp(),s=await sync();const ops=c.calculo.operaciones;evid.plan={ops,optimizacion:c.calculo.optimizacion,capacidad:s.capacidad};
  const panel=()=>I("document.querySelector('#glt-capas .glt-capas-envio')?.textContent||''");
- if(paso==='400'){check('R400a plan de 400 exactas, técnica OK, dentro del límite de seguridad (400) y EXPERIMENTAL (supera lo validado: 353)',ops===400&&s.capacidad.tecnica.ok&&s.capacidad.seguridad.ok&&!s.capacidad.seguridad.superado&&s.capacidad.experimental.es&&!s.capacidad.validacion.probado,{ops,seguridad:s.capacidad.seguridad,experimental:s.capacidad.experimental});}
- else{check('R600a plan > 400 (tras el optimizador), técnica OK, BLOQUEADO por seguridad sin permiso, sin «Enviar ahora»',ops>400&&s.capacidad.tecnica.ok&&!s.capacidad.seguridad.ok&&!(await hay('^Enviar ahora$'))&&/Límite de seguridad: 400/.test(await panel()),{ops,motivo:s.motivo});
-  await ajustes({sinVerificar:true});await until(async()=>(await sync())?.capacidad?.seguridad?.permiso===true,5000);s=await sync();
-  check('R600b con el permiso: publicable, experimental «sin validar con permiso» y avisado en el panel',s.capacidad.ok&&s.capacidad.validacion.estado==='sin-validar-con-permiso'&&/EXPERIMENTAL/.test(await panel()),{estado:s.capacidad.validacion.estado});}
+ // EXP15: lo validado en Gartic real llega a 1190 → 400 y ≈600 son publicables sin permiso y DENTRO de lo validado (no experimentales).
+ if(paso==='400'){check('R400a EXP15: plan de 400 exactas, técnica OK, dentro del límite de seguridad (1190) y DENTRO de lo validado',ops===400&&s.capacidad.tecnica.ok&&s.capacidad.seguridad.ok&&!s.capacidad.seguridad.superado&&!s.capacidad.experimental.es&&s.capacidad.validacion.probado,{ops,seguridad:s.capacidad.seguridad,experimental:s.capacidad.experimental});}
+ else{check('R600a EXP15: plan > 400 (tras el optimizador) publicable SIN permiso, dentro de lo validado, «Enviar ahora» disponible',ops>400&&s.capacidad.ok&&s.capacidad.seguridad.ok&&!s.capacidad.experimental.es&&(await hay('^Enviar ahora$'))&&/Límite de seguridad: 1190/.test(await panel()),{ops,motivo:s.motivo});}
  const dg=await diag(),plan=dg?.calculo?.plan,base=dg?.calculo?.planBase||plan;const f0=tramas().length,t0=Date.now();
  await until(()=>hay('^Enviar ahora$'),10000);if(!(await boton('^Enviar ahora$')))throw Error('sin «Enviar ahora»');
  await until(async()=>(await sync())?.estado==='verificacion',250000);const ms=Date.now()-t0,L=lista(f0),T=tramas().slice(f0),d=await canales(L,base);

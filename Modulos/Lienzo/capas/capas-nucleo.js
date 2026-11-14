@@ -633,18 +633,31 @@ const ARRANQUE_COMPOSICION_MS=1500;
 //     libre medido; sin checkpoint no hay recuperación. Con exigirPersistencia, sin medida no se publica (no se promete lo que no se sabe).
 //   · tiempo: lo decide decidirComposicion con el reloj (limitado: que quepa; ilimitado: aviso del arranque del reloj; desconocido: bloqueado).
 //  2. Límite de SEGURIDAD (clase 'seguridad'): por encima, solo con el permiso explícito del usuario. Es el mayor entre el prudencial inicial
-//   (COMPOSICION.maxOps = 400, sin evidencia para cambiarlo) y el mayor volumen VALIDADO en real: sube SOLO cuando se registra (por commit,
-//   revisado) una validación real mayor en VALIDACIONES_REALES. La extensión nunca lo sube por sí sola.
+//   (COMPOSICION.maxOps = 400, que además es el umbral del optimizador y NO cambia) y el mayor volumen VALIDADO en real y ADMISIBLE: sube
+//   SOLO cuando se registra (por commit revisado) una validación real mayor en VALIDACIONES_REALES. La extensión nunca lo sube sola.
 //  3. Mayor volumen VALIDADO en Gartic real: HECHOS con su evidencia (VALIDACIONES_REALES), no una capacidad.
 //  4. Volumen EXPERIMENTAL: todo lo que supera lo validado. Que la técnica lo admita (o que el simulado lo publique) no lo convierte en probado.
+// Registro de validaciones REALES (EXP15, 2026-11-14). Constante del código: solo cambia con un commit revisado; nunca desde el
+// almacenamiento, la red, el laboratorio simulado ni la propia extensión. Cada entrada es trazable (commit probado, carpeta de evidencia
+// del laboratorio real, método) y declara su resultado; solo las ADMISIBLES cuentan para el límite de seguridad (validacionAdmisible).
+// alcance 'publicacion': volumen publicado y comprobado en el álbum. La recuperación tras un corte es otra cosa (RECUPERACION_REAL).
+const R=(o)=>Object.freeze({origen:'gartic-real',alcance:'publicacion',partidas:1,...o,resultado:Object.freeze({albumCoincide:true,rgbaPx:0,faltan:0,duplicadas:0,listoAutomatico:false,...(o.resultado||{})})});
 const VALIDACIONES_REALES=Object.freeze([
- Object.freeze({ops:321,fecha:'2026-11-12',partidas:1,evidencia:'partida individual SLOW: plan multicapa de 321 operaciones, álbum idéntico byte a byte (research-tools/results/fidelity/real/multicapa-plan321-20261112-234455)'}),
- Object.freeze({ops:353,fecha:'2026-11-12',partidas:1,evidencia:'partida individual SLOW: plan multicapa de 353 operaciones, álbum idéntico byte a byte (research-tools/results/fidelity/real/multicapa-plan353-20261112-194044)'})]);
-// Límite de seguridad derivado de las validaciones registradas (puro: lo usan las pruebas con registros hipotéticos).
-const limiteSeguridadDe=(validaciones,prudencial=COMPOSICION.maxOps)=>Math.max(prudencial,...validaciones.map(v=>v.ops));
-const mayorValidada=VALIDACIONES_REALES.reduce((a,v)=>v.ops>a.ops?v:a);
-const VALIDADO_REAL=Object.freeze({ops:mayorValidada.ops,fecha:mayorValidada.fecha,evidencia:mayorValidada.evidencia});
+ R({ops:321,fecha:'2026-11-12',commit:'777c529',evidencia:'research-tools/results/fidelity/real/multicapa-plan321-20261112-234455',metodo:'lista del evento 9 igual byte a byte; ráster del álbum (lienzo nativo) frente a la predicción: 0 px',modo:'NORMAL SLOW SOLO DRAWING'}),
+ R({ops:353,fecha:'2026-11-12',commit:'de4a6db',evidencia:'research-tools/results/fidelity/real/multicapa-plan353-20261112-194044',metodo:'lista del evento 9 igual byte a byte; ráster del álbum frente a GLTTurnRender en contexto por defecto: 0 px',modo:'NORMAL SLOW SOLO DRAWING'}),
+ R({ops:1190,fecha:'2026-11-14',commit:'8bd8d70',evidencia:'research-tools/results/fidelity/real/exp14-1190-20261114-112914',metodo:'verificador EXP14 (álbum «coincide» 1190/1190, RGBA 1516×848 idéntico) + real-album.mjs IDÉNTICA + reconstrucción independiente C=B 0 px; instantánea ec33174046e3e041; ids 116976–118165',modo:'OBRA MAESTRA (reloj detenido)'})]);
+// Una validación solo eleva el límite si es REAL, de PUBLICACIÓN, con evidencia del laboratorio real y resultado exacto. Cualquier otra
+// (simulada, de recuperación, con diferencias, sin evidencia o con «Listo» automático) se ignora: no puede inflar el límite.
+function validacionAdmisible(v){const r=v?.resultado;return !!v&&typeof v==='object'&&v.origen==='gartic-real'&&v.alcance==='publicacion'&&Number.isInteger(v.ops)&&v.ops>0&&Number.isInteger(v.partidas)&&v.partidas>=1
+ &&typeof v.fecha==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.fecha)&&typeof v.commit==='string'&&/^[0-9a-f]{7,40}$/.test(v.commit)&&typeof v.evidencia==='string'&&/^research-tools\/results\/fidelity\/real\/[\w.-]+$/.test(v.evidencia)
+ &&!!r&&r.albumCoincide===true&&r.rgbaPx===0&&r.faltan===0&&r.duplicadas===0&&r.listoAutomatico===false;}
+// Límite de seguridad derivado de las validaciones ADMISIBLES (puro: lo usan las pruebas con registros hipotéticos).
+const limiteSeguridadDe=(validaciones,prudencial=COMPOSICION.maxOps)=>Math.max(prudencial,...(validaciones||[]).filter(validacionAdmisible).map(v=>v.ops));
+const admisibles=VALIDACIONES_REALES.filter(validacionAdmisible),mayorValidada=admisibles.reduce((a,v)=>v.ops>a.ops?v:a);
+const VALIDADO_REAL=Object.freeze({ops:mayorValidada.ops,fecha:mayorValidada.fecha,evidencia:mayorValidada.evidencia,commit:mayorValidada.commit});
 const LIMITE_SEGURIDAD=limiteSeguridadDe(VALIDACIONES_REALES);
+// Recuperación tras un corte o una recarga: capacidad SEPARADA del volumen publicado. No probada en Gartic real (solo simulado).
+const RECUPERACION_REAL=Object.freeze({validada:false,motivo:'la reanudación tras un corte o una recarga no se ha probado en Gartic real (solo en Gartic simulado)'});
 const RELOJ_ARRANCADO_MS=37500;
 // Cota SUPERIOR de lo que crece el libro serializado al ABRIR una composición (Libro.abrir con planComposicion): un registro por operación
 // (local, capa, v, ref, estado, idGartic, paquetes, composicion, indice), la composición congelada (items, locales, cubre) y el plan
@@ -666,7 +679,7 @@ function capacidadPublicacion({ops,permitirSinVerificar=false,listaMax=null,base
  const experimental=ops>VALIDADO_REAL.ops;
  return {ok:!motivos.length,limites,motivos,tecnica:{ok:tec.every(l=>l.ok),limites:tec},
   seguridad:{limite:LIMITE_SEGURIDAD,prudencialInicial:COMPOSICION.maxOps,ok:ops<=LIMITE_SEGURIDAD||permitirSinVerificar,superado:ops>LIMITE_SEGURIDAD,permiso:permitirSinVerificar===true},
-  validado:{mayor:VALIDADO_REAL.ops,fecha:VALIDADO_REAL.fecha,validaciones:VALIDACIONES_REALES.map(v=>({ops:v.ops,fecha:v.fecha,partidas:v.partidas}))},
+  validado:{mayor:VALIDADO_REAL.ops,fecha:VALIDADO_REAL.fecha,validaciones:admisibles.map(v=>({ops:v.ops,fecha:v.fecha,partidas:v.partidas,commit:v.commit})),recuperacion:{...RECUPERACION_REAL}},
   experimental:{es:experimental,ops:experimental?ops:0,sinValidarEnReal:experimental},
   validacion:{ops,validadoReal:VALIDADO_REAL.ops,fecha:VALIDADO_REAL.fecha,evidencia:VALIDADO_REAL.evidencia,limitePrudencial:LIMITE_SEGURIDAD,estado,probado:estado==='dentro-de-lo-validado'}};}
 const cabeComposicion=(dur,reloj,turnoMs)=>{const margen=Math.max(5000,.1*(turnoMs||0));return {margen,necesario:dur*1.5+3000+margen,minimo:dur*1.2+3000+margen,envioEnMs:reloj.ms-(dur*1.5+3000+margen)};};
@@ -758,7 +771,7 @@ function reanudable(doc,libro,{conLista=false}={}){const ops=[...libro.ops.value
 function antesDeListo(est){if(!est)return null;const r=[];if(est.estado==='enviando')r.push(est.motivo);if(est.pendientes)r.push(`${est.pendientes} operación(es) sin enviar`);
  if(est.sinReloj)r.push('el envío automático no está disponible (tiempo del turno desconocido)');else if(est.estado==='pausado'||est.estado==='error')r.push('envío detenido: '+est.motivo.replace(/\.$/,''));const ex=est.filas.filter(f=>f.tipo==='excluida').reduce((a,f)=>a+f.pendientes,0);if(ex)r.push(`${ex} operación(es) que no se enviarán (debajo de lo enviado)`);
  return r.length?{motivos:r,enviando:est.estado==='enviando',pendientes:est.pendientes}:null;}
-return {enLibro,pendientesDe,enviadasDe,frontera,planDe,duracionDe,ARRANQUE_COMPOSICION_MS,VALIDACIONES_REALES,limiteSeguridadDe,VALIDADO_REAL,LIMITE_SEGURIDAD,RELOJ_ARRANCADO_MS,cotaAperturaComposicion,capacidadPublicacion,estadoEnvio,marcarEnviadas,reanudable,antesDeListo};})();
+return {enLibro,pendientesDe,enviadasDe,frontera,planDe,duracionDe,ARRANQUE_COMPOSICION_MS,VALIDACIONES_REALES,validacionAdmisible,limiteSeguridadDe,VALIDADO_REAL,LIMITE_SEGURIDAD,RECUPERACION_REAL,RELOJ_ARRANCADO_MS,cotaAperturaComposicion,capacidadPublicacion,estadoEnvio,marcarEnviadas,reanudable,antesDeListo};})();
 // ── verificacion.mjs ──
 M.verificacion=(()=>{
 // Núcleo de capas · Verificación de una publicación con lo que Gartic YA entrega (2026-11-14): la lista del turno (estado del servidor
@@ -800,7 +813,7 @@ function paginaDe(esp,paginas){if(!esp||!Array.isArray(paginas))return null;cons
 // Estado de verificación completo y compacto (hashes, conteos y diferencias; sin listas). rgba: resultado de la comparación de píxeles del
 // documento oculto, si se hizo ({canales,px,max}) o null.
 function verificarPublicacion(lb,{paginas=null,rgba=null}={}){const esp=esperadoDeLibro(lb);
- if(!esp||!esp.ops.length)return {publicacion:null,socket:{estado:'no-verificable',motivo:'no hay operaciones publicadas en el libro'},lista:{estado:'no-verificable',motivo:'nada publicado'},album:{estado:'no-verificable',motivo:'nada publicado'},rgba:{estado:'no-verificable',motivo:'nada publicado'}};
+ if(!esp||!esp.ops.length)return {publicacion:null,socket:{estado:'no-verificable',motivo:'no hay operaciones publicadas en el libro'},lista:{estado:'no-verificable',motivo:'nada publicado'},album:{estado:'no-verificable',motivo:'nada publicado'},rgba:{estado:'no-verificable',motivo:'nada publicado'},veredicto:'no-verificable'};
  const e=esp.estados,escritas=(e.escrita||0)+(e.verificada||0)+(e.parcial||0)+(e.incierta||0),verificadas=e.verificada||0;
  const socket={estado:escritas===esp.total?'escrito':'parcial',escritas,total:esp.total};
  const lista=verificadas===esp.total?{estado:'confirmado',confirmadas:verificadas,total:esp.total}:verificadas>0?{estado:'parcial',confirmadas:verificadas,total:esp.total,motivo:'solo parte de la publicación consta en la lista del turno recibida'}:{estado:'no-verificable',confirmadas:0,total:esp.total,motivo:'no se ha recibido la lista del turno del servidor después de publicar (solo llega al reconectar o recargar)'};
@@ -816,7 +829,10 @@ function verificarPublicacion(lb,{paginas=null,rgba=null}={}){const esp=esperado
  else if(!rgba)r={estado:'no-verificable',motivo:'comparación de píxeles pendiente o no disponible'};
  else if(rgba.error)r={estado:'no-verificable',motivo:'comparación de píxeles: '+rgba.error};
  else r={estado:rgba.canales===0?'identico':'difiere',canales:rgba.canales,px:rgba.px,max:rgba.max,W:rgba.W,H:rgba.H};
- return {publicacion:{turno:esp.turno,composicion:esp.composicion,ids:esp.ids.length?[esp.ids[0],esp.ids.at(-1)]:null,huella:esp.huella},socket,lista,album,rgba:r};}
+ // Veredicto global (EXP15): «verificada» SOLO si todo lo publicado salió (socket completo), el álbum coincide y los píxeles son idénticos.
+ // Una publicación incompleta (interrumpida y no reanudada) nunca se declara verificada, aunque lo que salió coincida.
+ const veredicto=socket.estado!=='escrito'?'parcial':album.estado==='difiere'||r.estado==='difiere'?'difiere':album.estado==='coincide'&&r.estado==='identico'?'verificada':'no-verificable';
+ return {publicacion:{turno:esp.turno,composicion:esp.composicion,ids:esp.ids.length?[esp.ids[0],esp.ids.at(-1)]:null,huella:esp.huella},socket,lista,album,rgba:r,veredicto};}
 return {esperadoDeLibro,compararLista,paginaDe,verificarPublicacion};})();
 window.GLTCapasNucleo=Object.freeze({...M.geometria,...M.reloj,...M.documento,...M.captura,...M.libro,...M.planificador,...M.sincronizar,...M.composicion,...M.envio,...M.verificacion});
 })();

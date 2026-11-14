@@ -37,7 +37,7 @@ export function paginaDe(esp,paginas){if(!esp||!Array.isArray(paginas))return nu
 // Estado de verificación completo y compacto (hashes, conteos y diferencias; sin listas). rgba: resultado de la comparación de píxeles del
 // documento oculto, si se hizo ({canales,px,max}) o null.
 export function verificarPublicacion(lb,{paginas=null,rgba=null}={}){const esp=esperadoDeLibro(lb);
- if(!esp||!esp.ops.length)return {publicacion:null,socket:{estado:'no-verificable',motivo:'no hay operaciones publicadas en el libro'},lista:{estado:'no-verificable',motivo:'nada publicado'},album:{estado:'no-verificable',motivo:'nada publicado'},rgba:{estado:'no-verificable',motivo:'nada publicado'}};
+ if(!esp||!esp.ops.length)return {publicacion:null,socket:{estado:'no-verificable',motivo:'no hay operaciones publicadas en el libro'},lista:{estado:'no-verificable',motivo:'nada publicado'},album:{estado:'no-verificable',motivo:'nada publicado'},rgba:{estado:'no-verificable',motivo:'nada publicado'},veredicto:'no-verificable'};
  const e=esp.estados,escritas=(e.escrita||0)+(e.verificada||0)+(e.parcial||0)+(e.incierta||0),verificadas=e.verificada||0;
  const socket={estado:escritas===esp.total?'escrito':'parcial',escritas,total:esp.total};
  const lista=verificadas===esp.total?{estado:'confirmado',confirmadas:verificadas,total:esp.total}:verificadas>0?{estado:'parcial',confirmadas:verificadas,total:esp.total,motivo:'solo parte de la publicación consta en la lista del turno recibida'}:{estado:'no-verificable',confirmadas:0,total:esp.total,motivo:'no se ha recibido la lista del turno del servidor después de publicar (solo llega al reconectar o recargar)'};
@@ -53,4 +53,7 @@ export function verificarPublicacion(lb,{paginas=null,rgba=null}={}){const esp=e
  else if(!rgba)r={estado:'no-verificable',motivo:'comparación de píxeles pendiente o no disponible'};
  else if(rgba.error)r={estado:'no-verificable',motivo:'comparación de píxeles: '+rgba.error};
  else r={estado:rgba.canales===0?'identico':'difiere',canales:rgba.canales,px:rgba.px,max:rgba.max,W:rgba.W,H:rgba.H};
- return {publicacion:{turno:esp.turno,composicion:esp.composicion,ids:esp.ids.length?[esp.ids[0],esp.ids.at(-1)]:null,huella:esp.huella},socket,lista,album,rgba:r};}
+ // Veredicto global (EXP15): «verificada» SOLO si todo lo publicado salió (socket completo), el álbum coincide y los píxeles son idénticos.
+ // Una publicación incompleta (interrumpida y no reanudada) nunca se declara verificada, aunque lo que salió coincida.
+ const veredicto=socket.estado!=='escrito'?'parcial':album.estado==='difiere'||r.estado==='difiere'?'difiere':album.estado==='coincide'&&r.estado==='identico'?'verificada':'no-verificable';
+ return {publicacion:{turno:esp.turno,composicion:esp.composicion,ids:esp.ids.length?[esp.ids[0],esp.ids.at(-1)]:null,huella:esp.huella},socket,lista,album,rgba:r,veredicto};}

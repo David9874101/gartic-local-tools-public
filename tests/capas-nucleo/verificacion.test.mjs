@@ -26,3 +26,7 @@ ok('V15 publicación parcial (una cancelada antes de salir): socket «parcial»;
 const p=paginaDe(E,[{ops:[]},{ops:album(L).slice(0,10)},{ops:album(L)}]);ok('V16 asociación por ids: la página con más operaciones publicadas',p.indice===2&&p.coincidentes===50);
 v=verificarPublicacion(L,{paginas:[{n:51,omitidas:1,overflow:false,ops:album(L)}],rgba:{canales:0,px:0,max:0,W:1516,H:848}});
 ok('V17 página con un elemento ilegible (p. ej. null) y el resto igual: álbum «no-verificable» y píxeles «no-verificable», nunca aprobado',v.album.estado==='no-verificable'&&v.rgba.estado==='no-verificable'&&/no se pudieron leer/.test(v.album.motivo),{album:v.album.estado,rgba:v.rgba.estado});
+// V18–V19 (EXP15): veredicto global; una publicación incompleta nunca se declara verificada.
+v=verificarPublicacion(L,{paginas:[{ops:album(L)}],rgba:{canales:0,px:0,max:0,W:1516,H:848}});ok('V18 publicación completa, álbum coincide y RGBA idéntico: veredicto «verificada»',v.veredicto==='verificada',v.veredicto);
+{const L3=libro(10);L3.ops[9].estado='cancelada';L3.ops[9].idGartic=null;const w=verificarPublicacion(L3,{paginas:[{ops:album({ops:L3.ops.slice(0,9)})}],rgba:{canales:0,px:0,max:0,W:1516,H:848}});
+ ok('V19 recuperación incompleta (publicación interrumpida y no reanudada): aunque lo que salió coincida y el RGBA sea idéntico, el veredicto es «parcial», nunca «verificada»',w.veredicto==='parcial'&&w.album.estado==='coincide',{veredicto:w.veredicto});}
