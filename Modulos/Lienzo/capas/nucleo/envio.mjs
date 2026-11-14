@@ -51,17 +51,26 @@ export const ARRANQUE_COMPOSICION_MS=1500;
 //   · recuperación: base + plan deben caber en el registro de la lista del turno del emisor (listaMax); si no, tras un corte no se podría
 //     conciliar con el servidor y la publicación no sería recuperable.
 //   · persistencia: el estado recuperable MEDIDO (proyecto + libro con el plan abierto + registro de despacho) debe caber en el almacenamiento
-//     libre medido; sin checkpoint no hay recuperación.
+//     libre medido; sin checkpoint no hay recuperación. Con exigirPersistencia, sin medida no se publica (no se promete lo que no se sabe).
 //   · tiempo: lo decide decidirComposicion con el reloj (limitado: que quepa; ilimitado: aviso del arranque del reloj; desconocido: bloqueado).
 //  B. Volumen VALIDADO en Gartic real (clase 'validacion'): un HECHO con su evidencia (VALIDADO_REAL), no una capacidad. Que la técnica admita
 //   miles de operaciones no las convierte en probadas. El límite prudencial (COMPOSICION.maxOps = 400) se mantiene: por encima solo con
 //   permiso explícito del usuario, y el estado dice siempre si el plan está dentro de lo validado o no.
 export const VALIDADO_REAL=Object.freeze({ops:COMPOSICION.verificadoReal,fecha:'2026-11-12',evidencia:'partida individual SLOW: plan multicapa de 353 operaciones, álbum idéntico byte a byte (research-tools/results/fidelity/real/multicapa-plan353-20261112-194044)'});
 export const RELOJ_ARRANCADO_MS=37500;
-export function capacidadPublicacion({ops,permitirSinVerificar=false,listaMax=null,baseN=0,bytesNecesarios=null,bytesDisponibles=null}={}){const limites=[],motivos=[];
+// Cota SUPERIOR de lo que crece el libro serializado al ABRIR una composición (Libro.abrir con planComposicion): un registro por operación
+// (local, capa, v, ref, estado, idGartic, paquetes, composicion, indice), la composición congelada (items, locales, cubre) y el plan
+// (locales). Se calcula sin copiar el libro ni serializar el proyecto (lo que costaba ≈48 ms con el proyecto de referencia en cada
+// composición nueva); tests/capas-nucleo/capacidad.test.mjs la compara con la apertura real. snap: instantánea (huella, tope, cubre).
+const REGISTRO_FIJO=JSON.stringify({local:'',capa:'',v:0,ref:0,estado:'planificada',idGartic:null,paquetes:[],composicion:'',indice:0}).length+1;
+export function cotaAperturaComposicion(snap,items,{sigRef=0}={}){const L=13+String(items.length).length+3,C=JSON.stringify(String(snap.tope||'')).length,H=JSON.stringify(String(snap.huella||'')).length,dR=String(Math.max(0,sigRef)+items.length).length;
+ let n=0;for(let k=0;k<items.length;k++){const v=items[k],lv=JSON.stringify(v).length-String(v[1]).length+1;n+=2*lv+1+REGISTRO_FIJO+3*L+C+H+dR+String(k).length;}
+ for(const l of snap.cubre||[])n+=JSON.stringify(String(l)).length+1;return n+1024;}
+export function capacidadPublicacion({ops,permitirSinVerificar=false,listaMax=null,baseN=0,bytesNecesarios=null,bytesDisponibles=null,exigirPersistencia=false}={}){const limites=[],motivos=[];
  const lim=(clase,nombre,ok,valor,maximo,fuente,motivo)=>{limites.push({nombre,clase,ok,valor,maximo,fuente});if(!ok)motivos.push(motivo);};
  if(listaMax!=null)lim('tecnica','recuperacion',baseN+ops<=listaMax,baseN+ops,listaMax,'registro de la lista del turno del emisor',`la lista del turno quedaría en ${baseN+ops} elementos y el registro de recuperación admite ${listaMax}: tras un corte no se podría comprobar con el servidor`);
- if(bytesNecesarios!=null&&bytesDisponibles!=null)lim('tecnica','persistencia',bytesNecesarios<=bytesDisponibles,bytesNecesarios,bytesDisponibles,'almacenamiento de la extensión',`el proyecto con su libro (${(bytesNecesarios/1e6).toFixed(1)} MB) no cabe en el almacenamiento libre (${(bytesDisponibles/1e6).toFixed(1)} MB): el progreso no sería recuperable`);
+ if(bytesNecesarios!=null&&bytesDisponibles!=null)lim('tecnica','persistencia',bytesNecesarios<=bytesDisponibles,bytesNecesarios,bytesDisponibles,'estado recuperable medido frente al almacenamiento libre medido',`el estado recuperable (${(bytesNecesarios/1e6).toFixed(1)} MB) no cabe en el almacenamiento libre (${(bytesDisponibles/1e6).toFixed(1)} MB): el progreso no sería recuperable`);
+ else if(exigirPersistencia)lim('tecnica','persistencia',false,bytesNecesarios,bytesDisponibles,'estado recuperable medido frente al almacenamiento libre medido','midiendo el estado recuperable y el almacenamiento libre: todavía no se puede prometer la recuperación');
  lim('validacion','verificacion-real',ops<=COMPOSICION.maxOps||permitirSinVerificar,ops,permitirSinVerificar?null:COMPOSICION.maxOps,`límite prudencial ${COMPOSICION.maxOps}; validado en Gartic real: ${VALIDADO_REAL.ops} (${VALIDADO_REAL.fecha})`,
   `${ops} operaciones superan lo que se publica sin verificación en Gartic real (límite prudencial ${COMPOSICION.maxOps}; validado en real: ${VALIDADO_REAL.ops}). Solo para pruebas: activa «Permitir publicaciones mayores que lo verificado en Gartic real»`);
  const tec=limites.filter(l=>l.clase==='tecnica');

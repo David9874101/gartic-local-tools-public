@@ -2,8 +2,9 @@
 //  S3  barrera contra la carrera socket viejo / estado nuevo: corte a mitad y estado recibido enseguida → no se reanuda; tras recargar con
 //      margen → completa exactamente el plan.
 //  S5  almacenamiento casi lleno → bloqueo por persistencia (el progreso no sería recuperable); al liberar espacio → admitido.
+//  S7  almacenamiento lleno DURANTE el envío → checkpoint no guardado → parada; al liberar, se reanuda y completa exactamente.
 //  S6  proyecto de 3000 acciones: planificación y optimización en el documento oculto, capacidad, dos lotes y «Detener envío», sin duplicados.
-// node tests/lab/capas-escala-limites.mjs --caso S3|S5|S6 [--glt CARPETA] [--out ARCHIVO]
+// node tests/lab/capas-escala-limites.mjs --caso S3|S5|S6|S7 [--glt CARPETA] [--out ARCHIVO]
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import {arnes} from './capas-envio-comun.mjs';
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..'),args=process.argv.slice(2),caso=args.includes('--caso')?args[args.indexOf('--caso')+1]:'S3';
@@ -36,7 +37,7 @@ try{
   await until(()=>I('!!window.GLTStrokeProtocol?.status?.()?.socketOpen'),10000);await sleep(1200);estado({screen:5,turnNum:rT,draw:lista(f0),configs:{speed:1},elapsedTime:30000});
   await until(()=>I("window.GLTNativeCanvas?.state==='ACTIVE'"),10000);await until(()=>I("[...document.querySelectorAll('#glt-capas button')].some(b=>/Restaurar borrador/.test(b.textContent))"),10000);
   await boton('Restaurar borrador');await sleep(150);await boton('Sustituir');await sleep(1500);await boton('^Comprobar y reanudar$');
-  await until(async()=>(await sync())?.estado==='verificacion',90000);const L=lista(f0);
+  await until(async()=>(await sync())?.estado==='verificacion',90000).catch(async e=>{const q=await sync(),c=await comp();throw Error('S3b sin completar: '+JSON.stringify({motivo:q?.motivo,estado:q?.estado,cap:q?.capacidad?.motivos,calc:c?.calculo?.estado,pers:c?.calculo?.persistencia,planes:(await I('window.GLTCapas.proyecto'))?.libro?.planes?.map(p=>p.motivo)}).slice(0,700));});const L=lista(f0);
   check('S3b tras recargar con margen: concilia y completa exactamente el plan de 321, sin duplicados',igualPlan(L)&&new Set(L.map(v=>v[1])).size===L.length,{final:L.length,primerTramo:L1.length});}
  if(caso==='S5'){// 9,9 MB de relleno en el almacenamiento de la extensión (cuota de 10 MB): el proyecto con su libro ya no cabe.
   await preparar(PROY);
@@ -46,6 +47,17 @@ try{
   check('S5a almacenamiento casi lleno: bloqueado por persistencia (el progreso no sería recuperable), sin «Enviar ahora», nada sale',/no cabe en el almacenamiento libre/.test(s.motivo)&&!(await hay('Enviar ahora'))&&tramas().length===t0,{motivo:s.motivo,limites:s.capacidad?.limites});
   await I("new Promise(r=>chrome.storage.local.remove('glt-prueba-relleno',()=>r(true)))");await sleep(11000);s=await sync();
   check('S5b al liberar espacio: vuelve a ser publicable',s.capacidad?.ok===true&&(await hay('Enviar ahora')),{motivo:s.motivo});}
+ if(caso==='S7'){// El almacenamiento se llena DURANTE el envío: el checkpoint falla → la composición se para (promete recuperación y ya no podría
+  // cumplirla); nada más sale. Al liberar espacio, «Comprobar y reanudar» concilia con la lista del servidor y completa exactamente el plan.
+  await preparar(PROY);const f0=tramas().length;await boton('^Enviar ahora$');await until(async()=>(tramas().length-f0)>=40,30000);
+  const relleno=await I("new Promise(r=>chrome.storage.local.getBytesInUse(null,u=>{const Q=chrome.storage.local.QUOTA_BYTES||10485760,n=Math.max(0,Q-u-120);chrome.storage.local.set({'glt-prueba-relleno':'x'.repeat(n)},()=>r({n,ok:!chrome.runtime.lastError,err:chrome.runtime.lastError?.message||null}));}))");
+  evid.relleno=relleno;if(!relleno.ok)throw Error('no se pudo escribir el relleno: '+relleno.err);
+  await until(async()=>(await sync())?.estado==='pausado',20000);await sleep(1500);const t1=tramas().length;await sleep(2500);let q=await sync();const L1=lista(f0);
+  const motivoPlan=(await I('window.GLTCapas.proyecto'))?.libro?.planes?.at(-1)?.motivo??null;
+  check('S7a checkpoint no guardado a mitad: el envío se para, nada más sale, lo enviado es un prefijo exacto del plan sin duplicados',tramas().length===t1&&L1.length<PLAN.length&&L1.length>=40&&new Set(L1.map(v=>v[1])).size===L1.length&&JSON.stringify(sinIdL(L1))===JSON.stringify(sinIdL(PLAN).slice(0,L1.length)),{enviadas:L1.length,motivo:q.motivo,motivoPlan});
+  await I("new Promise(r=>chrome.storage.local.remove('glt-prueba-relleno',()=>r(true)))");await sleep(1500);
+  const t2=tramas().length;await boton('^Comprobar y reanudar$');await until(async()=>(await sync())?.estado==='verificacion',90000).catch(async e=>{const q=await sync();throw Error('sin completar: '+JSON.stringify({motivo:q?.motivo,estado:q?.estado,nuevas:tramas().length-t2,planes:(await I('window.GLTCapas.proyecto'))?.libro?.planes?.map(p=>p.motivo)}).slice(0,600));});const L=lista(f0);
+  check('S7b al liberar espacio: «Comprobar y reanudar» completa exactamente el plan de 321, sin duplicados',igualPlan(L)&&new Set(L.map(v=>v[1])).size===L.length,{final:L.length,primerTramo:L1.length});}
  if(caso==='S6'){const P3=sintetico(3000);evid.bytesProyecto=JSON.stringify(P3).length;const t0=Date.now();
   // OBRA MAESTRA simulada (velocidad 7 + reloj detenido): 3000+ operaciones no caben en ningún turno limitado (≈440 s).
   await preparar(P3,{extra:{configs:{speed:7}},sinVerificar:true});await page.main("(()=>{const d=document.createElement('div');d.id='gartic-time-sim';d.className='time lock';d.style.cssText='position:fixed;left:4px;top:4px;width:60px;height:60px';document.body.append(d);return true})()");await sleep(1200);const c=await comp(),s=await sync();evid.s6={calculo:c.calculo,limites:s.capacidad?.limites,motivo:s.motivo,msHastaPlan:Date.now()-t0};

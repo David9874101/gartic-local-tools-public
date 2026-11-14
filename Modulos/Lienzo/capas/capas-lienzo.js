@@ -112,7 +112,8 @@
    vivo={clave,doc,libro};
    const t0g=performance.now(),p=empaquetarProyecto(doc,libro),n=JSON.stringify(p).length;tamProyecto=n;costeGuardado=performance.now()-t0g;
    if(n>MAX_GUARDADO){errorGuardado=`El proyecto (${Math.round(n/1e6)} MB) supera el límite de guardado: sigue en memoria; exporta el JSON`;store.set({[REFS]:sigRefGuardado});pintarPanel();return;}
-   store.set({[BORRADOR]:p,[REFS]:sigRefGuardado},e=>{const antes=errorGuardado;errorGuardado=e?'No se pudo guardar el borrador: '+e:null;if(antes!==errorGuardado)pintarPanel();});};
+   store.set({[BORRADOR]:p,[REFS]:sigRefGuardado},e=>{const antes=errorGuardado;errorGuardado=e?'No se pudo guardar el borrador: '+e:null;if(!e)guardadosOk++;if(antes!==errorGuardado)pintarPanel();});};
+  let guardadosOk=0;
   // El guardado (serializar y escribir todo el proyecto) no se hace en mitad de un trazo: se pospone mientras dure, como mucho 3 s.
   let ultimaEdicion=0,guardarDesde=0,costeGuardado=0;const guardarCuando=()=>{if(trazoEnCurso()&&Date.now()-guardarDesde<3000){guardarT=setTimeout(guardarCuando,150);return;}guardarDesde=0;persistir();};
   const guardar=()=>{ultimaEdicion=Date.now();if(!guardarDesde)guardarDesde=Date.now();clearTimeout(guardarT);guardarT=setTimeout(guardarCuando,300);};
@@ -247,7 +248,7 @@
    libro:c?{...libro.resumenComposicion(c.id),operaciones:c.locales.map((l,k)=>{const o=libro.ops.get(l);return {indice:k,estado:o?.estado??'liberada',idGartic:o?.idGartic??null,ref:o?.ref??null,v:c.items[k]};})}:null,anomalias:libro?.anomalias??[]};}
   function exportarDiagnostico(){const u=URL.createObjectURL(new Blob([JSON.stringify(diagnosticoComposicion(),null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-composicion-turno${doc?.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('Diagnóstico de la composición exportado (JSON)');}
-  composicionActual=()=>doc?{ajuste:!!ajustes.repintado,calculando:calculando?{snapshot:calculando.snapshot}:null,calculo:comp?{snapshot:comp.snapshot,estado:comp.estado,motivo:comp.motivo,operaciones:comp.operaciones??null,pinceles:comp.validacion?.pinceles??null,rectangulos:comp.validacion?.rectangulos??null,predictores:comp.validacion?.predictores??null,duracionMs:comp.duracionMs??null,fidelidad:comp.fidelidad??null,ms:comp.ms??null,origen:comp.origen??null,error:comp.error??null,optimizacion:comp.optimizacion??null,capacidad}:null,
+  composicionActual=()=>doc?{ajuste:!!ajustes.repintado,calculando:calculando?{snapshot:calculando.snapshot}:null,calculo:comp?{snapshot:comp.snapshot,estado:comp.estado,motivo:comp.motivo,operaciones:comp.operaciones??null,pinceles:comp.validacion?.pinceles??null,rectangulos:comp.validacion?.rectangulos??null,predictores:comp.validacion?.predictores??null,duracionMs:comp.duracionMs??null,fidelidad:comp.fidelidad??null,ms:comp.ms??null,origen:comp.origen??null,error:comp.error??null,optimizacion:comp.optimizacion??null,capacidad,persistencia:{bytes:comp.bytesRecuperables??null,ms:comp.medidaPersistenciaMs??null}}:null,
    raster:comp?.validacion?.raster??null,politica:sync?.composicion??null,libro:libro?.composiciones?.length?libro.resumenComposicion(libro.composiciones.at(-1).id):null,instantanea:N.instantanea(doc).huella}:null;
   sig.addEventListener('abort',()=>{composicionActual=()=>null;},{once:true});
   // Despacho del emisor (programada, escrita, cancelada…): al libro, que detecta escrituras no solicitadas (R1).
@@ -263,11 +264,13 @@
    if(st.turn!==b.turno)return 'cambio de turno';if(st.roundsEnded!==b.rondas)return 'ronda terminada';
    if(pantalla()!=='draw')return 'fuera de la pantalla de dibujo';if((st.resync?.resent||0)!==b.reenviadas||st.resync?.state==='resending')return 'resincronización del emisor';if(envio.libro.anomalias.length)return 'anomalía en el libro';
    // Pestaña oculta: Chrome limita los temporizadores (≥1 s) y el envío se alargaría sin control; se para y se reanuda con la lista.
-   if(document.hidden||envio.oculta)return 'pestaña oculta';if(envio.detener)return PARADA_USUARIO;return null;}
+   if(document.hidden||envio.oculta)return 'pestaña oculta';if(envio.detener)return PARADA_USUARIO;
+   // Checkpoint (EXP10): una composición promete recuperación; si su estado no se pudo guardar (cuota llena, límite de guardado), se para.
+   if(envio.composicion&&errorGuardado)return PARADA_GUARDADO;return null;}
   // Ocultación breve (menos que un paso del bucle de envío): el evento la deja anotada y la parada es determinista (capas-detener-limites L5).
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&envio&&!envio.parada)envio.oculta=true;},{signal:sig});
   // Paradas que exigen la lista del servidor para continuar (no se reanudan solas aunque lo no escrito conste cancelado).
-  const PARADA_USUARIO='detenido por el usuario',CON_LISTA=new Set(['socket','restaurado tras recarga',PARADA_USUARIO,'pestaña oculta']);
+  const PARADA_USUARIO='detenido por el usuario',PARADA_GUARDADO='checkpoint no guardado',CON_LISTA=new Set(['socket','restaurado tras recarga',PARADA_USUARIO,'pestaña oculta',PARADA_GUARDADO]);
   // «Detener envío»: idempotente (doble clic = una parada). No retira de Gartic lo ya escrito: eso no se puede deshacer.
   const detenerEnvio=()=>{if(!envio||envio.parada||envio.detener)return;envio.detener=true;forzar=null;parar(PARADA_USUARIO);say('Envío detenido: lo ya escrito sigue en Gartic (no se puede retirar); para continuar, «Comprobar y reanudar» con la lista del servidor',5000);pintarPanel();};
   // Parar: no alimentar más y retirar de la cola lo que siga sin escribir (orden existente). Lo escrito no se toca ni se reenvía.
@@ -289,9 +292,13 @@
    inicios=[...inicios.slice(-9),{...origen,turno:doc?.turno??null,operaciones:plan.ops.length,composicion:!!plan.composicion,fecha:new Date().toISOString()}];
    const st=P().status(),D=doc,LB=libro;try{LB.abrir(plan);}catch(e){bloqueo='No se puede enviar: '+e.message;return;}
    // El libro se guarda al abrir el plan y cada ≤1 s durante el envío (marca enCurso): una recarga a mitad no lo olvida ni lo duplica.
-   const abierto=LB.planes.at(-1);if(abierto&&!abierto.cerrado)abierto.enCurso=true;let guardadoEnvio=0;const guardarEnvio=()=>{if(D===doc){guardadoEnvio=Date.now();clearTimeout(guardarT);persistir();}};envio={plan,libro:LB,doc:D,capa:plan.capas[0],total:plan.ops.length,escritas:0,parada:null,detener:false,temporal0:origen?.temporal??null,relojArranco:null,composicion:!!plan.composicion,lote:1,lotes:Math.ceil(plan.ops.length/LOTE),base:{turno:st.turn,rondas:st.roundsEnded,reenviadas:st.resync?.resent||0,socket:st.captured}};guardarEnvio();pintarPanel();
+   const abierto=LB.planes.at(-1);if(abierto&&!abierto.cerrado)abierto.enCurso=true;let guardadoEnvio=0;const guardarEnvio=()=>{if(D===doc){guardadoEnvio=Date.now();clearTimeout(guardarT);persistir();}};envio={plan,libro:LB,doc:D,capa:plan.capas[0],total:plan.ops.length,escritas:0,parada:null,detener:false,temporal0:origen?.temporal??null,relojArranco:null,composicion:!!plan.composicion,lote:1,lotes:Math.ceil(plan.ops.length/LOTE),base:{turno:st.turn,rondas:st.roundsEnded,reenviadas:st.resync?.resent||0,socket:st.captured}};
+   // Composición (EXP10): promete recuperación, así que la primera operación espera a que el checkpoint inicial conste GUARDADO (el error de
+   // un guardado anterior no cuenta: se intenta de nuevo). Si falla o no se confirma en 3 s, se para sin enviar nada.
+   const n0=guardadosOk;if(envio.composicion)errorGuardado=null;guardarEnvio();pintarPanel();
    const ord=plan.composicion?ordenesComposicion:(o,ref)=>ordenes(o,ref);
-   try{for(const [i,o] of plan.ops.entries()){
+   try{if(envio.composicion){for(let k=0;k<100&&guardadosOk===n0&&!errorGuardado;k++)await espera(30);if(guardadosOk===n0&&!errorGuardado)errorGuardado='No se confirmó el guardado inicial de la publicación';}
+    for(const [i,o] of plan.ops.entries()){
      for(;;){const m=motivoParada();if(m){parar(m);break;}const enVuelo=plan.ops.filter(x=>LB.estadoDe(x.local)==='encolada').length;if(enVuelo<VENTANA&&(P().status().queued||0)<VENTANA*2)break;await espera(30);}
      // Checkpoint: al cerrar cada lote y, entre lotes, cada segundo si guardar es barato (proyectos normales, como en EXP7/EXP9) o cada 5 s si es caro.
      if(envio.parada)break;if(i>0&&i%LOTE===0){envio.lote=i/LOTE+1;guardarEnvio();}else if(Date.now()-guardadoEnvio>(costeGuardado<30?1000:5000))guardarEnvio();LB.encolada(o.local);const ref=LB.ops.get(o.local).ref;
@@ -326,15 +333,23 @@
   // ── Capacidad de publicación (EXP10): cuota de almacenamiento real (cada 10 s), registro del emisor y compuerta explícita. ──
   let cuota={libre:null,t:0},tamProyecto=0;
   const medirCuota=()=>{if(Date.now()-cuota.t<10000)return;cuota.t=Date.now();try{chrome.storage.local.getBytesInUse(null,u=>{if(chrome.runtime.lastError)return;const Q=chrome.storage.local.QUOTA_BYTES||10485760;cuota.libre=Math.max(0,Math.min(MAX_GUARDADO,Q-u+tamProyecto-262144));});}catch{}};
+  // Estado recuperable (EXP10): proyecto guardado (tamaño real de la última serialización) + COTA SUPERIOR de lo que el libro crece al
+  // abrir la composición (núcleo: cotaAperturaComposicion, comprobada contra la apertura real) + el registro de despacho de cada operación
+  // (medido ≈60 B por operación con el proyecto de referencia y con 3000 acciones; se reservan 256). Medido en la extensión
+  // (tests/lab/capas-medida-almacen.mjs): la estimación anterior (2,2 × los ítems) se quedaba corta (689 KB frente a 960 KB reales).
+  const BYTES_DESPACHO_OP=256;
+  function bytesRecuperables(){if(!tamProyecto)return null;try{return tamProyecto+N.cotaAperturaComposicion(N.instantanea(doc),comp.items,{sigRef:libro.sigRef})+comp.items.length*BYTES_DESPACHO_OP;}catch{return null;}}
   function capacidadActual(){if(!comp||comp.estado!=='lista'||!comp.items)return null;medirCuota();const tl=P()?.turnLog?.();
-   if(comp.bytesLibro==null)comp.bytesLibro=Math.round(JSON.stringify(comp.items).length*2.2);// ítems congelados + registro de cada operación
+   // Una vez por composición, fuera de los trazos; mientras no hay medida, la persistencia queda «midiendo».
+   if(comp.bytesRecuperables==null&&!trazoEnCurso()){const t=performance.now();comp.bytesRecuperables=bytesRecuperables();comp.medidaPersistenciaMs=Math.round(performance.now()-t);}
+   // Sin medir la cuota o el estado recuperable no se promete recuperación: la persistencia queda pendiente (no publicable todavía).
    return N.capacidadPublicacion({ops:comp.items.length,permitirSinVerificar:ajustes.sinVerificar===true,listaMax:tl?.base?.max??null,baseN:tl?.items?.length??0,
-    bytesNecesarios:cuota.libre==null?null:tamProyecto+comp.bytesLibro,bytesDisponibles:cuota.libre});}
+    bytesNecesarios:comp.bytesRecuperables??null,bytesDisponibles:cuota.libre,exigirPersistencia:true});}
   let temporal='DESCONOCIDO',relojVisto=null,syncT=0,capacidad=null;
   // Prioridad del lápiz (EXP10): tras una edición la memoria se invalida y el pulso recalcula el detector de todo el proyecto; con un trazo en
   // curso y sin envío activo se pospone (como mucho 2 s seguidos). El envío en curso y sus paradas no dependen de este pulso.
   let ultimoPulso=0;
-  function tick(){if(sig.aborted||!doc||!libro||normal)return;if(!envio&&trazoEnCurso()&&Date.now()-ultimoPulso<2000)return;ultimoPulso=Date.now();syncT=Date.now();const rt=relojTurno(),{reloj,turnoMs}=rt;temporal=rt.temporal;relojVisto=reloj;
+  function tick(){if(sig.aborted||!doc||!libro||normal)return;if(!envio&&trazoEnCurso()&&Date.now()-ultimoPulso<2000)return;ultimoPulso=Date.now();syncT=Date.now();medirCuota();const rt=relojTurno(),{reloj,turnoMs}=rt;temporal=rt.temporal;relojVisto=reloj;
    if(rechazo&&Date.now()-rechazo.t>2000)rechazo=null;const fz=forzado();
    sync=N.estadoEnvio({doc,libro,reloj,turnoMs,enCurso:envio?{capa:envio.capa,total:envio.total,escritas:envio.escritas,composicion:envio.composicion,lote:envio.lote,lotes:envio.lotes}:null,bloqueo:bloqueo||rechazo?.motivo||null,forzar:fz,automatico:!!ajustes.envio,usarComposicion:!!ajustes.repintado,composicion:comp,capacidad:(capacidad=ajustes.repintado?capacidadActual():null)});
    sync.temporal=temporal;const a=sync.accion;
