@@ -369,7 +369,9 @@
     else if(a.tipo==='continuar-composicion'){let plan=null;try{plan=N.continuacionComposicion(libro,{sal:'s'+salSeq});}catch(e){bloqueo='No se continúa la composición: '+e.message;}if(plan)enviarPlan(plan,origen);}
     else{const plan=N.planDe(doc,libro,a.capa,{sal:'s'+salSeq});enviarPlan(plan,origen);}}
    if(forzar&&!sync.accion&&!envio&&!sync.pendientes)forzar=null;
-   const k=envio?['envio',sync.estado,!!envio.parada,bloqueo,sync.composicion?.estado].join('|'):[sync.estado,sync.motivo.replace(/\d+ s$/,''),sync.pendientes,sync.escritas,bloqueo,sync.composicion?.estado,sync.composicion?.snapshot,comp?.estado,...sync.filas.map(f=>f.tipo+f.pendientes+f.enviadas)].join('|');
+   // El permiso experimental forma parte de la clave (EXP15): con 1190 ya publicable, activarlo no cambia el estado y el aviso
+   // «PERMITIDAS» no aparecía hasta otro repintado.
+   const k=envio?['envio',sync.estado,!!envio.parada,bloqueo,sync.composicion?.estado].join('|'):[ajustes.sinVerificar===true,sync.estado,sync.motivo.replace(/\d+ s$/,''),sync.pendientes,sync.escritas,bloqueo,sync.composicion?.estado,sync.composicion?.snapshot,comp?.estado,...sync.filas.map(f=>f.tipo+f.pendientes+f.enviadas)].join('|');
    if(k!==claveSync&&!arrastre&&!renombrando){claveSync=k;pintarPanel();}else{const t=cuerpo.querySelector('.glt-capas-envio-motivo');if(t&&t.textContent!==sync.motivo)t.textContent=sync.motivo;
     const q=cuerpo.querySelector('.glt-capas-envio-cuenta');if(q){const txt=`Pendientes enviables ${sync.pendientes} · escritas en el socket ${sync.escritas} · comprobadas con la lista del turno ${sync.verificadas||0}${sync.escritas?' · álbum sin verificar':''}`;if(envio&&q.textContent!==txt)q.textContent=txt;}}}
   const pulso=setInterval(tick,400);estadoActual=()=>doc&&sync?{...sync,enCurso:!!envio,bloqueo,turno:doc.turno}:null;sig.addEventListener('abort',()=>{estadoActual=()=>null;},{once:true});sig.addEventListener('abort',()=>clearInterval(pulso),{once:true});
