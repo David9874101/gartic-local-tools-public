@@ -9,7 +9,11 @@
 // Nada de esto envía: devuelve decisiones y planes que el integrador ejecuta con el emisor existente.
 import {validarOp} from './documento.mjs';
 import {planificar,RITMO_MS} from './planificador.mjs';
-export const COMPOSICION=Object.freeze({maxOps:400,maxBorradores:24,maxPredictoresPorBorrador:12,W:1516,H:848});
+// EXP10 (2026-11-13): maxOps ya no es un tope del plan sino la COMPUERTA «sin verificación en Gartic real» (política prudente vigente; en real
+// solo se midieron 321/353): por encima, solo si el usuario lo permite explícitamente, y siempre bajo los límites de capacidad (capacidadPublicacion).
+// También es el umbral a partir del cual se aplica el optimizador exacto. maxBorradoresConPredictores: con más borradores la búsqueda de
+// predictores (que nunca ganó en las mediciones) se omite; el plan sigue siendo exacto. Ya no hay tope de borradores.
+export const COMPOSICION=Object.freeze({maxOps:400,verificadoReal:321,maxBorradoresConPredictores:24,maxPredictoresPorBorrador:12,W:1516,H:848});
 // Ráster validado en el álbum real (plan de 321, 0 px): huella de la sonda de repintado.mjs en Chrome 157 con el lienzo 2D acelerado
 // por Ganesh (D3D11, NVIDIA) del laboratorio. Medido 2026-11-13: sin acelerar → d8324fc3 (plan de 353); Skia Graphite → ea432544 y no
 // siempre determinista. Solo se acepta un plan calculado con este ráster, estable antes y después del cálculo.
@@ -40,7 +44,9 @@ export function instantanea(doc){const capas=[],cubre=[];
 // solicitudDe la recorta a lo que entra en la huella; validarSolicitudPlan la comprueba de forma estricta en el destino (forma, límites,
 // solo pinceles y borradores válidos del protocolo con id 0 y dentro de un margen del lienzo) y RECALCULA la huella: una instantánea
 // alterada por el camino no coincide y se rechaza. Devuelve una copia normalizada; nunca reutiliza el objeto recibido.
-export const SOLICITUD=Object.freeze({maxCapas:8,maxOps:COMPOSICION.maxOps+COMPOSICION.maxBorradores,maxNumerosPorOp:20005,maxNumeros:400000,margen:4096});
+// Entrada del planificador por PRESUPUESTO, no por número de acciones (EXP10): maxNumeros acota la memoria de la instantánea en el documento
+// oculto (4 M números, unos 32 MB como Float64: unas 25 000 acciones como las del proyecto real); el servicio acota además los bytes del mensaje.
+export const SOLICITUD=Object.freeze({maxCapas:8,maxNumerosPorOp:20005,maxNumeros:4000000,margen:4096});
 export const huellaInstantanea=({turno,capas,cubre})=>fnv(JSON.stringify({turno,capas:capas.map(c=>[c.id,c.opacidad,c.ops]),cubre}));
 export const solicitudDe=snap=>({huella:snap.huella,turno:snap.turno,capas:snap.capas.map(c=>({id:c.id,opacidad:c.opacidad,ops:copia(c.ops)})),cubre:[...snap.cubre]});
 export function validarSolicitudPlan(s){const no=motivo=>({ok:false,motivo}),L=SOLICITUD,{W,H}=COMPOSICION;
@@ -55,14 +61,14 @@ export function validarSolicitudPlan(s){const no=motivo=>({ok:false,motivo}),L=S
   if(typeof c.id!=='string'||!/^c\d{1,6}$/.test(c.id)||ids.has(c.id))return no('identificador de capa inválido o repetido');ids.add(c.id);
   if(typeof c.opacidad!=='number'||!(c.opacidad>0&&c.opacidad<=1))return no('opacidad de capa inválida');
   if(!Array.isArray(c.ops))return no('operaciones de capa inválidas');
-  const lista=[];for(const v of c.ops){if(++ops>L.maxOps)return no(`más de ${L.maxOps} operaciones`);
+  const lista=[];for(const v of c.ops){++ops;
    if(!Array.isArray(v)||v.length>L.maxNumerosPorOp)return no('operación demasiado larga o inválida');
    const e=validarOp(v);if(e)return no(`operación ${ops}: ${e}`);
    if(v[0]!==1&&v[0]!==2)return no(`operación ${ops}: tipo ${v[0]} no admitido (solo pinceles y borradores)`);
    if(v[1]!==0)return no(`operación ${ops}: id distinto de 0`);
    if(v[0]===1&&(v[2].length!==3||typeof v[2][0]!=='string'))return no(`operación ${ops}: configuración inválida`);
-   if(v[0]===2&&++borr>COMPOSICION.maxBorradores)return no(`más de ${COMPOSICION.maxBorradores} borradores`);
-   nums+=v.length;if(nums>L.maxNumeros)return no('instantánea demasiado grande');
+   if(v[0]===2)++borr;
+   nums+=v.length;if(nums>L.maxNumeros)return no(`instantánea demasiado grande para el planificador (más de ${L.maxNumeros} números)`);
    let x=v[3],y=v[4];const dentro=()=>x>=-L.margen&&y>=-L.margen&&x<=W+L.margen&&y<=H+L.margen;if(!dentro())return no(`operación ${ops}: fuera del lienzo`);
    for(let i=5;i+1<v.length;i+=2){x+=v[i];y+=v[i+1];if(!dentro())return no(`operación ${ops}: fuera del lienzo`);}
    lista.push(v[0]===1?[1,0,[v[2][0],v[2][1],v[2][2]],...v.slice(3)]:[2,0,v[2],...v.slice(3)]);}
@@ -92,7 +98,6 @@ export function elegible(doc,libro,{modo='estandar'}={}){const m=[],avisos=[];
   if(ef.some(e=>e.sinConversion))m.push(`«${c.nombre}» tiene lazo o relleno sin conversión`);
   if(ef.some(e=>e.v&&e.v[0]!==1&&e.v[0]!==2))m.push(`«${c.nombre}» tiene formas geométricas (solo se han validado pinceles y borradores)`);
   borr+=ef.filter(e=>e.v?.[0]===2).length;}
- if(borr>COMPOSICION.maxBorradores)m.push(`${borr} borradores (máximo ${COMPOSICION.maxBorradores} para el planificador experimental)`);
  const iTope=doc.capas.findLastIndex(c=>c.visible&&conContenido(doc,c));
  for(const [i,c] of doc.capas.entries())if(!c.visible&&i<iTope&&conContenido(doc,c))avisos.push(`«${c.nombre}» está oculta: queda fuera de la composición y ya no se enviará`);
  return {ok:!m.length,motivos:[...new Set(m)],avisos,borradores:borr};}
@@ -102,7 +107,7 @@ export function elegible(doc,libro,{modo='estandar'}={}){const m=[],avisos=[];
 export function validarComposicion(snap,res,{raster=null}={}){const m=[],plan=res?.plan,{W,H}=COMPOSICION;
  m.push(...validarRaster(raster));
  if(!Array.isArray(plan)||!plan.length)return {ok:false,motivos:['plan vacío o ausente']};
- if(plan.length>COMPOSICION.maxOps)m.push(`${plan.length} operaciones (máximo ${COMPOSICION.maxOps}${res.optimizacion&&res.optimizacion.ops<res.optimizacion.base?`; ya optimizado sin pérdida desde ${res.optimizacion.base}`:''})`);
+ // El tamaño del plan ya no lo decide la validación (exactitud): lo deciden la compuerta y las capacidades en la política (capacidadPublicacion).
  let pinceles=0,rect=0;
  for(const [k,v] of plan.entries()){const e=validarOp(v),pre=`operación ${k+1}: `;if(e){m.push(pre+e);break;}if(v[1]!==0){m.push(pre+'id distinto de 0');break;}
   if(v[0]===6){rect++;if(v[2][1]!==1||v[2][2]!==10||!(v[3]>=0&&v[4]>=0&&v[5]<=W&&v[6]<=H&&v[5]>v[3]&&v[6]>v[4])){m.push(pre+'rectángulo fuera de lo validado');break;}continue;}

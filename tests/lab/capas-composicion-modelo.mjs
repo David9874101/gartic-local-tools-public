@@ -91,7 +91,8 @@ try{const page=await browser.newPage();await page.setContent('<html><body></body
  check('S10 deshacer cambia la huella; rehacer la devuelve y da el mismo plan',casos.deshacer.h0.huella!==casos.deshacer.h1.huella&&casos.deshacer.h0.huella===casos.deshacer.h2.huella&&casos.deshacer.h0.plan===casos.deshacer.h2.plan,{h0:casos.deshacer.h0.huella,h1:casos.deshacer.h1.huella,h2:casos.deshacer.h2.huella});
  check('S11 formas geométricas: bloqueado (solo pinceles y borradores validados)',casos.formas.elegible===false,sin(casos.formas));
  check('S12 lazo o relleno sin conversión: bloqueado',casos.lazo.elegible===false||casos.lazo.necesita===false,sin(casos.lazo));
- check('S13 más de 24 borradores: bloqueado',casos.demasiados.elegible===false&&casos.demasiados.motivos.some(m=>/borradores/.test(m)),sin(casos.demasiados));
+ // EXP10: ya no hay tope de borradores (con más de 24 se omite la búsqueda de predictores; el plan sigue siendo exacto).
+ check('S13 más de 24 borradores: ya no es un tope, se admite y el plan es exacto en la zona',casos.demasiados.elegible===true&&casos.demasiados.ok===true&&casos.demasiados.zona?.dentroDeZona?.px===0,sin(casos.demasiados));
  check('S14 libro con algo ya enviado en el turno: bloqueado',casos.libroUsado.ok===false,casos.libroUsado);
 
  // ── 3. Plan de envío y libro ──

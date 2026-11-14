@@ -36,7 +36,9 @@ try{
  check('O3 un solo envío = el plan optimizado (ids consecutivos, sin borradores) y el álbum reconstruido es idéntico en RGBA al plan base',T.length===plan.length&&L.length===plan.length&&L.every((v,i)=>i===0||v[1]===L[i-1][1]+1)&&!L.some(v=>v[0]===2)&&cmp.canales===0&&cmp2.canales===0,{tramas:T.length,plan:plan?.length,base:base?.length,albumFrenteABase:cmp,planFrenteABase:cmp2});
  // ═══ O4. El proyecto real sigue bloqueado y lo explica ═══
  await preparar(REAL);await calculado(90000);c=await comp();
- check('O4 proyecto real: optimizado sin pérdida, pero sigue por encima de 400 y bloqueado con el motivo',c.calculo.estado==='bloqueada'&&/ya optimizado sin pérdida desde 1283/.test(c.calculo.motivo||'')&&c.calculo.operaciones<1283,{ops:c.calculo.operaciones,motivo:c.calculo.motivo});
+ // EXP10: el tamaño ya no lo decide la validación (el plan optimizado es exacto y queda «lista»); lo bloquea la compuerta de la política.
+ await sleep(800);const s4=await sync();
+ check('O4 proyecto real: optimizado sin pérdida (1283 → 1190) y, por encima de 400 sin permiso explícito, bloqueado por la compuerta con su motivo',c.calculo.estado==='lista'&&c.calculo.optimizacion?.valida&&c.calculo.optimizacion.base===1283&&c.calculo.operaciones<1283&&/sin verificación en Gartic real/.test(s4?.motivo||''),{ops:c.calculo.operaciones,motivo:s4?.motivo});
  check('O5 en toda la batería: ningún «listo» (15)',listos().length===0,{listos:listos().length});
 }catch(e){check('ejecución',false,{error:String(e?.stack||e).slice(0,500)});}
 await h.fin();

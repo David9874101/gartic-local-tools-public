@@ -135,8 +135,11 @@ console.log('— ráster del navegador (diagnóstico 2026-11-13: 836 operaciones
  mal('Q21 más de 8 capas',x=>{x.capas=Array.from({length:9},(_,i)=>({id:'c'+(i+1),opacidad:1,ops:[]}));},/capas fuera de rango/);
  mal('Q22 no es un objeto',()=>[1,2,3],/no es un objeto/);
  ok('Q23 nulo o ausente',!validarSolicitudPlan(null).ok&&!validarSolicitudPlan(undefined).ok&&!validarSolicitudPlan('x').ok);
- mal('Q24 más operaciones que el límite',x=>{const o=x.capas[0].ops[0];x.capas[0].ops=Array.from({length:SOLICITUD.maxOps+1},()=>otra(o));},/operaciones/);
- mal('Q25 más de 24 borradores',x=>{const o=x.capas[1].ops.find(q=>q[0]===2);x.capas[1].ops=Array.from({length:25},()=>otra(o));},/borradores/);
+ // EXP10: la entrada se acota por PRESUPUESTO de números (memoria), no por número de acciones ni de borradores.
+ mal('Q24 más números que el presupuesto del planificador: rechazado',x=>{const o=x.capas[0].ops.find(q=>q[0]===1);const largo=[1,0,o[2],100,100,...Array.from({length:SOLICITUD.maxNumerosPorOp-5},(_,k)=>[1,0,-1,0][k%4])];x.capas[0].ops=Array.from({length:Math.ceil(SOLICITUD.maxNumeros/largo.length)+1},()=>otra(largo));},/demasiado grande/);
+ {const D=new Documento({turno:T}),a=D.crear('A'),b=D.crear('B');for(let i=0;i<1000;i++)D.dibujar(a,P('#E02020',6,10,recta(10+(i%140)*10,10+Math.floor(i/140)*40,20+(i%140)*10,30+Math.floor(i/140)*40)));
+  for(let i=0;i<30;i++)D.dibujar(b,B(8,recta(100+i*30,300,120+i*30,320)));const r=validarSolicitudPlan(solicitudDe(instantanea(D)));
+  ok('Q24b 1000 acciones y 30 borradores: ya no se rechazan por número (sin topes de 424 ni de 24)',r.ok&&r.snap.operaciones===1030&&r.snap.borradores===30,r.motivo);}
  mal('Q26 operación desmesurada (decenas de miles de puntos)',x=>{x.capas[0].ops[0]=[1,0,['#000000',2,10],5,5,...Array(40000).fill(0)];},/demasiado larga/);
  // Otro turno, mismo dibujo: la huella es otra (un resultado de otro turno no se puede confundir con el de este).
  const d2=base().d;d2.turno=T+1;ok('Q27 la huella liga la instantánea a su turno',instantanea(d2).huella!==snap.huella&&huellaInstantanea({turno:T,capas:s.capas,cubre:s.cubre})===snap.huella);}

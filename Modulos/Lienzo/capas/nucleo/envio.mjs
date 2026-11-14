@@ -17,7 +17,7 @@
 // SIEMPRE la lista del servidor (conciliar), con el plan congelado.
 import {tocan} from './geometria.mjs';
 import {RITMO_MS} from './planificador.mjs';
-import {necesitaComposicion,elegible,instantanea,duracionComposicion} from './composicion.mjs';
+import {necesitaComposicion,elegible,instantanea,duracionComposicion,COMPOSICION} from './composicion.mjs';
 const copia=x=>JSON.parse(JSON.stringify(x));
 // FNV-1a de 64 bits en dos mitades de 32 (mismo resultado que con BigInt, 10-20 veces más rápida; 2026-11-13).
 const huellaDe=s=>{let hi=0xcbf29ce4,lo=0x84222325;for(let i=0;i<s.length;i++){lo=(lo^s.charCodeAt(i))>>>0;const pl=lo*0x1b3,ph=hi*0x1b3+Math.floor(pl/4294967296)+((lo<<8)>>>0);lo=pl>>>0;hi=ph>>>0;}return hi.toString(16).padStart(8,'0')+lo.toString(16).padStart(8,'0');};
@@ -46,9 +46,23 @@ export const duracionDe=n=>n?(n-1)*RITMO_MS:0;
 // ({capa,total,escritas}); bloqueo: motivo de pausa del integrador (socket, turno, anomalía…); forzar: «Enviar ahora» (opcional).
 // Margen de arranque de la composición (cada tick es de 400 ms) y holgura mínima para no empezar algo que no cabe.
 export const ARRANQUE_COMPOSICION_MS=1500;
+// Capacidad de publicación (EXP10): sin tope fijo de operaciones; cada límite sale de algo comprobable. Devuelve todos los límites evaluados.
+//  · compuerta: más de COMPOSICION.maxOps sin verificación en Gartic real, solo con permiso explícito del usuario (permitirSinVerificar).
+//  · recuperación: base + plan deben caber en el registro de la lista del turno del emisor (listaMax); si no, tras un corte no se podría
+//    conciliar con el servidor y la publicación no sería recuperable.
+//  · persistencia: proyecto + libro deben caber en el almacenamiento libre; sin checkpoint no hay recuperación.
+//  · tiempo: lo decide decidirComposicion con el reloj (limitado: que quepa; ilimitado: aviso del arranque del reloj; desconocido: bloqueado).
+export const RELOJ_ARRANCADO_MS=37500;
+export function capacidadPublicacion({ops,permitirSinVerificar=false,listaMax=null,baseN=0,bytesNecesarios=null,bytesDisponibles=null}={}){const limites=[],motivos=[];
+ const lim=(nombre,ok,valor,maximo,fuente,motivo)=>{limites.push({nombre,ok,valor,maximo,fuente});if(!ok)motivos.push(motivo);};
+ lim('verificacion-real',ops<=COMPOSICION.maxOps||permitirSinVerificar,ops,permitirSinVerificar?null:COMPOSICION.maxOps,`política: sin verificación en Gartic real por encima (medido en real: ${COMPOSICION.verificadoReal})`,
+  `${ops} operaciones superan lo que se publica sin verificación en Gartic real (${COMPOSICION.maxOps}; medido en real: ${COMPOSICION.verificadoReal}). Solo para pruebas: activa «Permitir publicaciones mayores que lo verificado en Gartic real»`);
+ if(listaMax!=null)lim('recuperacion',baseN+ops<=listaMax,baseN+ops,listaMax,'registro de la lista del turno del emisor',`la lista del turno quedaría en ${baseN+ops} elementos y el registro de recuperación admite ${listaMax}: tras un corte no se podría comprobar con el servidor`);
+ if(bytesNecesarios!=null&&bytesDisponibles!=null)lim('persistencia',bytesNecesarios<=bytesDisponibles,bytesNecesarios,bytesDisponibles,'almacenamiento de la extensión',`el proyecto con su libro (${(bytesNecesarios/1e6).toFixed(1)} MB) no cabe en el almacenamiento libre (${(bytesDisponibles/1e6).toFixed(1)} MB): el progreso no sería recuperable`);
+ return {ok:!motivos.length,limites,motivos};}
 const cabeComposicion=(dur,reloj,turnoMs)=>{const margen=Math.max(5000,.1*(turnoMs||0));return {margen,necesario:dur*1.5+3000+margen,minimo:dur*1.2+3000+margen,envioEnMs:reloj.ms-(dur*1.5+3000+margen)};};
 // Decisión de la composición (turno vacío). composicion: lo que el integrador calculó ({snapshot,estado:'lista'|'bloqueada',motivo,duracionMs,…}).
-function decidirComposicion(base,{doc,libro,reloj,turnoMs,forzar,automatico,modo,composicion}){
+function decidirComposicion(base,{doc,libro,reloj,turnoMs,forzar,automatico,modo,composicion,capacidad=null}){
  const el=elegible(doc,libro,{modo});base.avisos.push(...el.avisos);
  if(!el.ok)return {...base,estado:'pausado',motivo:'Borrador entre capas: no se puede publicar como composición ('+el.motivos.join(' · ')+'). No se envía nada.',accion:null,composicion:{estado:'bloqueada',motivos:el.motivos}};
  const snap=instantanea(doc);
@@ -57,12 +71,17 @@ function decidirComposicion(base,{doc,libro,reloj,turnoMs,forzar,automatico,modo
  const dur=composicion.duracionMs,info={estado:'lista',snapshot:snap.huella,operaciones:composicion.operaciones,duracionMs:dur,fidelidad:composicion.fidelidad??null};
  const b={...base,duracionMs:dur,composicion:info};
  // Turno sin límite confirmado: no hay plazo que obligue a enviar (tampoco con el automático); solo «Enviar ahora».
+ // Capacidad (EXP10): sin ella no se publica, ni siquiera con «Enviar ahora».
+ if(capacidad&&!capacidad.ok)return {...b,estado:'pausado',motivo:'Composición no publicable: '+capacidad.motivos.join(' · ')+'. No se envía nada.',accion:null,capacidad,composicion:{...info,estado:'bloqueada',motivos:capacidad.motivos}};
+ if(capacidad)b.capacidad=capacidad;
+ if(reloj?.clase==='I'&&dur>RELOJ_ARRANCADO_MS)b.avisos=[...b.avisos,`Si el anfitrión arranca el reloj quedan ≈37 s (≈${Math.floor(RELOJ_ARRANCADO_MS/RITMO_MS)} operaciones): lo que falte quedará como publicación interrumpida, recuperable con «Comprobar y reanudar»`];
  if(reloj?.clase==='I'){if(forzar)return {...b,estado:'preparando',motivo:'Envío de la composición solicitado (turno sin límite)',accion:{tipo:'enviar-composicion',snapshot:snap.huella},envioEnMs:0,ilimitado:true};
   return {...b,estado:'local',motivo:`Turno sin límite (reloj detenido por Gartic): composición lista (${composicion.operaciones} operaciones, ≈${Math.ceil(dur/1000)} s). Se envía solo con «Enviar ahora».`,accion:null,ilimitado:true};}
- if(!automatico&&!forzar)return {...b,estado:'local',motivo:'Envío automático desactivado (composición lista)',accion:null};
  if(!reloj||reloj.clase==='C'||!Number.isFinite(reloj.ms))return {...b,estado:'pausado',motivo:'Tiempo del turno desconocido'+(reloj?.motivo?` (${reloj.motivo})`:'')+': la composición se envía entera de una vez y necesita el reloj del turno (partida individual con velocidad conocida).',accion:null,sinReloj:true};
  const t=cabeComposicion(dur,reloj,turnoMs);
  if(reloj.ms<t.minimo)return {...b,estado:'pausado',motivo:`No cabe: la composición necesita ≈${Math.ceil(t.minimo/1000)} s y quedan ≈${Math.floor(reloj.ms/1000)} s. No se inicia un envío que quedaría incompleto.`,accion:null,noCabe:true,necesarioMs:t.minimo};
+ // El aviso de «automático desactivado» va DESPUÉS de comprobar el tiempo (EXP10): si no cabe o el tiempo es desconocido, se dice eso.
+ if(!automatico&&!forzar)return {...b,estado:'local',motivo:'Envío automático desactivado (composición lista)',accion:null};
  if(forzar||t.envioEnMs<=ARRANQUE_COMPOSICION_MS)return {...b,estado:'preparando',motivo:forzar?'Envío de la composición solicitado':'Hay que empezar a enviar la composición para que quepa en el turno',accion:{tipo:'enviar-composicion',snapshot:snap.huella},envioEnMs:0,necesarioMs:t.necesario};
  return {...b,estado:'local',motivo:`Composición lista (${composicion.operaciones} operaciones, ≈${Math.ceil(dur/1000)} s): envío automático en ${Math.ceil(t.envioEnMs/1000)} s`,accion:null,envioEnMs:t.envioEnMs,necesarioMs:t.necesario};}
 // Composición interrumpida: continuar SOLO el sufijo liberado (tras conciliar con la lista del servidor), si cabe.
@@ -74,7 +93,7 @@ function decidirContinuacion(base,{libro,reloj,turnoMs,comp,automatico=true,forz
  if(!reloj||reloj.clase==='C'||!Number.isFinite(reloj.ms))return {...base,estado:'pausado',motivo:'Envío parcial de la composición: tiempo del turno desconocido, no se continúa',accion:null,composicion:info,sinReloj:true};
  const t=cabeComposicion(dur,reloj,turnoMs);if(reloj.ms<t.minimo)return {...base,estado:'pausado',motivo:`Envío parcial de la composición: lo que falta (${faltan} operaciones) ya no cabe en el turno. Lo enviado se queda en Gartic.`,accion:null,composicion:info,noCabe:true};
  return {...base,estado:'preparando',motivo:`Continuando la composición: faltan ${faltan} de ${r.total}`,accion:{tipo:'continuar-composicion'},composicion:info,duracionMs:dur};}
-export function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloqueo=null,forzar=false,modo='estandar',automatico=true,usarComposicion=false,composicion=null}){
+export function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloqueo=null,forzar=false,modo='estandar',automatico=true,usarComposicion=false,composicion=null,capacidad=null}){
  const f=frontera(doc,libro),filas=[],avisos=[];
  doc.capas.forEach((c,i)=>{const pend=pendientesDe(doc,c,libro).length,env=enviadasDe(c,libro);let tipo;
   if(i<f)tipo=pend?'excluida':'enviada';else if(i===f)tipo=pend?'en-vivo-pendiente':'en-vivo';else tipo=!pend?'vacia':c.visible?'local':'oculta';
@@ -88,7 +107,7 @@ export function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloq
  // Divergencia: algo enviado ya no está en el contenido local (p. ej. se vació la capa). Gartic lo conserva: no se sigue enviando.
  const perdida=doc.capas.find(c=>{const ef=new Set(doc.efectivas(c));return c.historial.some(e=>e.v&&(e.publicada||enLibro(libro,e.local))&&!ef.has(e));});
  if(perdida)return {...base,estado:'error',motivo:`«${perdida.nombre}»: se quitó en local contenido que ya está en Gartic (no se puede retirar del álbum)`,accion:null};
- if(enCurso)return {...base,estado:'enviando',motivo:enCurso.composicion?`Enviando la composición: ${enCurso.escritas}/${enCurso.total} escritas en el socket`:`Enviando «${doc.capa(enCurso.capa).nombre}»: ${enCurso.escritas}/${enCurso.total} escritas en el socket`,accion:null,...(enCurso.composicion?{composicion:{estado:'enviando'}}:{})};
+ if(enCurso)return {...base,estado:'enviando',motivo:enCurso.composicion?`Enviando la composición: ${enCurso.escritas}/${enCurso.total} escritas en el socket${enCurso.lotes>1?` · lote ${enCurso.lote}/${enCurso.lotes}`:''}`:`Enviando «${doc.capa(enCurso.capa).nombre}»: ${enCurso.escritas}/${enCurso.total} escritas en el socket`,accion:null,...(enCurso.composicion?{composicion:{estado:'enviando'}}:{})};
  const comp=libro?.composicionActiva?.()||null;
  if(bloqueo)return {...base,estado:'pausado',motivo:bloqueo,accion:null,...(comp?{composicion:(r=>({...r,estadoLibro:r.estado,estado:'parcial'}))(libro.resumenComposicion(comp.id))}:{})};
  if(comp)return decidirContinuacion(base,{libro,reloj,turnoMs,comp,automatico,forzar});
@@ -96,7 +115,7 @@ export function estadoEnvio({doc,libro,reloj=null,turnoMs=null,enCurso=null,bloq
  if(!vis.length)return {...base,estado:escritas?(verificadas===escritas?'verificado':'verificacion'):'local',motivo:escritas?(verificadas===escritas?'Todo lo enviado está en la lista del servidor':`${escritas} operación(es) escritas en el socket; la comprobación final es el álbum`):'Nada que enviar todavía',accion:null};
  const L=vis[0],hiddenDebajo=cand.filter(r=>!r.visible&&doc.capas.findIndex(c=>c.id===r.id)<doc.capas.findIndex(c=>c.id===L.id));
  for(const r of hiddenDebajo)avisos.push(`«${r.nombre}» está oculta: al enviar las de encima quedará fuera`);
- if(usarComposicion&&f<0&&!libro?.ops.size&&!libro?.planes.length&&necesitaComposicion(doc,{modo}))return decidirComposicion(base,{doc,libro,reloj,turnoMs,forzar,automatico,modo,composicion});
+ if(usarComposicion&&f<0&&!libro?.ops.size&&!libro?.planes.length&&necesitaComposicion(doc,{modo}))return decidirComposicion(base,{doc,libro,reloj,turnoMs,forzar,automatico,modo,composicion,capacidad});
  const plan=planDe(doc,libro,L.id,{modo});
  if(!plan.compatible)return {...base,estado:'pausado',motivo:`«${L.nombre}» no se puede enviar fielmente: `+[...new Set(plan.incidencias.map(x=>x.detalle))].join(' · '),accion:null,plan,incompatible:L.id};
  const enVivo=doc.capas.findIndex(c=>c.id===L.id)===f;

@@ -24,7 +24,8 @@
  const AJUSTES='gltCapas',BORRADOR='gltCapas:borrador',REFS='gltCapas:refs',FORMATO=1,MAX_CAPAS=8,REF0=7000000,MAX_IMPORT=5*1024*1024;
  const store={get:k=>new Promise(r=>{try{chrome.storage.local.get(k,d=>r(d||{}));}catch{r({});}}),
   set:(o,cb)=>{try{chrome.storage.local.set(o,()=>{const e=chrome.runtime?.lastError;cb?.(e?String(e.message||e):null);});}catch(e){cb?.(String(e?.message||e));}}};
- const MAX_GUARDADO=4000000,normalTurnos=new Set();
+ // Guardado: hasta 8 MB (bajo la cuota de 10 MB de chrome.storage.local); la capacidad comprueba además lo libre de verdad (EXP10).
+ const MAX_GUARDADO=8000000,normalTurnos=new Set();
  let ajustes={activo:false,envio:true,repintado:false},ventanaCapas=null,estadoActual=()=>null,composicionActual=()=>null;
  // Participantes vistos en el vestíbulo (solo el número): el reloj solo vale como estimación en una partida individual; con más
  // jugadores (o sin saberlo) el turno puede terminar antes y no hay envío automático (clase C).
@@ -109,11 +110,11 @@
    // un nuevo montaje en el mismo turno (p. ej. justo tras recargar) dejaba de ofrecer el borrador guardado (K1 intermitente).
    if(borradorGuardado&&!libro.ops.size&&doc.capas.every(c=>!c.historial.length)){if(vivo?.doc===doc)vivo=null;store.set({[REFS]:sigRefGuardado});return;}
    vivo={clave,doc,libro};
-   const p=empaquetarProyecto(doc,libro),n=JSON.stringify(p).length;
+   const t0g=performance.now(),p=empaquetarProyecto(doc,libro),n=JSON.stringify(p).length;tamProyecto=n;costeGuardado=performance.now()-t0g;
    if(n>MAX_GUARDADO){errorGuardado=`El proyecto (${Math.round(n/1e6)} MB) supera el límite de guardado: sigue en memoria; exporta el JSON`;store.set({[REFS]:sigRefGuardado});pintarPanel();return;}
    store.set({[BORRADOR]:p,[REFS]:sigRefGuardado},e=>{const antes=errorGuardado;errorGuardado=e?'No se pudo guardar el borrador: '+e:null;if(antes!==errorGuardado)pintarPanel();});};
   // El guardado (serializar y escribir todo el proyecto) no se hace en mitad de un trazo: se pospone mientras dure, como mucho 3 s.
-  let ultimaEdicion=0,guardarDesde=0;const guardarCuando=()=>{if(trazoEnCurso()&&Date.now()-guardarDesde<3000){guardarT=setTimeout(guardarCuando,150);return;}guardarDesde=0;persistir();};
+  let ultimaEdicion=0,guardarDesde=0,costeGuardado=0;const guardarCuando=()=>{if(trazoEnCurso()&&Date.now()-guardarDesde<3000){guardarT=setTimeout(guardarCuando,150);return;}guardarDesde=0;persistir();};
   const guardar=()=>{ultimaEdicion=Date.now();if(!guardarDesde)guardarDesde=Date.now();clearTimeout(guardarT);guardarT=setTimeout(guardarCuando,300);};
   // ── Capas en el lienzo ──
   const zBase=2;
@@ -236,12 +237,12 @@
   // Diagnóstico exportable (sin datos de cuenta ni de sala): instantánea, validación, plan y estado de cada operación en el libro.
   function diagnosticoComposicion(){const c=libro?.composiciones?.at(-1);return {schema:'glt-capas-composicion-diagnostico-v1',fecha:new Date().toISOString(),turno:doc?.turno??null,ajuste:!!ajustes.repintado,
    entorno:entorno(),politica:sync?{estado:sync.estado,motivo:sync.motivo,composicion:sync.composicion??null}:null,
-   calculando:calculando?{snapshot:calculando.snapshot,solicitud:calculando.solicitud}:null,envioAutomatico:!!ajustes.envio,temporal,reloj:relojVisto,relojGartic:relojGartic(),ordenExplicita:forzar?{t:forzar.t,snapshot:forzar.snapshot}:null,inicios,bloqueo:bloqueo||rechazo?.motivo||null,enCurso:envio?{total:envio.total,escritas:envio.escritas,parada:envio.parada,detenidoPorUsuario:!!envio.detener,temporalAlEmpezar:envio.temporal0,relojArranco:envio.relojArranco}:null,
+   calculando:calculando?{snapshot:calculando.snapshot,solicitud:calculando.solicitud}:null,envioAutomatico:!!ajustes.envio,sinVerificarReal:ajustes.sinVerificar===true,capacidad,temporal,reloj:relojVisto,relojGartic:relojGartic(),ordenExplicita:forzar?{t:forzar.t,snapshot:forzar.snapshot}:null,inicios,bloqueo:bloqueo||rechazo?.motivo||null,enCurso:envio?{total:envio.total,escritas:envio.escritas,parada:envio.parada,detenidoPorUsuario:!!envio.detener,temporalAlEmpezar:envio.temporal0,relojArranco:envio.relojArranco}:null,
    album:'sin verificar: GLT no lee el álbum; «escrita» = salió por el socket, «verificada» = consta en la lista del servidor (no en los píxeles)',calculo:comp?{...comp,items:undefined,planCalculado:undefined,plan:comp.planCalculado??comp.items??null,planAceptado:!!comp.items}:null,
    libro:c?{...libro.resumenComposicion(c.id),operaciones:c.locales.map((l,k)=>{const o=libro.ops.get(l);return {indice:k,estado:o?.estado??'liberada',idGartic:o?.idGartic??null,ref:o?.ref??null,v:c.items[k]};})}:null,anomalias:libro?.anomalias??[]};}
   function exportarDiagnostico(){const u=URL.createObjectURL(new Blob([JSON.stringify(diagnosticoComposicion(),null,1)],{type:'application/json'})),a=el('a',{href:u,download:`glt-capas-composicion-turno${doc?.turno??''}-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'')}.json`});
    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);say('Diagnóstico de la composición exportado (JSON)');}
-  composicionActual=()=>doc?{ajuste:!!ajustes.repintado,calculando:calculando?{snapshot:calculando.snapshot}:null,calculo:comp?{snapshot:comp.snapshot,estado:comp.estado,motivo:comp.motivo,operaciones:comp.operaciones??null,pinceles:comp.validacion?.pinceles??null,rectangulos:comp.validacion?.rectangulos??null,predictores:comp.validacion?.predictores??null,duracionMs:comp.duracionMs??null,fidelidad:comp.fidelidad??null,ms:comp.ms??null,origen:comp.origen??null,error:comp.error??null,optimizacion:comp.optimizacion??null}:null,
+  composicionActual=()=>doc?{ajuste:!!ajustes.repintado,calculando:calculando?{snapshot:calculando.snapshot}:null,calculo:comp?{snapshot:comp.snapshot,estado:comp.estado,motivo:comp.motivo,operaciones:comp.operaciones??null,pinceles:comp.validacion?.pinceles??null,rectangulos:comp.validacion?.rectangulos??null,predictores:comp.validacion?.predictores??null,duracionMs:comp.duracionMs??null,fidelidad:comp.fidelidad??null,ms:comp.ms??null,origen:comp.origen??null,error:comp.error??null,optimizacion:comp.optimizacion??null,capacidad}:null,
    raster:comp?.validacion?.raster??null,politica:sync?.composicion??null,libro:libro?.composiciones?.length?libro.resumenComposicion(libro.composiciones.at(-1).id):null,instantanea:N.instantanea(doc).huella}:null;
   sig.addEventListener('abort',()=>{composicionActual=()=>null;},{once:true});
   // Despacho del emisor (programada, escrita, cancelada…): al libro, que detecta escrituras no solicitadas (R1).
@@ -271,6 +272,7 @@
   const VOLUNTARIAS=new Set([PARADA_USUARIO,'pestaña oculta']);
   function parar(m){if(!envio||envio.parada)return;envio.parada=m;for(const o of envio.plan.ops){if(envio.libro.estadoDe(o.local)!=='encolada')continue;const lo=envio.libro.ops.get(o.local),ref=lo.ref;
    if(VOLUNTARIAS.has(m)&&lo.paquetes?.some(p=>p.stage==='written'))continue;P()?.cancelPending?.(o.v[0]>=3?{actionId:ref}:{sourceStrokeId:ref});}}
+  const LOTE=50;// operaciones por lote: unidad de checkpoint y de progreso (no cambia ningún mensaje)
   async function enviarPlan(plan,origen){const d=N.decidir({plan,estado:instantanea(),reloj:null,libro,sinPresupuesto:true});
    // Preflight no superado: aviso transitorio (se vuelve a evaluar en 2 s); no envía nada ni toca el libro. Una orden explícita
    // rechazada se anula: no queda pendiente para dispararse más tarde.
@@ -282,11 +284,12 @@
    inicios=[...inicios.slice(-9),{...origen,turno:doc?.turno??null,operaciones:plan.ops.length,composicion:!!plan.composicion,fecha:new Date().toISOString()}];
    const st=P().status(),D=doc,LB=libro;try{LB.abrir(plan);}catch(e){bloqueo='No se puede enviar: '+e.message;return;}
    // El libro se guarda al abrir el plan y cada ≤1 s durante el envío (marca enCurso): una recarga a mitad no lo olvida ni lo duplica.
-   const abierto=LB.planes.at(-1);if(abierto&&!abierto.cerrado)abierto.enCurso=true;let guardadoEnvio=0;const guardarEnvio=()=>{if(D===doc){guardadoEnvio=Date.now();clearTimeout(guardarT);persistir();}};envio={plan,libro:LB,doc:D,capa:plan.capas[0],total:plan.ops.length,escritas:0,parada:null,detener:false,temporal0:origen?.temporal??null,relojArranco:null,composicion:!!plan.composicion,base:{turno:st.turn,rondas:st.roundsEnded,reenviadas:st.resync?.resent||0,socket:st.captured}};guardarEnvio();pintarPanel();
+   const abierto=LB.planes.at(-1);if(abierto&&!abierto.cerrado)abierto.enCurso=true;let guardadoEnvio=0;const guardarEnvio=()=>{if(D===doc){guardadoEnvio=Date.now();clearTimeout(guardarT);persistir();}};envio={plan,libro:LB,doc:D,capa:plan.capas[0],total:plan.ops.length,escritas:0,parada:null,detener:false,temporal0:origen?.temporal??null,relojArranco:null,composicion:!!plan.composicion,lote:1,lotes:Math.ceil(plan.ops.length/LOTE),base:{turno:st.turn,rondas:st.roundsEnded,reenviadas:st.resync?.resent||0,socket:st.captured}};guardarEnvio();pintarPanel();
    const ord=plan.composicion?ordenesComposicion:(o,ref)=>ordenes(o,ref);
-   try{for(const o of plan.ops){
+   try{for(const [i,o] of plan.ops.entries()){
      for(;;){const m=motivoParada();if(m){parar(m);break;}const enVuelo=plan.ops.filter(x=>LB.estadoDe(x.local)==='encolada').length;if(enVuelo<VENTANA&&(P().status().queued||0)<VENTANA*2)break;await espera(30);}
-     if(envio.parada)break;if(Date.now()-guardadoEnvio>1000)guardarEnvio();LB.encolada(o.local);const ref=LB.ops.get(o.local).ref;
+     // Checkpoint: al cerrar cada lote y, entre lotes, cada segundo si guardar es barato (proyectos normales, como en EXP7/EXP9) o cada 5 s si es caro.
+     if(envio.parada)break;if(i>0&&i%LOTE===0){envio.lote=i/LOTE+1;guardarEnvio();}else if(Date.now()-guardadoEnvio>(costeGuardado<30?1000:5000))guardarEnvio();LB.encolada(o.local);const ref=LB.ops.get(o.local).ref;
      for(const ev of ord(plan.composicion?o.v:o,ref))if(P().event(ev)===false){parar('el emisor no admitió una operación');break;}if(envio.parada)break;}
     for(let i=0;i<800&&plan.ops.some(x=>LB.estadoDe(x.local)==='encolada');i++){const m=!envio.parada&&motivoParada();if(m)parar(m);await espera(25);}
    }finally{const par=envio.parada,esComp=envio.composicion,ini=inicios.at(-1);if(ini)Object.assign(ini,{parada:par||null,detenidoPorUsuario:!!envio.detener,relojArranco:envio.relojArranco,escritas:envio.escritas});LB.cerrar(par||'completo');N.marcarEnviadas(D,LB);envio=null;
@@ -295,6 +298,7 @@
     if(D===doc){if(par)reanudarSiSeguro();guardar();apilar();pintarPanel();}else{try{store.set({[BORRADOR]:empaquetarProyecto(D,LB),[REFS]:Math.max(sigRefGuardado,LB.sigRef)});}catch{}}}}
   // Reanudar solo si se prueba sin duplicados ni desorden: tras una parada sin pérdida de socket (lo no escrito consta cancelado),
   // automáticamente; tras perder el socket o recargar, solo a petición y con la lista del servidor (conciliar).
+  const BARRERA_MS=2000;
   function reanudarSiSeguro({conLista=false}={}){if(!doc||!libro)return false;
    // El motivo de la última parada viene del libro (persistente): tras perder el socket o recargar, solo con la lista del servidor.
    const ult=libro.planes.at(-1)?.motivo||null,porSocket=CON_LISTA.has(ult)||[...libro.ops.values()].some(o=>o.estado==='incierta');
@@ -302,6 +306,10 @@
    const ca=libro.composicionActiva?.(),trasRecarga=[...libro.ops.values()].some(o=>o.estado==='incierta')||libro.planes.some(p=>/^restaurado tras recarga/.test(p.motivo||''));
    if(conLista&&ca&&N.instantanea(doc).huella!==ca.id){bloqueo='Publicación interrumpida: el proyecto cambió desde que empezó la publicación; el plan anterior no se continúa (deshaz los cambios o publica en otro turno)';return false;}
    if(conLista){const tl=P()?.turnLog?.();if(!tl||tl.turn!==doc.turno||!tl.base){bloqueo='No hay lista del servidor para este turno todavía: no se reanuda';return false;}
+    // Barrera (EXP10): tras un corte de socket o una recarga, la lista del servidor solo vale si llegó al menos BARRERA_MS después del corte; antes
+    // podría faltar una operación del socket viejo que el servidor aún no había procesado (y se reenviaría duplicada). Mitigación, no prueba.
+    if(porSocket||trasRecarga){const corte=Math.max(tl.base.cierre||0,trasRecarga?Math.round(performance.timeOrigin):0),hueco=tl.base.at!=null&&corte?tl.base.at-corte:null;
+     if(hueco!=null&&hueco<BARRERA_MS){bloqueo=`Publicación interrumpida: la lista del servidor llegó ${hueco} ms después del corte (menos de ${BARRERA_MS/1000} s); podría faltar una operación en tránsito. Recarga la página para obtener una lista nueva`;return false;}}
     if(ca&&trasRecarga){// Tras recargar: solo vale la lista que devolvió el SERVIDOR (ningún elemento propio posterior), comprobada por contenido.
      if(tl.overflow){bloqueo='Publicación interrumpida: la lista del servidor es demasiado larga para comprobarla';return false;}
      if(tl.items.some(x=>x.o!=='s')){bloqueo='Publicación interrumpida: la lista del turno incluye escrituras posteriores a la recarga; no es solo la del servidor';return false;}
@@ -310,10 +318,17 @@
    const r=N.reanudable(doc,libro,{conLista});if(!r.ok){bloqueo='No se reanuda: '+r.motivo;return false;}
    // Solo se guarda si algo cambió (un guardado de más reescribiría el contador de referencias con el valor en memoria).
    const cambio=r.liberadas.length>0||conLista;if(cambio)salSeq++;if(conLista){for(const p of libro.planes)if(CON_LISTA.has(p.motivo))p.motivo+=' (conciliado)';}bloqueo=null;if(cambio)guardar();return true;}
-  let temporal='DESCONOCIDO',relojVisto=null,syncT=0;
+  // ── Capacidad de publicación (EXP10): cuota de almacenamiento real (cada 10 s), registro del emisor y compuerta explícita. ──
+  let cuota={libre:null,t:0},tamProyecto=0;
+  const medirCuota=()=>{if(Date.now()-cuota.t<10000)return;cuota.t=Date.now();try{chrome.storage.local.getBytesInUse(null,u=>{if(chrome.runtime.lastError)return;const Q=chrome.storage.local.QUOTA_BYTES||10485760;cuota.libre=Math.max(0,Math.min(MAX_GUARDADO,Q-u+tamProyecto-262144));});}catch{}};
+  function capacidadActual(){if(!comp||comp.estado!=='lista'||!comp.items)return null;medirCuota();const tl=P()?.turnLog?.();
+   if(comp.bytesLibro==null)comp.bytesLibro=Math.round(JSON.stringify(comp.items).length*2.2);// ítems congelados + registro de cada operación
+   return N.capacidadPublicacion({ops:comp.items.length,permitirSinVerificar:ajustes.sinVerificar===true,listaMax:tl?.base?.max??null,baseN:tl?.items?.length??0,
+    bytesNecesarios:cuota.libre==null?null:tamProyecto+comp.bytesLibro,bytesDisponibles:cuota.libre});}
+  let temporal='DESCONOCIDO',relojVisto=null,syncT=0,capacidad=null;
   function tick(){if(sig.aborted||!doc||!libro||normal)return;syncT=Date.now();const rt=relojTurno(),{reloj,turnoMs}=rt;temporal=rt.temporal;relojVisto=reloj;
    if(rechazo&&Date.now()-rechazo.t>2000)rechazo=null;const fz=forzado();
-   sync=N.estadoEnvio({doc,libro,reloj,turnoMs,enCurso:envio?{capa:envio.capa,total:envio.total,escritas:envio.escritas,composicion:envio.composicion}:null,bloqueo:bloqueo||rechazo?.motivo||null,forzar:fz,automatico:!!ajustes.envio,usarComposicion:!!ajustes.repintado,composicion:comp});
+   sync=N.estadoEnvio({doc,libro,reloj,turnoMs,enCurso:envio?{capa:envio.capa,total:envio.total,escritas:envio.escritas,composicion:envio.composicion,lote:envio.lote,lotes:envio.lotes}:null,bloqueo:bloqueo||rechazo?.motivo||null,forzar:fz,automatico:!!ajustes.envio,usarComposicion:!!ajustes.repintado,composicion:comp,capacidad:(capacidad=ajustes.repintado?capacidadActual():null)});
    sync.temporal=temporal;const a=sync.accion;
    if(envio&&!envio.relojArranco&&envio.temporal0==='ILIMITADO_CONFIRMADO'&&temporal!=='ILIMITADO_CONFIRMADO'){envio.relojArranco=new Date().toISOString();say('El reloj del turno ha arrancado durante el envío: quedan ≈37 s; lo que no quepa quedará sin enviar (no se reenvía nada)',6000);}
    // Origen de cada inicio de envío (diagnóstico): orden explícita o decisión automática, con el ajuste y el estado temporal.
@@ -424,6 +439,7 @@
       enviada:C.estado==='verificada'||C.estados?.verificada===C.total?`Composición enviada y comprobada con la lista del servidor (${C.total})`:`Composición enviada a nivel de transporte (${C.total} operaciones) · álbum no verificado`}[C.estado];
      if(txt)caja.append(el('div',{class:'glt-capas-sub glt-capas-composicion','data-composicion':C.estado,text:txt}));}
     for(const a of sync.avisos)caja.append(el('div',{class:'glt-capas-sub glt-capas-aviso-envio',text:'⚠ '+a}));
+    if(ajustes.sinVerificar===true&&ajustes.repintado)caja.append(el('div',{class:'glt-capas-sub glt-capas-aviso-envio',text:'⚠ Publicaciones mayores que lo verificado en Gartic real PERMITIDAS (experimental)'}));
     // «Enviar ahora» solo cuando hay algo listo: con composición, solo con el plan calculado y aceptado (nunca mientras se prepara) y
     // con un estado posterior a la última edición (si no, el botón respondería a la instantánea anterior).
     if(C&&ultimaEdicion>=syncT)claveSync='';// estado anterior a la edición: el próximo pulso vuelve a pintar el panel
@@ -475,10 +491,11 @@
   const ver=el('button',{type:'button',onclick:()=>{ventanaCapas?.restore();ventanaCapas?.focus();}},['Mostrar el panel']);
   const cbE=el('input',{type:'checkbox',name:'capasEnvio'});cbE.checked=ajustes.envio!==false;cbE.addEventListener('change',()=>{ajustes={...ajustes,envio:cbE.checked};guardarAjustes();});
   const cbR=el('input',{type:'checkbox',name:'capasRepintado'});cbR.checked=!!ajustes.repintado;cbR.addEventListener('change',()=>{ajustes={...ajustes,repintado:cbR.checked};guardarAjustes();});
-  seccion=el('details',{class:'glt-core-addon glt-capas-addon'},[el('summary',{},[el('span',{text:'▤ CAPAS (EXPERIMENTAL)'})]),el('label',{},[cb,el('span',{text:'Activar capas'})]),el('label',{},[cbE,el('span',{text:'Enviar las capas a Gartic automáticamente'})]),el('label',{},[cbR,el('span',{text:'Repintado multicapa (experimental): publicar como composición el borrador entre capas'})]),
+  const cbV=el('input',{type:'checkbox',name:'capasSinVerificar'});cbV.checked=ajustes.sinVerificar===true;cbV.addEventListener('change',()=>{ajustes={...ajustes,sinVerificar:cbV.checked};guardarAjustes();});
+  seccion=el('details',{class:'glt-core-addon glt-capas-addon'},[el('summary',{},[el('span',{text:'▤ CAPAS (EXPERIMENTAL)'})]),el('label',{},[cb,el('span',{text:'Activar capas'})]),el('label',{},[cbE,el('span',{text:'Enviar las capas a Gartic automáticamente'})]),el('label',{},[cbR,el('span',{text:'Repintado multicapa (experimental): publicar como composición el borrador entre capas'})]),el('label',{},[cbV,el('span',{text:'Permitir publicaciones mayores que lo verificado en Gartic real (solo pruebas; sigue limitado por tiempo, recuperación y almacenamiento)'})]),
    el('small',{text:'Desactivado por defecto. Solo en turnos estándar (NORMAL). Las capas se envían de abajo arriba cuando el reloj del turno lo exige (solo en partidas individuales); lo enviado no se puede retirar y lo que quede por debajo ya no admite trazos. «Listo» sigue siendo independiente. Lazo y relleno no están disponibles en capas.'}),ver]);
   host.append(seccion);return true;}
- store.get(AJUSTES).then(d=>{ajustes={...ajustes,...(d?.[AJUSTES]||{})};if(seccion){const cb=seccion.querySelector('[name=capas]');if(cb)cb.checked=!!ajustes.activo;const ce=seccion.querySelector('[name=capasEnvio]');if(ce)ce.checked=ajustes.envio!==false;const cr=seccion.querySelector('[name=capasRepintado]');if(cr)cr.checked=!!ajustes.repintado;}if(ajustes.activo)NC.remountFeatures();});
+ store.get(AJUSTES).then(d=>{ajustes={...ajustes,...(d?.[AJUSTES]||{})};if(seccion){const cb=seccion.querySelector('[name=capas]');if(cb)cb.checked=!!ajustes.activo;const ce=seccion.querySelector('[name=capasEnvio]');if(ce)ce.checked=ajustes.envio!==false;const cr=seccion.querySelector('[name=capasRepintado]');if(cr)cr.checked=!!ajustes.repintado;const cv=seccion.querySelector('[name=capasSinVerificar]');if(cv)cv.checked=ajustes.sinVerificar===true;}if(ajustes.activo)NC.remountFeatures();});
  // El ajuste puede cambiar fuera de la casilla (otra pestaña, restaurar una copia de seguridad): se sigue y se vuelve a montar.
  try{chrome.storage.onChanged.addListener((ch,area)=>{if(area!=='local'||!ch[AJUSTES])return;const antes=!!ajustes.activo;ajustes={...ajustes,...(ch[AJUSTES].newValue||{activo:false})};
   const cb=seccion?.querySelector('[name=capas]');if(cb)cb.checked=!!ajustes.activo;if(antes!==!!ajustes.activo)NC.remountFeatures();});}catch{}
