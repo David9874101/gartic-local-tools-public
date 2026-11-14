@@ -24,3 +24,5 @@ v=verificarPublicacion(L,{paginas:[{ops:null,overflow:true,omitidas:0}]});ok('V1
 const L2=libro(10);L2.ops[9].estado='cancelada';L2.ops[9].idGartic=null;v=verificarPublicacion(L2,{paginas:[{ops:album({ops:L2.ops.slice(0,9)})}]});
 ok('V15 publicación parcial (una cancelada antes de salir): socket «parcial»; el álbum se compara con lo que sí salió',v.socket.estado==='parcial'&&v.socket.escritas===9&&v.album.estado==='coincide'&&v.album.esperadas===9,{socket:v.socket,album:v.album});
 const p=paginaDe(E,[{ops:[]},{ops:album(L).slice(0,10)},{ops:album(L)}]);ok('V16 asociación por ids: la página con más operaciones publicadas',p.indice===2&&p.coincidentes===50);
+v=verificarPublicacion(L,{paginas:[{n:51,omitidas:1,overflow:false,ops:album(L)}],rgba:{canales:0,px:0,max:0,W:1516,H:848}});
+ok('V17 página con un elemento ilegible (p. ej. null) y el resto igual: álbum «no-verificable» y píxeles «no-verificable», nunca aprobado',v.album.estado==='no-verificable'&&v.rgba.estado==='no-verificable'&&/no se pudieron leer/.test(v.album.motivo),{album:v.album.estado,rgba:v.rgba.estado});

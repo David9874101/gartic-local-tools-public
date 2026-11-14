@@ -44,7 +44,11 @@ export function verificarPublicacion(lb,{paginas=null,rgba=null}={}){const esp=e
  const pg=paginaDe(esp,paginas);let album,r;
  if(!Array.isArray(paginas)||!paginas.length)album={estado:'no-verificable',motivo:'no se ha recibido ninguna página del álbum (evento 9)'};
  else if(!pg)album={estado:'no-verificable',motivo:'ninguna página del álbum recibida contiene operaciones de esta publicación',paginas:paginas.length};
- else{const c=compararLista(esp,pg.pagina.ops);album={...c,pagina:pg.indice,omitidasPorElCanal:pg.pagina.omitidas||0};if(pg.pagina.overflow)album={estado:'no-verificable',motivo:'página del álbum demasiado grande para copiarla'};}
+ else{const c=compararLista(esp,pg.pagina.ops),om=pg.pagina.omitidas||0;album={...c,pagina:pg.indice,omitidasPorElCanal:om};
+  // Elementos de la página que el canal no pudo leer (no son operaciones de dibujo válidas): lo leído puede coincidir, pero la página
+  // ENTERA no se ha comprobado. Nunca un aprobado: «no-verificable» (si ya difiere, se mantiene «difiere»).
+  if(album.estado==='coincide'&&om>0)album={...album,estado:'no-verificable',motivo:`la página del álbum trae ${om} elemento(s) que no se pudieron leer: no se puede comprobar entera`};
+  if(pg.pagina.overflow)album={estado:'no-verificable',motivo:'página del álbum demasiado grande para copiarla'};}
  if(album.estado!=='coincide'&&album.estado!=='difiere')r={estado:'no-verificable',motivo:'sin página del álbum asociada'};
  else if(!rgba)r={estado:'no-verificable',motivo:'comparación de píxeles pendiente o no disponible'};
  else if(rgba.error)r={estado:'no-verificable',motivo:'comparación de píxeles: '+rgba.error};
