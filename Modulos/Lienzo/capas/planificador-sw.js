@@ -74,10 +74,24 @@
   for(let i=cola.length-1;i>=0;i--)if(cola[i].tab===tab&&(!m.solicitud||cola[i].solicitud===m.solicitud)){responder(cola.splice(i,1)[0],{ok:false,error:'cancelada',detalle:'cancelada por Capas'});n++;}
   if(actual&&actual.tab===tab&&!actual.respondida&&(!m.solicitud||actual.solicitud===m.solicitud)){abortar(actual,'cancelada','cancelada por Capas');n++;}
   responderFn({ok:true,canceladas:n});}
+ // Comparación RGBA para la verificación de publicaciones: listas de operaciones (predicción del plan y página del álbum), acotadas; se
+ // pinta en el documento oculto (lectura exacta, sin trabajo en la página). Una a la vez por pestaña; el resultado son solo recuentos.
+ const comparando=new Set();
+ async function compararListas(m,remitente,responderFn){const tab=remitente.tab.id;
+  const valida=L=>Array.isArray(L)&&L.length<=20000&&L.every(v=>Array.isArray(v)&&v.length>=3&&v.length<=LIM.maxNumerosPorOp);
+  if(typeof m.solicitud!=='string'||!ID.test(m.solicitud)||!valida(m.a)||!valida(m.b)){cuenta.rechazados++;responderFn({ok:false,error:'entrada',detalle:'listas no válidas'});return;}
+  let n=0;try{n=JSON.stringify([m.a,m.b]).length;}catch{n=Infinity;}if(n>LIM.maxBytes){cuenta.rechazados++;responderFn({ok:false,error:'entrada',detalle:'listas demasiado grandes'});return;}
+  if(comparando.has(tab)){responderFn({ok:false,error:'ocupado',detalle:'ya hay una comparación en curso'});return;}
+  comparando.add(tab);clearTimeout(tInactivo);
+  try{await preparar();const r=await Promise.race([chrome.runtime.sendMessage({type:TIPO_OCULTO,testigo,op:'comparar',solicitud:m.solicitud,a:m.a,b:m.b}),new Promise(x=>setTimeout(()=>x({ok:false,error:'tiempo',detalle:'la comparación superó 30 s'}),30000))]);
+   responderFn(r&&r.solicitud===m.solicitud||r?.error==='tiempo'?{ok:!!r.ok,canales:r.canales,px:r.px,max:r.max,W:r.W,H:r.H,ms:r.ms,error:r.ok?undefined:r.error,detalle:r.ok?undefined:texto(r.detalle),solicitud:m.solicitud}:{ok:false,error:'interno',detalle:'respuesta ajena a la solicitud'});}
+  catch(err){responderFn({ok:false,error:err?.codigo||'interno',detalle:texto(err)});}
+  finally{comparando.delete(tab);programarCierre();}}
  chrome.runtime.onMessage.addListener((m,remitente,responderFn)=>{
   if(!m||m.type!==TIPO)return;
   if(!remitenteValido(remitente)){cuenta.rechazados++;return;}
   if(m.op==='planificar'){planificar(m,remitente,responderFn);return true;}
+  if(m.op==='comparar'){compararListas(m,remitente,responderFn);return true;}
   if(m.op==='cancelar'&&(m.solicitud===undefined||(typeof m.solicitud==='string'&&ID.test(m.solicitud)))){cancelar(m,remitente,responderFn);return;}
   cuenta.rechazados++;responderFn({ok:false,error:'entrada',detalle:'operación no admitida'});});
  // Una pestaña cerrada o que navega fuera ya no espera nada.
