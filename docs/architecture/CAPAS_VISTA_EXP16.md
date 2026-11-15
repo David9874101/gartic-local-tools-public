@@ -91,6 +91,8 @@ Proyecto `1283trasosconborrador.json` (SHA-256 `4a4534f3…`, intacto) a 1516×8
   Los intervalos se solapan: **sin diferencia significativa** en ningún sentido. En reposo, 0 tareas largas en las dos versiones.
 
 ## 6. Hallazgo colateral (no corregido)
+> **Rectificado en EXP17** (`CAPAS_EXP17.md`, prioridad 2): era un error de diagnóstico. La capa activa del proyecto de referencia (c1) está oculta y bloqueada; con una capa dibujable, el toque llega a su lienzo y la escucha de EXP10 cancela en el mismo toque (`capas-cancelacion.mjs`, C1–C5, igual en EXP16). Además, la vista de §2 quedaba **debajo** de las capas del editor (z-index): corregido en EXP17 (`c5eb8c8`).
+
 La escucha `pointerdown` que EXP10 puso en el lienzo de cada capa para cancelar el cálculo de la composición al empezar a dibujar solo recibe toques reenviados desde los márgenes. Los toques directos sobre la superficie los gestiona el pintor sin ese evento del DOM: lo demostró V4 al usar el mismo enganche. Moverla al escenario cambiaría el comportamiento medido en EXP10 y requiere su propio perfil. Queda **pendiente**.
 
 ## 7. Revisión independiente (Codex)
