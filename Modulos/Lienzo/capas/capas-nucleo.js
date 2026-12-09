@@ -542,6 +542,8 @@ function elegibleDirecto(doc,libro,{modo='estandar'}={}){const m=[],avisos=[];
 // acotados; tolerancia 0 y fidelidad prevista exacta (0 px en la zona que cambian los borradores; fuera, idéntico a publicar sin borradores).
 function validarComposicion(snap,res,{raster=null}={}){const m=[],plan=res?.plan,{W,H}=COMPOSICION;
  m.push(...validarRaster(raster));
+ // Ráster no determinista (EXP18): las comprobaciones de fidelidad que siguen no significan nada con él (serían consecuencias): solo esa causa.
+ if(raster?.antes&&raster?.despues&&(!raster.antes.determinista||!raster.despues.determinista))return {ok:false,motivos:m};
  if(!Array.isArray(plan)||!plan.length)return {ok:false,motivos:['plan vacío o ausente']};
  // El tamaño del plan ya no lo decide la validación (exactitud): lo deciden la compuerta y las capacidades en la política (capacidadPublicacion).
  let pinceles=0,rect=0;
