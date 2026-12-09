@@ -91,7 +91,9 @@ try{
   check('E1 la edición sí ocurrió',edicion==='capa'?evid.edicion.activa0!==evid.edicion.activa1:antes.instantanea!==inmediato.instantanea,evid.edicion);
   await until(async()=>{const c=await comp();return c?.calculo?.estado&&c.calculo.snapshot===c.instantanea;},120000);
   const final=await comp(),mu=await muestras();check('E2 resultado final de la huella vigente y cero envíos',final.calculo.snapshot===final.instantanea&&tramas().length===f0,{estado:final.calculo.estado,snapshot:final.calculo.snapshot});
-  check('E3 el resultado de la huella vieja no se aplicó en ningún instante (muestreo cada 10 ms)',mu.vistas>20&&mu.viejos===0,mu);
+  // Cambiar de capa activa no cambia la huella: el cálculo en curso ES el vigente y su resultado debe aplicarse (no es «viejo»).
+  if(edicion==='capa')check('E3 cambiar de capa no cambia la huella: el resultado de ese cálculo se aplica (es el vigente)',evid.edicion.antes===evid.edicion.despues&&mu.viejos>0,mu);
+  else check('E3 el resultado de la huella vieja no se aplicó en ningún instante (muestreo cada 10 ms)',mu.vistas>20&&mu.viejos===0,mu);
  }else{
  const t=await trazo(pt,destino?{dx:destino[0]-pt[0],dy:destino[1]-pt[1]}:{});evid.toque=t;
  if(caso==='C3'){await sleep(300);const c=await comp();check('C3 toque sobre el panel (no es un trazo): el cálculo NO se cancela y no se dibuja nada',!t.canceladoAlPulsar&&!!c.calculando&&(await entradas())===n0,{t,calculando:!!c.calculando});
