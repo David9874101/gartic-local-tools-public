@@ -21,6 +21,7 @@ Rama `exp/glt-capas-exp18-depuracion`, sobre EXP17 (`da105a0`). **Sin partidas r
 | `93b434c` | El repintado del panel se aplaza al levantar el lápiz |
 | `1288eee` | El borrador se guarda como texto JSON |
 | `310e817` | Repintado incremental de la capa al terminar un trazo |
+| `bd59585` | Con ráster no determinista, `validarComposicion` también da un único motivo (visto sobre el instalable) |
 | `a8ae28b` | Pruebas: S6 intermitente (presupuesto), E3 con cambio de capa y fidelidad adversaria con el formato nuevo |
 
 ## 1. Skia Graphite bloquea la composición (hallazgo principal)
@@ -53,6 +54,7 @@ Rama `exp/glt-capas-exp18-depuracion`, sobre EXP17 (`da105a0`). **Sin partidas r
 - **Antes,** el panel encadenaba causa y consecuencias: no determinista · cambió durante el cálculo · ráster sin validar…
 - **Ahora** da un único motivo con la causa y el remedio: `chrome://flags/#skia-graphite` (en Brave, `brave://flags/#skia-graphite`) → «Disabled» y reiniciar.
 - La política no cambia: sigue bloqueando igual.
+- `bd59585`: lo mismo en `validarComposicion`, que añadía las consecuencias de fidelidad.
 
 ### Laboratorio
 - Las regresiones de EXP18 se ejecutan con `GLT_LAB_FLAGS=--disable-features=SkiaGraphite`, solo en el perfil temporal del laboratorio.
@@ -128,7 +130,7 @@ Mantener el bloqueo con el aviso (estado actual) o estudiar un criterio con tole
 
 ## 5. Regresiones (código final)
 Todo con Graphite desactivado en el perfil del laboratorio:
-- **Node:** 46/46; núcleo 270/270.
+- **Node:** 46/46; núcleo 271/271.
 - **Vista:** 10/10; robustez 7/7.
 - **Cancelación:**
   - C1–C4 6/6, 6/6, 4/4 y 6/6; C5 6/6;
@@ -151,3 +153,8 @@ Todo con Graphite desactivado en el perfil del laboratorio:
 - La espera por fotogramas antes de leer en la verificación de la vista: en Brave, una lectura tardó 265 ms (1 de 3).
 - El lápiz físico.
 - Cualquier partida real.
+
+## Instalable
+- `dist/glt-4.7.0-capas-composicion-exp18`, de `bd59585`: paquete 13/13.
+- Sobre el paquete: vista 10/10, robustez 7/7 y repintado incremental (3000) 4/4.
+- Con Graphite activo, un único motivo con el remedio.
