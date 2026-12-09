@@ -65,6 +65,10 @@ export function firmaDocumento(doc){let s=doc.turno+'|'+doc.sec+'|'+(doc.fondo?.
 const memo=(doc,clave,fn)=>{if(!doc||typeof doc!=='object')return fn();const f=firmaDocumento(doc);let m=MEMO.get(doc);if(!m||m.f!==f){m={f,v:new Map()};MEMO.set(doc,m);}
  if(!m.v.has(clave))m.v.set(clave,fn());return m.v.get(clave);};
 export function instantanea(doc){return memo(doc,'instantanea',()=>instantaneaDirecta(doc));}
+// EXP18 (perfil con 3000 acciones): el panel (compatibilidad) y el detector recalculaban el plan ordinario entero en cada repintado y en cada
+// pulso tras una edición (≈ 600 ms en tres trazos). Depende solo del documento y de {hasta, modo}: misma memoria por firma. Solo para quien LEE
+// el plan (incidencias y número de operaciones; sin la lista: soloIncidencias): se congela el resultado para que una mutación falle en vez de contaminar la memoria.
+export function planificarConMemoria(doc,{hasta,modo='estandar'}={}){return memo(doc,'plan:'+hasta+':'+modo,()=>{const p=planificar(doc,{hasta,modo,soloIncidencias:true});Object.freeze(p.incidencias);return Object.freeze(p);});}
 export function necesitaComposicion(doc,{modo='estandar'}={}){return memo(doc,'necesita:'+modo,()=>necesitaComposicionDirecta(doc,{modo}));}
 export function elegible(doc,libro,{modo='estandar'}={}){const kl=libro?libro.ops.size+','+libro.planes.length+','+(libro.composiciones?.length||0):'-';return memo(doc,'elegible:'+modo+':'+kl,()=>elegibleDirecto(doc,libro,{modo}));}
 export const huellaInstantanea=({turno,capas,cubre})=>fnv(JSON.stringify({turno,capas:capas.map(c=>[c.id,c.opacidad,c.ops]),cubre}));
@@ -104,7 +108,7 @@ export function validarSolicitudPlan(s){const no=motivo=>({ok:false,motivo}),L=S
 export const documentoDe=snap=>({capas:snap.capas.map(c=>({visible:true,opacidad:c.opacidad,historial:c.ops.map(v=>({v:copia(v)}))}))});
 // ¿Hace falta? Solo si el plan ordinario de todo el documento (hasta la capa visible más alta con contenido) choca por borrador entre capas.
 function necesitaComposicionDirecta(doc,{modo='estandar'}={}){const tope=[...doc.capas].reverse().find(c=>c.visible&&conContenido(doc,c));if(!tope)return null;
- const p=planificar(doc,{hasta:tope.id,modo}),g=p.incidencias.filter(i=>i.grave);
+ const p=planificarConMemoria(doc,{hasta:tope.id,modo}),g=p.incidencias.filter(i=>i.grave);
  return g.some(i=>i.tipo==='borrador-entre-capas')?{tope:tope.id,incidencias:g}:null;}
 // ¿Se puede publicar como composición? Motivos concretos si no (se conserva el bloqueo). avisos: no bloquean.
 function elegibleDirecto(doc,libro,{modo='estandar'}={}){const m=[],avisos=[];

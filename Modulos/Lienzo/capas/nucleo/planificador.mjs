@@ -14,7 +14,9 @@ export function capasDelPlan(doc,hasta){const i=doc.capas.findIndex(c=>c.id===ha
  const r=[];for(let k=0;k<=i;k++){const c=doc.capas[k];if(c.estado==='publicada'||c.estado==='archivada')continue;r.push(c);}return r;}
 
 // modo: 'estandar' | 'animacion' (sin 6, 7 y 8, REAL) | 'secreto' | 'cadaver' (bloqueados) | otro (no validado: aviso grave).
-export function planificar(doc,{hasta,modo='estandar',siguienteId=0}={}){const inc=[],grave=(tipo,capa,detalle,local=null)=>inc.push({tipo,capa,local,detalle,grave:true}),aviso=(tipo,capa,detalle)=>inc.push({tipo,capa,local:null,detalle,grave:false});
+// soloIncidencias (EXP18): para quien solo lee las incidencias y el número de operaciones (panel y detector de composición). No copia las
+// operaciones ni construye la lista ni su huella; compara con el objeto original (la memoria de geometría acierta entre pulsos). Mismas incidencias.
+export function planificar(doc,{hasta,modo='estandar',siguienteId=0,soloIncidencias=false}={}){let nOps=0;const inc=[],grave=(tipo,capa,detalle,local=null)=>inc.push({tipo,capa,local,detalle,grave:true}),aviso=(tipo,capa,detalle)=>inc.push({tipo,capa,local:null,detalle,grave:false});
  if(modo==='secreto'||modo==='cadaver')grave('modo-bloqueado',null,`Publicación por capas bloqueada en ${modo} (adaptador pendiente)`);
  else if(!['estandar','animacion'].includes(modo))grave('modo-no-validado',null,`Modo ${modo} sin validar para publicación por capas`);
  const capas=capasDelPlan(doc,hasta),ops=[];let id=siguienteId;const debajo=[...doc.heredado.map(v=>({v,capa:'heredado'}))];
@@ -26,12 +28,14 @@ export function planificar(doc,{hasta,modo='estandar',siguienteId=0}={}){const i
   const efect=doc.efectivas(c);
   for(const e of efect){
    if(e.sinConversion){grave('sin-conversion',c.id,`${e.origen}: ${e.motivo}`,e.local);continue;}
-   const v=copia(e.v);
+   const v=soloIncidencias?e.v:copia(e.v);
    if(modo==='animacion'&&v[0]>=6&&v[0]<=8)grave('relleno-en-animacion',c.id,'El servidor descarta 6, 7 y 8 en animación',e.local);
    // Borrador: no puede tocar nada que vaya antes en la lista (capas inferiores, lo heredado o lo ya publicado).
    if(v[0]===2){const t=debajo.find(x=>tocan(v,x.v));if(t)grave('borrador-entre-capas',c.id,`Puede borrar contenido de ${t.capa==='heredado'?'lo heredado':'la capa '+t.capa}`,e.local);}
+   if(soloIncidencias){nOps++;continue;}
    v[1]=id++;ops.push({v,capa:c.id,local:e.local});}
   for(const e of efect)if(e.v)debajo.push({v:e.v,capa:c.id});}
+ if(soloIncidencias)return {turno:doc.turno,capas:capas.map(c=>c.id),incidencias:inc,compatible:!inc.some(i=>i.grave),operaciones:nOps};
  const items=ops.map(o=>o.v);return {turno:doc.turno,capas:capas.map(c=>c.id),ops,items,incidencias:inc,compatible:!inc.some(i=>i.grave),huella:huella(items.map(v=>{const w=copia(v);w[1]=0;return w;}))};}
 
 export function tramas(plan,{modelo='M2'}={}){let n=0;for(const v of plan.items)n+=modelo==='M1'&&(v[0]===1||v[0]===2)&&v.length>5?2:1;return n;}

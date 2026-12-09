@@ -2,9 +2,9 @@
 // lista del servidor, duplicados, tiempo insuficiente, recarga y compatibilidad sin el ajuste. Sin canvas: el plan se construye a mano
 // (originales + rectángulos), porque aquí se prueba el contrato de publicación, no el ráster (eso es tests/lab/capas-composicion-modelo.mjs).
 import {Documento} from '../../Modulos/Lienzo/capas/nucleo/documento.mjs';import {Libro} from '../../Modulos/Lienzo/capas/nucleo/libro.mjs';
-import {efectosDeParada} from '../../Modulos/Lienzo/capas/nucleo/planificador.mjs';
+import {efectosDeParada,planificar} from '../../Modulos/Lienzo/capas/nucleo/planificador.mjs';
 import {estadoEnvio,marcarEnviadas,reanudable,frontera,planDe} from '../../Modulos/Lienzo/capas/nucleo/envio.mjs';
-import {instantanea,planComposicion,continuacionComposicion,necesitaComposicion,elegible,validarRaster,validarComposicion,RASTER_VALIDADO,solicitudDe,validarSolicitudPlan,huellaInstantanea,documentoDe,SOLICITUD} from '../../Modulos/Lienzo/capas/nucleo/composicion.mjs';
+import {planificarConMemoria,instantanea,planComposicion,continuacionComposicion,necesitaComposicion,elegible,validarRaster,validarComposicion,RASTER_VALIDADO,solicitudDe,validarSolicitudPlan,huellaInstantanea,documentoDe,SOLICITUD} from '../../Modulos/Lienzo/capas/nucleo/composicion.mjs';
 import {ok,lanza,P,B,recta,ColaSimulada,publicar} from './comun.mjs';
 const T=5;
 // Documento tipo: capa A con dos trazos, capa B con un trazo y un borrador que cruza A (borrador entre capas).
@@ -144,3 +144,16 @@ console.log('— ráster del navegador (diagnóstico 2026-11-13: 836 operaciones
  mal('Q26 operación desmesurada (decenas de miles de puntos)',x=>{x.capas[0].ops[0]=[1,0,['#000000',2,10],5,5,...Array(40000).fill(0)];},/demasiado larga/);
  // Otro turno, mismo dibujo: la huella es otra (un resultado de otro turno no se puede confundir con el de este).
  const d2=base().d;d2.turno=T+1;ok('Q27 la huella liga la instantánea a su turno',instantanea(d2).huella!==snap.huella&&huellaInstantanea({turno:T,capas:s.capas,cubre:s.cubre})===snap.huella);}
+// EXP18 · planificar({soloIncidencias}) y planificarConMemoria: las MISMAS incidencias que el plan completo y el mismo número de operaciones,
+// en documentos con borradores entre capas, capas ocultas, opacidad de capa, borrador sobre lo publicado y modo animación; la memoria
+// devuelve el mismo resultado mientras el documento no cambia, otro en cuanto cambia, y está congelado.
+{const casos=[];const d1=base().d;casos.push(['base',d1]);
+ const d2=base().d;d2.visible(d2.capas[0].id,false);casos.push(['capa oculta',d2]);
+ const d3=base().d;d3.opacidad?.(d3.capas[1].id,0.5);if(!d3.opacidad)d3.capas[1].opacidad=0.5;casos.push(['opacidad',d3]);
+ const d4=new Documento({turno:T}),a4=d4.crear('A'),b4=d4.crear('B');for(let i=0;i<40;i++)d4.dibujar(a4,P('#2050E0',6+i%9,1+i%10,recta(50+i*20,100,90+i*20,700)));for(let i=0;i<12;i++)d4.dibujar(b4,B(10,recta(40+i*70,400,80+i*70,420)));casos.push(['40 trazos y 12 borradores',d4]);
+ for(const [n,d] of casos)for(const modo of ['estandar','animacion']){const tope=d.capas.at(-1).id,F=planificar(d,{hasta:tope,modo}),S=planificar(d,{hasta:tope,modo,soloIncidencias:true});
+  ok(`SI ${n} (${modo}): soloIncidencias = plan completo (incidencias idénticas, mismas operaciones, sin lista)`,JSON.stringify(S.incidencias)===JSON.stringify(F.incidencias)&&S.compatible===F.compatible&&S.operaciones===F.ops.length&&S.ops===undefined);}
+ const d=base().d,tope=d.capas.at(-1).id,m1=planificarConMemoria(d,{hasta:tope}),m2=planificarConMemoria(d,{hasta:tope});
+ ok('SI memoria: el mismo objeto mientras el documento no cambia, y congelado',m1===m2&&Object.isFrozen(m1)&&Object.isFrozen(m1.incidencias));
+ d.dibujar(d.capas[0].id,P('#000000',4,10,recta(10,10,40,40)));const m3=planificarConMemoria(d,{hasta:tope});
+ ok('SI memoria: otro resultado en cuanto el documento cambia (una operación más)',m3!==m1&&m3.operaciones===m1.operaciones+1);}

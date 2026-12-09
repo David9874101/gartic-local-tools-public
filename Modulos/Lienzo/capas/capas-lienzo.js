@@ -477,10 +477,10 @@
   // ── Panel ──
   function compatibilidad(){if(!doc)return {nivel:'aviso',texto:modo.motivo};if(bloqueoIncierto)return {nivel:'no',texto:'Publicación bloqueada: hay operaciones en estado incierto (conciliar antes)'};
    const tope=doc.capas.filter(c=>c.estado==='editable').at(-1);if(!tope)return {nivel:'aviso',texto:'Sin capas editables'};
-   const p=N.planificar(doc,{hasta:tope.id,modo:'estandar'}),g=[...new Set(p.incidencias.filter(i=>i.grave).map(i=>i.tipo))],a=[...new Set(p.incidencias.filter(i=>!i.grave).map(i=>i.tipo))];
+   const p=N.planificarConMemoria(doc,{hasta:tope.id,modo:'estandar'}),g=[...new Set(p.incidencias.filter(i=>i.grave).map(i=>i.tipo))],a=[...new Set(p.incidencias.filter(i=>!i.grave).map(i=>i.tipo))];
    if(ajustes.repintado&&g.length&&g.every(t=>t==='borrador-entre-capas')){const c=sync?.composicion;
     return {nivel:c?.estado==='bloqueada'?'no':'aviso',texto:c?.estado==='lista'?`Borrador entre capas: se publicará como composición (${c.operaciones} operaciones, ≈${Math.ceil(c.duracionMs/1000)} s; zona de borradores exacta en la predicción)`:c?.estado==='bloqueada'?'Borrador entre capas: composición no publicable (ver el motivo del envío)':c?.estado==='enviada'||c?.estado==='parcial'||c?.estado==='enviando'?'Publicada como composición':'Borrador entre capas: preparando la composición…'};}
-   return g.length?{nivel:'no',texto:'No publicable tal cual: '+g.join(', ')}:{nivel:a.length?'aviso':'ok',texto:`Compatible con NORMAL (${p.ops.length} operaciones)`+(a.length?' · '+a.join(', '):'')+''};}
+   return g.length?{nivel:'no',texto:'No publicable tal cual: '+g.join(', ')}:{nivel:a.length?'aviso':'ok',texto:`Compatible con NORMAL (${p.operaciones} operaciones)`+(a.length?' · '+a.join(', '):'')+''};}
   let renombrando=null,arrastre=null,abiertoMas=false;
   // Miniatura real de la capa sobre el papel (copia reducida de su lienzo; se rehace con cada repintado del panel, que ocurre al terminar cada trazo).
   function miniatura(id){const m=montadas.get(id),c=el('canvas');c.width=128;c.height=Math.max(1,Math.round(128*H/W));if(m){const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(m.canvas,0,0,c.width,c.height);}return c;}

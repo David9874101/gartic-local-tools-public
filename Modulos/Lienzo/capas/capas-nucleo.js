@@ -328,7 +328,9 @@ function capasDelPlan(doc,hasta){const i=doc.capas.findIndex(c=>c.id===hasta);if
  const r=[];for(let k=0;k<=i;k++){const c=doc.capas[k];if(c.estado==='publicada'||c.estado==='archivada')continue;r.push(c);}return r;}
 
 // modo: 'estandar' | 'animacion' (sin 6, 7 y 8, REAL) | 'secreto' | 'cadaver' (bloqueados) | otro (no validado: aviso grave).
-function planificar(doc,{hasta,modo='estandar',siguienteId=0}={}){const inc=[],grave=(tipo,capa,detalle,local=null)=>inc.push({tipo,capa,local,detalle,grave:true}),aviso=(tipo,capa,detalle)=>inc.push({tipo,capa,local:null,detalle,grave:false});
+// soloIncidencias (EXP18): para quien solo lee las incidencias y el número de operaciones (panel y detector de composición). No copia las
+// operaciones ni construye la lista ni su huella; compara con el objeto original (la memoria de geometría acierta entre pulsos). Mismas incidencias.
+function planificar(doc,{hasta,modo='estandar',siguienteId=0,soloIncidencias=false}={}){let nOps=0;const inc=[],grave=(tipo,capa,detalle,local=null)=>inc.push({tipo,capa,local,detalle,grave:true}),aviso=(tipo,capa,detalle)=>inc.push({tipo,capa,local:null,detalle,grave:false});
  if(modo==='secreto'||modo==='cadaver')grave('modo-bloqueado',null,`Publicación por capas bloqueada en ${modo} (adaptador pendiente)`);
  else if(!['estandar','animacion'].includes(modo))grave('modo-no-validado',null,`Modo ${modo} sin validar para publicación por capas`);
  const capas=capasDelPlan(doc,hasta),ops=[];let id=siguienteId;const debajo=[...doc.heredado.map(v=>({v,capa:'heredado'}))];
@@ -340,12 +342,14 @@ function planificar(doc,{hasta,modo='estandar',siguienteId=0}={}){const inc=[],g
   const efect=doc.efectivas(c);
   for(const e of efect){
    if(e.sinConversion){grave('sin-conversion',c.id,`${e.origen}: ${e.motivo}`,e.local);continue;}
-   const v=copia(e.v);
+   const v=soloIncidencias?e.v:copia(e.v);
    if(modo==='animacion'&&v[0]>=6&&v[0]<=8)grave('relleno-en-animacion',c.id,'El servidor descarta 6, 7 y 8 en animación',e.local);
    // Borrador: no puede tocar nada que vaya antes en la lista (capas inferiores, lo heredado o lo ya publicado).
    if(v[0]===2){const t=debajo.find(x=>tocan(v,x.v));if(t)grave('borrador-entre-capas',c.id,`Puede borrar contenido de ${t.capa==='heredado'?'lo heredado':'la capa '+t.capa}`,e.local);}
+   if(soloIncidencias){nOps++;continue;}
    v[1]=id++;ops.push({v,capa:c.id,local:e.local});}
   for(const e of efect)if(e.v)debajo.push({v:e.v,capa:c.id});}
+ if(soloIncidencias)return {turno:doc.turno,capas:capas.map(c=>c.id),incidencias:inc,compatible:!inc.some(i=>i.grave),operaciones:nOps};
  const items=ops.map(o=>o.v);return {turno:doc.turno,capas:capas.map(c=>c.id),ops,items,incidencias:inc,compatible:!inc.some(i=>i.grave),huella:huella(items.map(v=>{const w=copia(v);w[1]=0;return w;}))};}
 
 function tramas(plan,{modelo='M2'}={}){let n=0;for(const v of plan.items)n+=modelo==='M1'&&(v[0]===1||v[0]===2)&&v.length>5?2:1;return n;}
@@ -473,6 +477,10 @@ function firmaDocumento(doc){let s=doc.turno+'|'+doc.sec+'|'+(doc.fondo?.length|
 const memo=(doc,clave,fn)=>{if(!doc||typeof doc!=='object')return fn();const f=firmaDocumento(doc);let m=MEMO.get(doc);if(!m||m.f!==f){m={f,v:new Map()};MEMO.set(doc,m);}
  if(!m.v.has(clave))m.v.set(clave,fn());return m.v.get(clave);};
 function instantanea(doc){return memo(doc,'instantanea',()=>instantaneaDirecta(doc));}
+// EXP18 (perfil con 3000 acciones): el panel (compatibilidad) y el detector recalculaban el plan ordinario entero en cada repintado y en cada
+// pulso tras una edición (≈ 600 ms en tres trazos). Depende solo del documento y de {hasta, modo}: misma memoria por firma. Solo para quien LEE
+// el plan (incidencias y número de operaciones; sin la lista: soloIncidencias): se congela el resultado para que una mutación falle en vez de contaminar la memoria.
+function planificarConMemoria(doc,{hasta,modo='estandar'}={}){return memo(doc,'plan:'+hasta+':'+modo,()=>{const p=planificar(doc,{hasta,modo,soloIncidencias:true});Object.freeze(p.incidencias);return Object.freeze(p);});}
 function necesitaComposicion(doc,{modo='estandar'}={}){return memo(doc,'necesita:'+modo,()=>necesitaComposicionDirecta(doc,{modo}));}
 function elegible(doc,libro,{modo='estandar'}={}){const kl=libro?libro.ops.size+','+libro.planes.length+','+(libro.composiciones?.length||0):'-';return memo(doc,'elegible:'+modo+':'+kl,()=>elegibleDirecto(doc,libro,{modo}));}
 const huellaInstantanea=({turno,capas,cubre})=>fnv(JSON.stringify({turno,capas:capas.map(c=>[c.id,c.opacidad,c.ops]),cubre}));
@@ -512,7 +520,7 @@ function validarSolicitudPlan(s){const no=motivo=>({ok:false,motivo}),L=SOLICITU
 const documentoDe=snap=>({capas:snap.capas.map(c=>({visible:true,opacidad:c.opacidad,historial:c.ops.map(v=>({v:copia(v)}))}))});
 // ¿Hace falta? Solo si el plan ordinario de todo el documento (hasta la capa visible más alta con contenido) choca por borrador entre capas.
 function necesitaComposicionDirecta(doc,{modo='estandar'}={}){const tope=[...doc.capas].reverse().find(c=>c.visible&&conContenido(doc,c));if(!tope)return null;
- const p=planificar(doc,{hasta:tope.id,modo}),g=p.incidencias.filter(i=>i.grave);
+ const p=planificarConMemoria(doc,{hasta:tope.id,modo}),g=p.incidencias.filter(i=>i.grave);
  return g.some(i=>i.tipo==='borrador-entre-capas')?{tope:tope.id,incidencias:g}:null;}
 // ¿Se puede publicar como composición? Motivos concretos si no (se conserva el bloqueo). avisos: no bloquean.
 function elegibleDirecto(doc,libro,{modo='estandar'}={}){const m=[],avisos=[];
@@ -580,7 +588,7 @@ function continuacionComposicion(libro,{sal=''}={}){const c=libro.composicionAct
  const ops=faltan.map(x=>({v:copia(c.items[x.k]),capa:c.capa,local:x.l,indice:x.k}));
  return {turno:c.turno,capas:[c.capa],ops,items:ops.map(o=>o.v),incidencias:[],compatible:true,huella:fnv(JSON.stringify(ops.map(o=>o.v))+'|'+c.id+'|continuación '+k0+'|'+sal),
   composicion:{id:c.id,turno:c.turno,total:c.locales.length,continuacion:true,desde:k0}};}
-return {COMPOSICION,RASTER_VALIDADO,validarRaster,SOLICITUD,firmaDocumento,instantanea,necesitaComposicion,elegible,huellaInstantanea,solicitudDe,validarSolicitudPlan,documentoDe,validarComposicion,duracionComposicion,planComposicion,continuacionComposicion};})();
+return {COMPOSICION,RASTER_VALIDADO,validarRaster,SOLICITUD,firmaDocumento,instantanea,planificarConMemoria,necesitaComposicion,elegible,huellaInstantanea,solicitudDe,validarSolicitudPlan,documentoDe,validarComposicion,duracionComposicion,planComposicion,continuacionComposicion};})();
 // ── envio.mjs ──
 M.envio=(()=>{
 // Núcleo de capas (experimental, puro) · Envío automático a Gartic SIN botón obligatorio (2026-11-07).
