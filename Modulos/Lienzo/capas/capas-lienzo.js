@@ -150,7 +150,11 @@
   // Dibujar o editar después de «Enviar ahora» anula la orden: lo nuevo no sale sin otra acción explícita.
   function alCapturar(id,e){if(e.tipo==='deshacer'||e.tipo==='rehacer')return;forzar=null;
    if(e.tipo==='vaciar'&&doc.capa(id).historial.some(x=>x.publicada||libro?.estadoDe(x.local)!=null)){say('Esta capa ya tiene contenido en Gartic: no se puede vaciar',3000);repintar(id);return;}
-   try{doc.aplicarCaptura(e,id);}catch(err){say('Capas: '+err.message,3000);}repintar(id);guardar();pintarPanel();}
+   try{doc.aplicarCaptura(e,id);}catch(err){say('Capas: '+err.message,3000);}repintar(id);guardar();pintarPanelDiferido();}
+  // EXP18 (perfil con 3000 acciones): repintar el panel al levantar el lápiz recalculaba la compatibilidad (el plan ordinario) en la misma tarea
+  // del pointerup (≈ 100 ms). Se aplaza a 250 ms sin trazo en curso, agrupando trazos seguidos. Solo es vista: la política la decide el pulso.
+  let panelT=null;sig.addEventListener('abort',()=>clearTimeout(panelT),{once:true});
+  function pintarPanelDiferido(){clearTimeout(panelT);panelT=setTimeout(function f(){if(sig.aborted)return;if(trazoEnCurso()){panelT=setTimeout(f,150);return;}panelT=null;pintarPanel();},250);}
   // Orden visual = orden del documento (de abajo arriba); la vista previa va justo encima de la capa activa.
   function apilar(){let z=zBase;for(const c of doc.capas){const m=montadas.get(c.id);if(!m)continue;m.canvas.style.zIndex=String(z);m.canvas.style.display=c.visible?'':'none';m.canvas.style.opacity=String(c.opacidad);
     if(m.canvas.parentNode!==api.stage)api.stage.append(m.canvas);if(c.id===activa){preview.style.zIndex=String(z+1);}z+=2;}if(vistaPub)vistaPub.canvas.style.zIndex=String(z+2);}
