@@ -1,7 +1,8 @@
 # Capas · Genera el instalable experimental desde el commit actual del worktree (git archive: solo lo confirmado), con LEEME y huellas.
 # python -I -X utf8 tests/lab/capas-paquete-crear.py [pruebas.json] [expN]   (por defecto exp4; no sobrescribe: falla si la carpeta ya existe)
+# Sale en dist/archivo/capas-composicion/<nombre> y se publica como dist/ACTUAL (ruta fija) con dist/LEEME.md regenerado (dist_orden.py).
 import subprocess,os,io,zipfile,json,hashlib,datetime,sys,re
-WT=(sys.argv[3] if len(sys.argv)>3 else r'C:/GarticPhoneMod/glt-capas-multicapa-wt');DIST=r'C:/GarticPhoneMod/dist';EXP=sys.argv[2] if len(sys.argv)>2 else 'exp4';assert re.fullmatch(r'exp\d+',EXP);N='glt-4.7.0-capas-composicion-'+EXP;OUT=os.path.join(DIST,N)
+WT=(sys.argv[3] if len(sys.argv)>3 else r'C:/GarticPhoneMod/glt-capas-multicapa-wt');DIST=r'C:/GarticPhoneMod/dist';EXP=sys.argv[2] if len(sys.argv)>2 else 'exp4';assert re.fullmatch(r'exp\d+',EXP);N='glt-4.7.0-capas-composicion-'+EXP;OUT=os.path.join(DIST,'archivo','capas-composicion',N)# dist ordenado (2026-12-09): ver dist_orden.py
 assert not os.path.exists(OUT),'ya existe'
 g=lambda *a:subprocess.run(['git','-C',WT,*a],check=True,capture_output=True).stdout
 assert g('status','--porcelain').strip()==b'','worktree con cambios'
@@ -50,3 +51,5 @@ v={'rama':rama,'commit':commit,'base':'e265acc','fecha':datetime.datetime.now(da
  'manifestCambiado':'solo name y version_name, para distinguir la copia; el resto es idéntico al commit','archivos':dict(sorted(arch.items()))}
 open(os.path.join(OUT,'VERSION_EXPERIMENTAL.json'),'w',encoding='utf8',newline='').write(json.dumps(v,ensure_ascii=False,indent=1)+'\n')
 print(OUT,len(arch),'archivos',commit)
+# La versión nueva pasa a ser dist/ACTUAL (copia idéntica, ruta fija) y se regenera dist/LEEME.md. Lo archivado no se toca.
+import importlib.util;_sp=importlib.util.spec_from_file_location('dist_orden',os.path.join(os.path.dirname(os.path.abspath(__file__)),'dist_orden.py'));_m=importlib.util.module_from_spec(_sp);_sp.loader.exec_module(_m);_m.publicar_actual(OUT);print('ACTUAL =',N)
