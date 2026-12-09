@@ -134,8 +134,16 @@
   // Repinta una capa desde su historial (como la lista que tendría el servidor; el borrador solo quita alfa de esa capa).
   // Se pinta en un lienzo nuevo fuera de pantalla y se copia con putImageData (copia exacta de píxeles): repintar sobre el contexto ya
   // usado por el pintor daba un antialias distinto (medido: ~1.000 px de borde), y así lo visto en vivo = lo reconstruido al montar.
-  function repintar(id){const m=montadas.get(id),c=doc.capa(id);if(!m)return;const o=document.createElement('canvas');o.width=W;o.height=H;const ox=o.getContext('2d',{willReadFrequently:true});
-   window.GLTTurnRender?.draw(ox,operaciones(c),true);m.canvas.getContext('2d').putImageData(ox.getImageData(0,0,W,H),0,0);m.painter.undoStack.length=0;m.painter.redoStack.length=0;}
+  // EXP18 (perfil con 3000 acciones: ≈ 55 ms por trazo con una capa de 389 operaciones, y crece con la capa). El ráster de CPU es determinista y
+  // draw() no arrastra estado entre operaciones (save/restore por operación): pintar la operación NUEVA sobre la reconstrucción anterior da los
+  // mismos píxeles que reconstruir toda la capa. Solo en ese caso (misma capa y mismo documento; la lista anterior es un prefijo, comprobado por
+  // identidad de objetos y longitud); cualquier otro cambio (deshacer, vaciar, otro proyecto) reconstruye entera. Una sola caché (≈ 5 MB).
+  let cacheRep=null;sig.addEventListener('abort',()=>{cacheRep=null;},{once:true});
+  function repintar(id){const m=montadas.get(id),c=doc.capa(id);if(!m)return;const ops=operaciones(c);let o,ox;
+   const k=cacheRep;if(k&&k.doc===doc&&k.id===id&&ops.length===k.n+1&&(k.n===0||ops[k.n-1]===k.ultima)){({o,ox}=k);window.GLTTurnRender?.draw(ox,[ops[k.n]],true);}
+   else{o=document.createElement('canvas');o.width=W;o.height=H;ox=o.getContext('2d',{willReadFrequently:true});window.GLTTurnRender?.draw(ox,ops,true);}
+   cacheRep={doc,id,o,ox,n:ops.length,ultima:ops.at(-1)};
+   m.canvas.getContext('2d').putImageData(ox.getImageData(0,0,W,H),0,0);m.painter.undoStack.length=0;m.painter.redoStack.length=0;}
   function montarCapa(c){const canvas=lienzo(),cap=N.crearCaptura({espacio:{w:W,h:H},juego:{w:W,h:H},politica:window.GLTSizePolicy,alEvento:e=>alCapturar(c.id,e)});
    const p=new window.GLTPainter(canvas,{localOnly:true,transparent:true,sink:cap});p.viewport=api.viewport;p.preview=preview;
    // Deshacer y rehacer de la capa los decide su historial (núcleo); los atajos y botones nativos llegan aquí (pintor activo).
