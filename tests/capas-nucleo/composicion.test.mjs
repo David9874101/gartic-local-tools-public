@@ -98,6 +98,7 @@ console.log('— ráster del navegador (diagnóstico 2026-11-13: 836 operaciones
  ok('V2 sin sonda: rechazado',validarRaster(null).some(m=>/sonda/.test(m)));
  ok('V3 lienzo sin acelerar (d8324fc3): rechazado aunque sea determinista',validarRaster({antes:S('d8324fc3',true,'38ddb236','cpu'),despues:S('d8324fc3',true,'38ddb236','cpu')}).some(m=>/sin validar/.test(m)));
  ok('V4 no determinista (Graphite): rechazado',validarRaster({antes:S('ea432544',false),despues:S('ea432544',false)}).some(m=>/no es determinista/.test(m)));
+ {const m4=validarRaster({antes:S('ea432544',false,'a'),despues:S('ea432544',true,'b')});ok('V4b no determinista (Graphite, EXP18): un ÚNICO motivo, con la causa y el remedio (chrome://flags/#skia-graphite), y sigue bloqueando',m4.length===1&&/no es determinista/.test(m4[0])&&/skia-graphite/.test(m4[0])&&!/sin validar|cambió/.test(m4[0]));}
  ok('V5 el ráster cambia durante el cálculo: rechazado',validarRaster({antes:S(V),despues:S(V,true,'otro')}).some(m=>/cambió/.test(m)));
  const {d}=base(),snap=instantanea(d),plan=snap.capas.flatMap(c=>c.ops.filter(v=>v[0]!==2)),res={plan,tol:0,soloZona:'cambios',dentroDeZona:{px:0,max:0},fueraIgualAPublicacionNormal:true,enZona:10,metricas:{px:0,max:0}};
  const okV=validarComposicion(snap,res,{raster:{antes:S(V),despues:S(V)}}),noV=validarComposicion(snap,res,{raster:{antes:S('d8324fc3'),despues:S('d8324fc3')}});

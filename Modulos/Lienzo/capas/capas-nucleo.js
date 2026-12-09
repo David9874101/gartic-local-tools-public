@@ -435,7 +435,10 @@ function validarRaster(r){const m=[];if(!r?.antes||!r?.despues)return ['sin sond
  const L=[r.antes.lecturas,r.despues.lecturas];
  if(L.some(x=>!x))m.push('sin comprobación de las lecturas de píxeles');
  else if(L.some(x=>!x.exactas))m.push(`el navegador altera las lecturas de píxeles en esta página (protección contra huellas, p. ej. Brave Shields: ${L[0].alteradas} px de un color sólido alterados, ${L[0].dependeDelContenido} px que cambian con el contenido); la predicción no es fiable`);
- if(!r.antes.determinista||!r.despues.determinista)m.push('el ráster de este navegador no es determinista (el mismo dibujo pintado dos veces da píxeles distintos; p. ej. Skia Graphite)');
+ // Ráster no determinista (EXP18, medido 2026-12-08: Chrome 159 y Brave 158 activan Skia Graphite por defecto con GPU NVIDIA; la misma lista
+ // pintada dos veces da píxeles distintos con cualquier método de GPU). Es la causa y lo demás son consecuencias (huella sin validar, cambio
+ // durante el cálculo): se da un único motivo, con el remedio. Sigue bloqueando igual.
+ if(!r.antes.determinista||!r.despues.determinista){m.push('el ráster de este navegador no es determinista: el mismo dibujo pintado dos veces da píxeles distintos (Skia Graphite, activo por defecto en Chrome 159 y Brave 158 con algunas GPU), así que no se puede garantizar una publicación exacta. Para usar la composición: chrome://flags/#skia-graphite (en Brave, brave://flags/#skia-graphite) → «Disabled» y reiniciar el navegador');return m;}
  if(r.antes.huella!==r.despues.huella||r.antes.dibujo?.huella!==r.despues.dibujo?.huella)m.push('el ráster cambió durante el cálculo');
  if(!RASTER_VALIDADO.includes(r.antes.huella))m.push(`ráster sin validar en el álbum real (huella ${r.antes.huella}, ${r.antes.modo}; validado: ${RASTER_VALIDADO.join(', ')})`);
  return m;}
