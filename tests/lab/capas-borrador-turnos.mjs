@@ -44,7 +44,7 @@ try{
  const listeners=async()=>{let n=0;for(const e of ['document','window']){const {result}=await page.cdp.send('Runtime.evaluate',{expression:e});const r=await page.cdp.send('DOMDebugger.getEventListeners',{objectId:result.objectId});n+=r.listeners.length;}return n;};
  await sleep(1400);
 
- const guardado=()=>I("new Promise(r=>chrome.storage.local.get('gltCapas:borrador',d=>{const p=d['gltCapas:borrador'];r(p?{turno:p.turno,ops:p.documento.capas.reduce((n,c)=>n+c.historial.length,0)}:null);}))");
+ const guardado=()=>I("new Promise(r=>chrome.storage.local.get('gltCapas:borrador',d=>{const p=(x=>typeof x==='string'?JSON.parse(x):x)(d['gltCapas:borrador']);r(p?{turno:p.turno,ops:p.documento.capas.reduce((n,c)=>n+c.historial.length,0)}:null);}))");
  const ofrece=()=>I("[...document.querySelectorAll('#glt-capas button')].some(b=>/Restaurar borrador/.test(b.textContent))");
  await setCapas(true);await fresh();await until(async()=>(await dom()).modo==='local',6000);await geo();const f0=frames().length;
  await line([[150,200],[400,260]]);await line([[150,300],[400,360]]);await sleep(700);const gA=await guardado(),turnoA=gA?.turno;

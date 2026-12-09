@@ -17,12 +17,12 @@ function sintetico(n){const p=JSON.parse(JSON.stringify(REAL)),todas=p.documento
 const h=await arnes('capas-medida-almacen-'+caso,{presupuestoMs:295000});const {page,I,check,evid,sleep,until,tramas,listos,turno,sync,boton}=h;
 const comp=()=>I('window.GLTCapas.composicion');
 // Tamaño del borrador TAL COMO ESTÁ GUARDADO (lo que una recarga recuperaría), su desglose y los bytes en uso de toda la extensión.
-const medir=()=>I(`new Promise(r=>chrome.storage.local.get('gltCapas:borrador',d=>chrome.storage.local.getBytesInUse(null,u=>{const p=d['gltCapas:borrador'];if(!p){r({uso:u});return;}
+const medir=()=>I(`new Promise(r=>chrome.storage.local.get('gltCapas:borrador',d=>chrome.storage.local.getBytesInUse(null,u=>{const p=(x=>typeof x==='string'?JSON.parse(x):x)(d['gltCapas:borrador']);if(!p){r({uso:u});return;}
  const L=p.libro||{},J=x=>x==null?0:JSON.stringify(x).length,ops=L.ops||[],comps=L.composiciones||[];
  r({uso:u,cuota:chrome.storage.local.QUOTA_BYTES||10485760,borrador:J(p),documento:J(p.documento),libro:J(L),libroOps:J(ops),nOps:ops.length,libroComposiciones:J(comps),libroPlanes:J(L.planes),libroHuellas:J(L.huellas),
   maxOp:ops.reduce((m,o)=>Math.max(m,J(o)),0),estados:ops.reduce((a,o)=>(a[o.estado]=(a[o.estado]||0)+1,a),{})});})))`);
 // Coste de escribir un objeto del mismo tamaño en el almacenamiento (clave temporal que se borra).
-const costeEscritura=()=>I(`new Promise(r=>chrome.storage.local.get('gltCapas:borrador',d=>{const p=d['gltCapas:borrador'],t0=performance.now();const s0=performance.now();JSON.stringify(p);const ser=performance.now()-s0;
+const costeEscritura=()=>I(`new Promise(r=>chrome.storage.local.get('gltCapas:borrador',d=>{const p=(x=>typeof x==='string'?JSON.parse(x):x)(d['gltCapas:borrador']),t0=performance.now();const s0=performance.now();JSON.stringify(p);const ser=performance.now()-s0;
  chrome.storage.local.set({'glt-medida-tmp':p},()=>{const ms=performance.now()-t0,err=chrome.runtime.lastError?.message||null;chrome.storage.local.remove('glt-medida-tmp',()=>r({ms:Math.round(ms),serializarMs:Math.round(ser),err}));});}))`);
 const preparar=async p=>{const w=()=>I(`new Promise(r=>chrome.storage.local.set({'gltCapas:borrador':${JSON.stringify(p)},gltCapas:{activo:true,envio:false,repintado:true,sinVerificar:true}},()=>r(true)))`);
  await w();await turno({transcurrido:0,extra:{configs:{speed:7}}});await sleep(400);await w();await turno({transcurrido:0,extra:{configs:{speed:7}}});

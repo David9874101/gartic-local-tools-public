@@ -38,7 +38,7 @@ try{
  f0=tramas().length;await turno({transcurrido:0});await trazos(10,{y0:300,dx:60});tiempo(73000);await until(async()=>(await sync())?.estado==='verificacion',15000);
  const enviadasK=lista(f0);const rK=round();
  // El borrador se guarda con un retardo: se espera a que el almacenamiento tenga las 10 operaciones escritas antes de recargar.
- await until(()=>I("new Promise(r=>chrome.storage.local.get('gltCapas:borrador',d=>{const l=d['gltCapas:borrador']?.libro;r(!!l&&l.ops.filter(o=>o.estado==='escrita').length===10);}))"),8000);
+ await until(()=>I("new Promise(r=>chrome.storage.local.get('gltCapas:borrador',d=>{const l=(x=>typeof x==='string'?JSON.parse(x):x)(d['gltCapas:borrador'])?.libro;r(!!l&&l.ops.filter(o=>o.estado==='escrita').length===10);}))"),8000);
  await page.cdp.send('Page.reload',{});await sleep(2000);
  await page.main(`window.__draw('/es/draw?${rK}')`).catch(()=>{});await sleep(400);estado({screen:5,turnNum:rK,draw:enviadasK,configs:{speed:3},elapsedTime:74000});
  await until(()=>I("window.GLTNativeCanvas?.state==='ACTIVE'"),10000);const nK=tramas().length;

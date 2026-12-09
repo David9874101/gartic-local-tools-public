@@ -26,7 +26,7 @@ try{
  await until(()=>hay('^Enviar ahora$'),15000);const f0=tramas().length;if(!(await boton('^Enviar ahora$')))throw Error('sin «Enviar ahora»');
  await until(async()=>(await sync())?.estado==='verificacion',90000);const L=lista(f0);evid.publicadas=L.length;
  // Guardado del libro con todas las operaciones escritas (evento: lo guardado lo refleja).
- await until(()=>I("new Promise(r=>chrome.storage.local.get('gltCapas:borrador',d=>r((d['gltCapas:borrador']?.libro?.ops||[]).filter(o=>o.estado==='escrita').length===321)))"),10000);
+ await until(()=>I("new Promise(r=>chrome.storage.local.get('gltCapas:borrador',d=>r(((x=>typeof x==='string'?JSON.parse(x):x)(d['gltCapas:borrador'])?.libro?.ops||[]).filter(o=>o.estado==='escrita').length===321)))"),10000);
  if(caso==='D'){const rT=round();await page.cdp.send('Page.reload',{});await until(async()=>{try{return await page.main('!!window.__draw');}catch{return false;}},10000);
   await page.main(`window.__draw('/es/draw?${rT+1}')`);await until(()=>I('!!window.GLTStrokeProtocol?.status?.()?.socketOpen'),10000);}
  // Fin de la partida: pantalla del álbum (ruta /book) y páginas del evento 9.

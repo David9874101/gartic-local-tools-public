@@ -90,7 +90,9 @@
  const empaquetarProyecto=(doc,libro)=>{const contenido={formato:FORMATO,turno:doc.turno,guardado:Date.now(),documento:doc.exportar(),libro:libro.exportar(),sigRef:Math.max(libro.sigRef,sigRefGuardado)};
   return {schema:'glt-capas-proyecto-v1',...contenido,integridad:huella(canon(contenido))};};
  // Validación de un proyecto (guardado o importado): esquema, formato, integridad y reglas del núcleo (Documento.importar valida).
- function leerProyecto(j){if(j?.schema!=='glt-capas-proyecto-v1'||j.formato!==FORMATO)throw Error('No es un proyecto de capas de esta versión');
+ // EXP18: el borrador se guarda como TEXTO JSON (chrome.storage convertía el objeto anidado en cada guardado: ≈ 90 ms con 3000 acciones); se
+ // admiten también los guardados como objeto (versiones anteriores) y los importados.
+ function leerProyecto(j){if(typeof j==='string'){try{j=JSON.parse(j);}catch{throw Error('Integridad no válida: el archivo se modificó o está dañado');}}if(j?.schema!=='glt-capas-proyecto-v1'||j.formato!==FORMATO)throw Error('No es un proyecto de capas de esta versión');
   const {schema,integridad,...contenido}=j;if(huella(canon(contenido))!==integridad)throw Error('Integridad no válida: el archivo se modificó o está dañado');
   const doc=N.Documento.importar(contenido.documento),libro=N.Libro.importar(contenido.libro);return {doc,libro,turno:contenido.turno,guardado:contenido.guardado,sigRef:Number.isInteger(contenido.sigRef)?contenido.sigRef:REF0};}
 
@@ -113,7 +115,7 @@
    // un nuevo montaje en el mismo turno (p. ej. justo tras recargar) dejaba de ofrecer el borrador guardado (K1 intermitente).
    if(borradorGuardado&&!libro.ops.size&&doc.capas.every(c=>!c.historial.length)){if(vivo?.doc===doc)vivo=null;store.set({[REFS]:sigRefGuardado});return;}
    vivo={clave,doc,libro,propio};
-   const t0g=performance.now(),p=empaquetarProyecto(doc,libro),n=JSON.stringify(p).length;tamProyecto=n;costeGuardado=performance.now()-t0g;
+   const t0g=performance.now(),p=JSON.stringify(empaquetarProyecto(doc,libro)),n=p.length;tamProyecto=n;costeGuardado=performance.now()-t0g;
    if(n>MAX_GUARDADO){errorGuardado=`El proyecto (${Math.round(n/1e6)} MB) supera el límite de guardado: sigue en memoria; exporta el JSON`;store.set({[REFS]:sigRefGuardado});pintarPanel();return;}
    // Recargar no puede borrar un dibujo (2026-11-14): si lo guardado es OTRO proyecto (no restaurado: p. ej. se dibuja en el proyecto nuevo
    // tras recargar sin restaurar), la primera escritura lo conserva como «borrador anterior» (restaurable) en la misma operación.
@@ -366,7 +368,7 @@
    }finally{const par=envio.parada,esComp=envio.composicion,ini=inicios.at(-1);if(ini)Object.assign(ini,{parada:par||null,detenidoPorUsuario:!!envio.detener,relojArranco:envio.relojArranco,escritas:envio.escritas});LB.cerrar(par||'completo');N.marcarEnviadas(D,LB);envio=null;
     if(par)bloqueo=esComp?`Envío parcial de la composición (${par}): no se reenvía nada; comprueba con la lista del servidor para continuar`:par==='socket'?'Conexión perdida durante el envío: no se reenvía nada automáticamente':CON_LISTA.has(par)?`Envío detenido (${par}): lo escrito sigue en Gartic; comprueba con la lista del servidor para continuar`:'Envío detenido: '+par;
     if(soltarDespacho)offDespacho?.();
-    if(D===doc){if(par)reanudarSiSeguro();guardar();apilar();pintarPanel();}else{try{store.set({[BORRADOR]:empaquetarProyecto(D,LB),[REFS]:Math.max(sigRefGuardado,LB.sigRef)});}catch{}}}}
+    if(D===doc){if(par)reanudarSiSeguro();guardar();apilar();pintarPanel();}else{try{store.set({[BORRADOR]:JSON.stringify(empaquetarProyecto(D,LB)),[REFS]:Math.max(sigRefGuardado,LB.sigRef)});}catch{}}}}
   // Reanudar solo si se prueba sin duplicados ni desorden: tras una parada sin pérdida de socket (lo no escrito consta cancelado),
   // automáticamente; tras perder el socket o recargar, solo a petición y con la lista del servidor (conciliar).
   const BARRERA_MS=2000;

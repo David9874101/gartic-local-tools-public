@@ -117,7 +117,8 @@ try{
  await png('capas-compuesto.png',"(()=>{const cs=[...document.querySelectorAll('canvas.glt-capas-lienzo')].filter(c=>!c.classList.contains('glt-capas-preview')&&c.style.display!=='none').sort((a,b)=>a.style.zIndex-b.style.zIndex),o=document.createElement('canvas');o.width=cs[0].width;o.height=cs[0].height;const x=o.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,o.width,o.height);for(const c of cs)x.drawImage(c,0,0);return o.toDataURL('image/png')})()");
 
  // ═══ 3. Persistencia ═══
- const guardado=await I("new Promise(r=>chrome.storage.local.get(null,d=>r(d)))");const txt=JSON.stringify({b:guardado['gltCapas:borrador'],r:guardado['gltCapas:refs'],a:guardado.gltCapas});
+ const guardado=await I("new Promise(r=>chrome.storage.local.get(null,d=>r(d)))");// EXP18: el borrador se guarda como texto JSON; se analiza como objeto (si no, las comillas escapadas ocultarían "sid" al patrón).
+ if(typeof guardado['gltCapas:borrador']==='string')guardado['gltCapas:borrador']=JSON.parse(guardado['gltCapas:borrador']);const txt=JSON.stringify({b:guardado['gltCapas:borrador'],r:guardado['gltCapas:refs'],a:guardado.gltCapas});
  check('P1 borrador guardado sin datos sensibles (sin token, cookie, password, oauth, sid, url de socket ni código de sala)',!!guardado['gltCapas:borrador']&&!/token|cookie|password|oauth|"sid"|wss?:|socket\.io|sessionid/i.test(txt),{bytes:txt.length,claves:Object.keys(guardado['gltCapas:borrador']||{})});
  const imp=async obj=>I(`(async()=>{const inp=document.querySelector('#glt-capas input[type=file]');const dt=new DataTransfer();dt.items.add(new File([${JSON.stringify(JSON.stringify(obj))}],'p.json',{type:'application/json'}));inp.files=dt.files;inp.dispatchEvent(new Event('change'));await new Promise(r=>setTimeout(r,500));return [...document.querySelectorAll('#glt-capas button')].some(b=>/Usar importado/.test(b.textContent))})()`);
  const bor=guardado['gltCapas:borrador'];

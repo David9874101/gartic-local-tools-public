@@ -23,7 +23,7 @@ const hayBoton=re=>I(`[...document.querySelectorAll('#glt-capas button')].some(b
 const pulsar=re=>I(`(()=>{const b=[...document.querySelectorAll('#glt-capas button')].find(b=>new RegExp(${JSON.stringify(re)}).test(b.textContent));if(!b||b.disabled)return false;b.click();return true})()`);
 const entradas=()=>I("(()=>{const p=window.GLTCapas.proyecto;return p?p.documento.capas.reduce((k,c)=>k+c.historial.length,0):null})()");
 const planes=()=>I("(()=>{const p=window.GLTCapas.proyecto;return p?p.libro.planes.length:null})()");
-const guardado=()=>I("new Promise(r=>chrome.storage.local.get('gltCapas:borrador',d=>{const p=d['gltCapas:borrador'];r(p?p.documento.capas.reduce((k,c)=>k+c.historial.length,0):null)}))");
+const guardado=()=>I("new Promise(r=>chrome.storage.local.get('gltCapas:borrador',d=>{const p=(x=>typeof x==='string'?JSON.parse(x):x)(d['gltCapas:borrador']);r(p?p.documento.capas.reduce((k,c)=>k+c.historial.length,0):null)}))");
 // Registro de transiciones en la página (mundo aislado): montajes de Capas (pausa → montado), estados del lienzo nativo, turno.
 const REC=`(()=>{if(window.__rec)return true;const R=window.__rec={montajes:0,remontajesLienzo:0,turnos:[],nc:[]};let pausa=null,nc=null,turn;
  setInterval(()=>{const p=!!document.querySelector('.glt-capas-pausa'),hayCapas=!!document.querySelector('canvas.glt-capas-preview'),s=window.GLTNativeCanvas?.state||null,t=window.GLTStrokeProtocol?.status?.()?.turn??null;
@@ -108,13 +108,13 @@ try{
   check('B1 dos recargas sin restaurar: el borrador sigue guardado e idéntico y se ofrece; Capas montada una vez por recarga',g1===ENTRADAS&&g2===ENTRADAS&&r.montajes===1,{g1,g2,rec:r});
   // Dibujar en el proyecto vacío nuevo (sin restaurar) y esperar a que se guarde (evento: cambia lo guardado o se mantiene tras el guardado).
   await I(feat);await until(()=>I('!!window.__a?.activePainter'),5000);await h.trazos(1);
-  await until(async()=>(await entradas())===1,5000);await until(async()=>{const n=await I("new Promise(r=>chrome.storage.local.get(null,d=>r(Object.keys(d).filter(k=>k.startsWith('gltCapas:borrador')).map(k=>k+':'+(d[k]?.documento?.capas?.reduce((a,c)=>a+c.historial.length,0))).join(','))))");evid.claves=n;return /:1(,|$)/.test(n);},8000).catch(()=>{});
+  await until(async()=>(await entradas())===1,5000);await until(async()=>{const n=await I("new Promise(r=>chrome.storage.local.get(null,d=>r(Object.keys(d).filter(k=>k.startsWith('gltCapas:borrador')).map(k=>k+':'+((x=>typeof x==='string'?JSON.parse(x):x)(d[k])?.documento?.capas?.reduce((a,c)=>a+c.historial.length,0))).join(','))))");evid.claves=n;return /:1(,|$)/.test(n);},8000).catch(()=>{});
   await recargar({draw:[]});await until(()=>hayBoton('Restaurar borrador anterior'),15000).catch(()=>{});
   const ofrecidos=await I("[...document.querySelectorAll('#glt-capas button')].map(b=>b.textContent).filter(t=>/Restaurar borrador/.test(t))");let n=null,ant=null;
   if(ofrecidos.includes('Restaurar borrador anterior')){await pulsar('Restaurar borrador anterior');await until(()=>hayBoton('Sustituir el actual'),3000);await pulsar('Sustituir el actual');
    await until(async()=>(await entradas())===ENTRADAS,5000).catch(()=>{});n=await entradas();
    // Intercambio: lo guardado pasa a ser el proyecto restaurado y el de 1 trazo queda como anterior (evento: el almacenamiento lo refleja).
-   await until(async()=>{ant=await I("new Promise(r=>chrome.storage.local.get(['gltCapas:borrador','gltCapas:borrador-anterior'],d=>{const c=k=>d[k]?.documento?.capas?.reduce((a,c)=>a+c.historial.length,0)??null;r([c('gltCapas:borrador'),c('gltCapas:borrador-anterior')])}))");return ant[0]===ENTRADAS&&ant[1]===1;},5000).catch(()=>{});}
+   await until(async()=>{ant=await I("new Promise(r=>chrome.storage.local.get(['gltCapas:borrador','gltCapas:borrador-anterior'],d=>{const c=k=>(x=>typeof x==='string'?JSON.parse(x):x)(d[k])?.documento?.capas?.reduce((a,c)=>a+c.historial.length,0)??null;r([c('gltCapas:borrador'),c('gltCapas:borrador-anterior')])}))");return ant[0]===ENTRADAS&&ant[1]===1;},5000).catch(()=>{});}
   check('B2 dibujar en el proyecto nuevo sin restaurar NO borra el dibujo guardado: tras recargar se ofrece como «borrador anterior» y se restaura íntegro',n===ENTRADAS,{ofrecidos,entradas:n,claves:evid.claves});
   check('B3 al restaurar el anterior, el proyecto que lo sustituía tampoco se pierde (pasa a ser el anterior)',ant?.[0]===ENTRADAS&&ant?.[1]===1,{almacenado:ant});}
  check('Z ningún «listo» (15)',h.listos().length===0,{listos:h.listos().length});
