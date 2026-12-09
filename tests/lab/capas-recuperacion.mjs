@@ -62,7 +62,9 @@ try{
    Lsrv=lista(f0).map((v,i)=>{const w=JSON.parse(JSON.stringify(v));w[1]=n0+i;return w;});return Lsrv;});
   const g0=tramas().length;await boton('^Comprobar y reanudar$');await terminar();const nuevos=tramas().slice(g0).map(x=>x.p.v[1]),colision=nuevos.filter(id=>Lsrv.some(v=>v[1]===id));
   evid.r6={n0,servidor:Lsrv.map(v=>v[1]),nuevosPrimeros:nuevos.slice(0,5)};
-  check('R6 tras recargar, los ids nuevos no repiten ningún id que ya está en la lista del servidor',nuevos.length>0&&colision.length===0,{colisiones:colision.length,n0,servidorIds:Lsrv.map(v=>v[1]),primerosNuevos:nuevos.slice(0,4)});}
+  check('R6 tras recargar, los ids nuevos no repiten ningún id que ya está en la lista del servidor',nuevos.length>0&&colision.length===0,{colisiones:colision.length,n0,servidorIds:Lsrv.map(v=>v[1]),primerosNuevos:nuevos.slice(0,4)});
+  // R6b (revisión EXP17): además de no colisionar, servidor + reenviado = el plan EXACTO, sin duplicados ni omisiones.
+  const todo6=[...Lsrv,...tramas().slice(g0).map(x=>x.p.v)];check('R6b tras recargar: servidor + reenviado = plan exacto de 321, ids únicos',igualPlan(todo6)&&new Set(todo6.map(v=>v[1])).size===todo6.length,{servidor:Lsrv.length,nuevos:todo6.length-Lsrv.length});}
  if(quiero('R7')){// ═══ R7. El servidor no guardó la última operación recibida (sufijo perdido): se concilia el prefijo y se reenvía esa una sola vez ═══
   await preparar();const f0=tramas().length;await boton('^Enviar ahora$');await until(async()=>(tramas().length-f0)>=40,30000);let L0=null;await recargar(()=>{L0=lista(f0).slice(0,-1);return L0;});
   const p7=await panel(),b7=await hay('Comprobar y reanudar'),s7=await sync(),pr7=await proyecto(),av7=await I("[...document.querySelectorAll('*')].filter(e=>/No se restaura|restaurado/.test(e.textContent)&&e.children.length===0).map(e=>e.textContent).slice(0,3)");evid.r7={panel:p7,boton:b7,motivo:s7?.motivo,srv:L0.length,libroOps:pr7?.libro?.ops?.length,comp:pr7?.libro?.composiciones?.length,avisos:av7};console.log('R7 antes',JSON.stringify(evid.r7).slice(0,500));

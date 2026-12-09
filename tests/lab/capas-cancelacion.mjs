@@ -53,7 +53,16 @@ try{
  const util=()=>I("(()=>{const d=window.GLTCapas.proyecto.documento,c=d.capas.find(x=>x.id===d.activa);return !!c&&c.visible&&!c.bloqueada})()");
  for(let i=0;i<8&&!(await util());i++){await filaClic(i,'Activar');await sleep(120);}if(!(await util()))throw Error('no hay capa visible y desbloqueada activable');
  // Esperar a que el cálculo esté EN CURSO (y en C5, en la optimización: el plan base ya está y se optimiza ≈20–30 s).
- await until(async()=>!!(await comp())?.calculando,30000);const viejo=(await comp()).calculando.snapshot;if(caso==='C5')await sleep(6000);
+ // C5 (revisión EXP17: antes esperaba 6 s a ciegas). Se MIDE la fase: primero un cálculo completo de esta huella da la duración del plan base
+ // (ms − optimizacion.ms); después se reordena la capa activa (huella nueva, mismas operaciones) y se traza cuando ya ha pasado esa duración
+ // más 3 s, es decir, durante la optimización medida.
+ if(caso==='C5'){await until(async()=>{const c=await comp();return c?.calculo?.estado&&c.calculo.snapshot===c.instantanea&&!c.calculando;},150000);
+  const k=(await comp()).calculo;evid.faseC5={msTotal:k.ms??k.duracionMs,msOptimizacion:k.optimizacion?.ms,estado:k.estado};
+  if(!Number.isFinite(evid.faseC5.msTotal)||!Number.isFinite(evid.faseC5.msOptimizacion))throw Error('C5: el cálculo no informa de sus duraciones: '+JSON.stringify(evid.faseC5));
+  evid.faseC5.msBase=evid.faseC5.msTotal-evid.faseC5.msOptimizacion;
+  const h0=(await comp()).instantanea;if(!(await boton('^Subir$')))await boton('^Bajar$');await until(async()=>(await comp()).instantanea!==h0,3000);}
+ await until(async()=>!!(await comp())?.calculando,30000);const viejo=(await comp()).calculando.snapshot;const tCalc=Date.now();
+ if(caso==='C5'){await sleep(evid.faseC5.msBase+3000);evid.faseC5.trazoTrasMs=Date.now()-tCalc;if(evid.faseC5.trazoTrasMs>=evid.faseC5.msTotal-2000)throw Error('C5: la optimización medida es demasiado corta para trazar dentro de ella: '+JSON.stringify(evid.faseC5));}
  const n0=await entradas(),f0=tramas().length,ids0=await ids();evid.huellaVieja=viejo;
  if(caso==='C4')await page.cdp.send('Input.dispatchKeyEvent',{type:'rawKeyDown',code:'KeyE',key:'e',windowsVirtualKeyCode:69}).then(()=>page.cdp.send('Input.dispatchKeyEvent',{type:'keyUp',code:'KeyE',key:'e',windowsVirtualKeyCode:69}));
  // El atajo E sincroniza la herramienta nativa en diferido (≈30 ms): se espera a que el pintor la tenga antes de trazar; cambiar de
