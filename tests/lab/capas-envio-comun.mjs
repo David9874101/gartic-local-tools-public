@@ -7,6 +7,8 @@ export async function arnes(nombre,{presupuestoMs=280000}={}){
  const lab=path.resolve(opt('--lab',path.join(repo,'../research-tools'))),glt=path.resolve(opt('--glt',repo)),output=opt('--out',path.join(repo,`tests/results/${nombre}.json`));
  const T=fs.mkdtempSync(path.join(os.tmpdir(),'glt-envio-')),sleep=ms=>new Promise(r=>setTimeout(r,ms));
  let helper=fs.readFileSync(path.join(lab,'lib/ext-lab.mjs'),'utf8').replace('  reapOrphanLabChromes();','  // Solo este navegador.');
+ // Toques por CDP (lápiz y táctil, no eventos DOM fabricados) para las pruebas de entrada (revisión EXP17).
+ helper=helper.replace("'Input.dispatchMouseEvent',", "'Input.dispatchMouseEvent', 'Input.dispatchTouchEvent',");
  // Variantes de navegador (solo laboratorio, perfil temporal): GLT_LAB_BROWSER elige el ejecutable (lo lee ext-lab), GLT_LAB_FLAGS añade
  // opciones de arranque (p. ej. --disable-gpu o --enable-features=SkiaGraphite) y GLT_LAB_PREFS siembra las preferencias del perfil.
  // Solo perfilado local (GLT_LAB_PERFIL=1): añade a la lista de métodos CDP de la página el perfilador de CPU y las métricas de rendimiento.
@@ -19,7 +21,8 @@ export async function arnes(nombre,{presupuestoMs=280000}={}){
  const rows=[],started=Date.now(),evid={};const game=await startFakeGame(),ext=path.join(T,'ext');
  const check=(n,ok,ev)=>{rows.push({name:n,ok:!!ok,evidence:ev});console.log((ok?'ok ':'FALLO ')+n+' '+JSON.stringify(ev??{}).slice(0,360));};
  const frameTxt=t=>{const b=Buffer.from(t);return Buffer.concat([b.length<126?Buffer.from([0x81,b.length]):b.length<65536?Buffer.from([0x81,126,b.length>>8,b.length&255]):Buffer.from([0x81,127,0,0,0,0,(b.length>>>24)&255,(b.length>>16)&255,(b.length>>8)&255,b.length&255]),b]);};
- prepareExtension(glt,ext,game.origin,{probe:path.join(lab,'lib/lab-probe.js')});const chrome=await launchExtChrome(ext,perfil?{profileDir:perfil}:{});
+ // GLT_LAB_SIN_SONDA=1: sin la sonda externa de recursos (añade sus propias escuchas «once»; para contar escuchas del producto).
+ prepareExtension(glt,ext,game.origin,{probe:process.env.GLT_LAB_SIN_SONDA==='1'?null:path.join(lab,'lib/lab-probe.js')});const chrome=await launchExtChrome(ext,perfil?{profileDir:perfil}:{});
  const page=await chrome.openPage(game.origin+'/es/lobby');const I=e=>page.isolated(e),M=p=>page.cdp.send('Input.dispatchMouseEvent',p);
  const SW="[...document.querySelectorAll('details')].find(x=>/LIENZO/.test(x.querySelector('summary')?.textContent)&&x.querySelector('summary input[type=checkbox]')).querySelector('summary input[type=checkbox]')";
  const until=async(f,ms=7000)=>{const t=Date.now();while(Date.now()-t<ms){if(Date.now()-started>presupuestoMs)throw Error('presupuesto agotado');if(await f())return true;await sleep(40);}throw Error('espera agotada');};
