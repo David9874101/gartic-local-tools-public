@@ -36,6 +36,10 @@ def generar_leeme():
             '- Si hay otra copia de GLT activa, desactívala antes (dos copias en la misma página se estorban).',
             '- Capas · composición con Chrome 159 / Brave 158: Skia Graphite la bloquea; para usarla, `chrome://flags/#skia-graphite` → «Disabled» y reiniciar (ver VERSIONES.txt, EXP18).','']
     else:L+=['(todavía no hay ninguna)','']
+    # Carpetas que siguen arriba porque algo las usa desde su ruta (p. ej. el perfil de pruebas chrome-glt-profile carga la extensión desde
+    # dist/glt-4.7.0-beta3-5d1bb0a): archivarlas la dejaría sin extensión.
+    otras=[n for n in sorted(os.listdir(DIST)) if os.path.isdir(os.path.join(DIST,n)) and n not in('ACTUAL','archivo') and not n.endswith('.nuevo')]
+    if otras:L+=['## En uso desde su ruta (no mover)','']+[f'- `{n}/` — la carga el perfil de pruebas del laboratorio (`chrome-glt-profile`); archivarla lo dejaría sin extensión.' if n=='glt-4.7.0-beta3-5d1bb0a' else f'- `{n}/`' for n in otras]+['']
     L+=['## Archivo (todas las versiones, por familias)','','| Familia | Elementos | Más reciente |','|---|---:|---|']
     import re
     for fam in sorted(os.listdir(ARCH)) if os.path.isdir(ARCH) else []:
