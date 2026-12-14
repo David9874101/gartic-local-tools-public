@@ -1,7 +1,7 @@
-# Gartic Local Tools privado — 1.5.0
+# Gartic Local Tools
 
 ## Instalar
-Extrae el ZIP. En chrome://extensions activa Modo desarrollador y carga gpmod_local_privado, o reemplaza los archivos en la carpeta existente y pulsa Recargar. Desactiva versiones anteriores duplicadas. Recarga Gartic.
+Extrae el ZIP. En chrome://extensions activa Modo desarrollador y carga la carpeta del repositorio (la que contiene manifest.json), o reemplaza los archivos en la carpeta existente y pulsa Recargar. Desactiva versiones anteriores duplicadas. Recarga Gartic.
 
 ## Login oficial y API
 En el visor abre ⚙ → Conectar Pinterest (API).
